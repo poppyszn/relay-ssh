@@ -7,7 +7,7 @@
 # Why a commit and not the release: release npm-iron-remote-desktop-rdp-v0.7.0 (May 2026) predates
 # IronRDP PR #1486 (preserve bitmap source stride), without which servers such as xrdp are drawn sheared
 # and unusable. Tested against xrdp 0.9.24. Move to the next release that contains it.
-ref=da016ce860040c6cb37943cfc857d836735d252c
-release=npm-iron-remote-desktop-rdp-v0.7.0
+ref=475e5d534f0afa080e51b940caf3d7c1f9d6ec6c
+release=npm-iron-remote-desktop-rdp-v0.8.0
 rust=1.94.1
 wasm_pack=0.15.0
