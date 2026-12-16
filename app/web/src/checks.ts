@@ -395,6 +395,22 @@ const all: Record<string, () => Promise<unknown>> = {
     same(s.selected(), "web     2          3h\nworker  17         5m", "rows copied as printed");
     getSelection()!.removeAllRanges();
 
+    await exec(s, `printf '# Title\\n\\nSome **bold** text.\\n\\n## Part\\n\\n- one\\n- two\\n' > /tmp/relay-checks.md`);
+    const m = await exec(s, "cat /tmp/relay-checks.md"), md = view(m)!;
+    same([md?.kind, /\*\*|#/.test(shownText(m))], ["markdown", false], "a document");
+    md.el.querySelectorAll<HTMLElement>(".twist")[1].click();
+    await sleep(30);
+    must(!/two/.test(shownText(m)) && /3 lines|4 lines/.test(shownText(m)), "the part didn't close");
+    const whole = document.createRange(); whole.selectNodeContents(md.el);
+    getSelection()!.removeAllRanges(); getSelection()!.addRange(whole);
+    same(s.selected(), text(m).trimEnd(), "a document copied as printed");
+    getSelection()!.removeAllRanges();
+    await exec(s, `for i in {1..4000}; do print "## Part $i\\n\\nSome **bold** text and a [link](mailto:a$i@b.c).\\n"; done > /tmp/relay-checks.md`);
+    const stopMd = lag(), big = await exec(s, "cat /tmp/relay-checks.md");
+    await sleep(300);
+    same(view(big)?.kind, "markdown", "a long document");
+    { const l = stopMd(); note.markdownGap = Math.max(l.frame, l.timer); }
+
     for (const [name, cmd, kind] of [
       ["log", `for i in {1..40000}; do print "2026-12-16T14:22:07.$((i % 900 + 100))Z INFO request $i"; done`, "log"],
       ["table", `{ print "ID       NAME       SIZE"; for i in {1..40000}; do printf '%-8s name%-6s %s\\n' $i $i $i; done; }`, "table"],

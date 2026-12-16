@@ -16,7 +16,7 @@ hit=$(grep -rnE 'exec\.Command(Context)?\([^)]*"(sh|bash|zsh|/bin/sh)"' --includ
 [ -z "$hit" ] || refuse "programs are started from an argument list, never through a shell" "$hit"
 
 # The page talks only to this machine.
-hit=$(grep -rnE 'https?://|fetch\(' app/web/src --include='*.ts' --include='*.svelte' --include='*.css' | grep -v 'svelte-ignore\|svelte\.dev' || true)
+hit=$(grep -rnE 'https?://|fetch\(' app/web/src --include='*.ts' --include='*.svelte' --include='*.css' --exclude='*.test.ts' | grep -v 'svelte-ignore\|svelte\.dev' || true)
 [ -z "$hit" ] || refuse "the page must not reach the network" "$hit"
 
 [ $fail = 0 ] && echo "guardrails: ok"

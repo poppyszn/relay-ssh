@@ -9,7 +9,7 @@ import { pattern, rangeIn, search, type Match, type Query } from "./find";
 import { draw, rowsAt, type Piece } from "./harvest";
 import { Recorder, type Rec } from "./recorder";
 import { flushSync, untrack } from "svelte";
-import { detect, names, program, type ViewKind } from "../views/detect";
+import { detect, names, noun, program, type ViewKind } from "../views/detect";
 import { LiveLog } from "../views/live.svelte";
 import { guess, show as showView, showLive, type Guess, type Shown } from "../views/show.svelte";
 
@@ -570,7 +570,7 @@ export class Session {
     if (g && !g.sure && !this.shown.has(r)) {
       const b = document.createElement("button");
       b.className = "offer";
-      b.textContent = `Show as ${names[g.kind] === "JSON" || names[g.kind] === "YAML" ? names[g.kind] : names[g.kind].toLowerCase()}`;
+      b.textContent = `Show as ${noun(g.kind)}`;
       b.addEventListener("click", () => this.view(r, g.kind));
       keep.unshift(b);
     }
@@ -785,7 +785,7 @@ export class Session {
     if (s) {
       add(`${names[s.kind]} ▾`, "", (b) => { const a = b.getBoundingClientRect(); this.menu = this.menu ? undefined : { r, right: innerWidth - a.right, top: a.bottom + 6 }; }).className = "now";
       add("Original", "⌘R", () => this.toggleView(r));
-      add(s.kind === "json" || s.kind === "yaml" ? "Search" : "Filter", "", () => s.part.search());
+      add(s.kind === "table" || s.kind === "log" ? "Filter" : "Search", "", () => s.part.search());
     } else if (g) add(names[g.kind], "⌘R", () => this.toggleView(r));
     if (r === this.recorder.cur) return; // still running
     add("Copy command", "⌘⇧C", () => this.copyCommand());

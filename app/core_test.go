@@ -97,3 +97,16 @@ func TestConnectionsListAndErrors(t *testing.T) {
 		t.Error("an unknown request was accepted")
 	}
 }
+
+func TestOnlyWebAndMailLinksAreOpened(t *testing.T) {
+	c := testCore(t)
+	var opened []string
+	c.open = func(u string) error { opened = append(opened, u); return nil }
+	for _, link := range []string{"https://example.com/a?b=1", "mailto:a@example.com", "file:///etc/passwd", "javascript:alert(1)", "ssh://host", "https:", "-a Calculator", "/Applications", ""} {
+		body, _ := json.Marshal(link)
+		_, _ = c.handle("open", body)
+	}
+	if want := []string{"https://example.com/a?b=1", "mailto:a@example.com"}; !slices.Equal(opened, want) {
+		t.Errorf("opened %q, want %q", opened, want)
+	}
+}

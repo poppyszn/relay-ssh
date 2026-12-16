@@ -20,6 +20,7 @@ dependencies carry their own licenses, which their packages include.
 | --- | --- |
 | [@xterm/xterm](https://github.com/xtermjs/xterm.js) and its WebGL addon | MIT |
 | [@wailsio/runtime](https://github.com/wailsapp/wails) | MIT |
+| [marked](https://github.com/markedjs/marked) | MIT |
 | [Svelte](https://github.com/sveltejs/svelte) | MIT |
 
 ## Fonts (bundled into the app)

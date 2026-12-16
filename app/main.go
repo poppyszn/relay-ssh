@@ -70,6 +70,7 @@ func main() {
 		OnShutdown:  server.Close,
 	})
 	c.copy = func(text string) { app.Clipboard.SetText(text) }
+	c.open = app.Browser.OpenURL
 	app.Menu.Set(menu(app, func(id string) { server.Tell("menu", id) }))
 	w := app.Window.NewWithOptions(application.WebviewWindowOptions{
 		Title: "Relay", URL: page,

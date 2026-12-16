@@ -2,6 +2,7 @@ import { describe, expect, test } from "vitest";
 import { detect, program } from "./detect";
 import { Log, head } from "./log";
 import { closedAtFirst, outline, parse, rows } from "./json";
+import { anchor, markdown, outside } from "./markdown";
 import { finish, Source } from "./source";
 import { amount, sorted, table } from "./table";
 
@@ -210,6 +211,71 @@ status: ok`)))!;
   expect(finish(outline(L("Hello there.\nThis is: prose")))).toBeUndefined();
 });
 
+describe("Markdown", () => {
+  const text = `
+---
+name: x
+---
+# Relay *now*
+
+Run \`make run\` in **the [docs](https://x.dev/a?b=1&c=2)** folder,
+with <file> &amp; <b>care</b>.
+
+## Steps
+
+1. First
+   - [x] inner
+   - [ ] other
+
+     more
+2. Second
+
+\`\`\`sh
+# not a heading
+ls
+\`\`\`
+
+| a | b |
+|---|--:|
+| 1 | \`2\` |
+| 3 | 4 |
+
+> quoted
+
+<h2 align="center">Last</h2>
+<!-- hidden -->
+end`;
+  const lines = L(text), d = markdown(lines)!;
+  const find = (s: string) => d.blocks.findIndex((b) => b.text === s);
+  test("blocks in order, each knowing its printed lines", () => {
+    expect(d.blocks.map((b) => [b.kind, b.mark, b.indent, lines[b.from]])).toEqual([
+      ["meta", "", 0, "---"], ["heading", "", 0, "# Relay *now*"], ["text", "", 0, lines[5]], ["heading", "", 0, "## Steps"],
+      ["text", "1.", 1, "1. First"], ["text", "☑", 2, "   - [x] inner"], ["text", "☐", 2, "   - [ ] other"], ["text", "", 2, "     more"], ["text", "2.", 1, "2. Second"],
+      ["code", "", 0, "```sh"], ["table", "", 0, "| a | b |"], ["tr", "", 0, "| 1 | `2` |"], ["tr", "", 0, "| 3 | 4 |"], ["text", "", 0, "> quoted"],
+      ...d.blocks.slice(14).map((b) => [b.kind, "", 0, lines[b.from]]),
+    ]);
+    expect(d.blocks.find((b) => b.text === "quoted")!.quote).toBe(1);
+  });
+  test("text keeps its look, and only real HTML tags go", () => {
+    const b = d.blocks[2];
+    expect(b.text).toBe("Run make run in the docs folder, with <file> & care.");
+    expect(b.bits.find((x) => x.text === "docs")).toEqual({ text: "docs", css: "strong", href: "https://x.dev/a?b=1&c=2" });
+    expect(d.blocks.map((x) => x.text).join()).not.toContain("hidden");
+    expect(d.blocks.at(-1)!.text).toContain("end");
+  });
+  test("a heading holds what is under it", () => {
+    expect(d.last[find("Relay now")]).toBe(d.blocks.length - 1);
+    expect(d.last[find("First")]).toBe(find("First"));
+    const two = markdown(L("## A\nx\n### B\ny\n## C\nz"))!;
+    expect(two.last).toEqual([3, 1, 3, 3, 5, 5]);
+  });
+  test("links", () => {
+    expect(anchor("How to work, now")).toBe("how-to-work-now");
+    expect(["https://a.b", "mailto:a@b.c", "javascript:alert(1)", "file:///etc/passwd", "docs/a.md"].map(outside)).toEqual([true, true, false, false, false]);
+  });
+  test("too long is left alone", () => expect(markdown(["x".repeat(400_000)])).toBeUndefined());
+});
+
 describe("guesses", () => {
   const guess = (cmd: string, out: string, dropped = 0) => { const d = detect(cmd, L(out), dropped); return d && `${d.kind}${d.sure ? "" : "?"}`; };
   test.each([
@@ -217,6 +283,8 @@ describe("guesses", () => {
     ["systemctl list-units", units, "table"], ["psql -c 'select 1'", psql.replace("grace | hopper", "x"), "table"], ["sudo docker ps | grep -v x", docker, "table"],
     ["docker logs api", app, "log"], ["cat app.txt", app, "log"],
     ["curl -s x", '{"a":1}', "json"], ["kubectl get deploy x -o yaml", "kind: A\nspec: 1", "yaml"],
+    ["cat README.md", "[![Build](x)](y)\n\nhello", "markdown"], ["cd docs && cat 'a b.md' | head -20", "hello", "markdown"], ["git show HEAD:README.md", "# Hi", "markdown"],
+    ["claude -p 'why'", "Because:\n\n- **one** thing", "markdown"], ["cat notes", "## Plan\n\n- **a**\n- [b](c)", "markdown?"],
     ["cat people.txt", "name    age  city\nada     36   london\ngrace   85   arlington\nalan    41   wilmslow", "table?"],
   ])("%s is shown as it should be", (cmd, out, want) => expect(guess(cmd, out)).toBe(want));
 
@@ -235,6 +303,8 @@ describe("guesses", () => {
     ["ping -c 3 host", "PING host (10.0.0.1): 56 data bytes\n64 bytes from 10.0.0.1: icmp_seq=0 ttl=64 time=1.2 ms\n64 bytes from 10.0.0.1: icmp_seq=1 ttl=64 time=1.1 ms"],
     ["wc -l *", "     12 a\n    120 b\n    132 total"],
     ["echo", "hello"],
+    ["grep -n x README.md", "3:# Relay\n9:x"], ["wc -l README.md", "62 README.md"], ["cat -n README.md", "     1\t# Relay"], ["git diff README.md", "-# a\n+# b"],
+    ["cat run.sh", "#!/bin/sh\n## setup\n# one\necho hi"], ["claude --version", "2.1.0 (Claude Code)"],
   ])("%s stays as it is", (cmd, out) => expect(guess(cmd, out)).toBeUndefined());
 
   test("nothing that needs a beginning, once the beginning is gone", () => {

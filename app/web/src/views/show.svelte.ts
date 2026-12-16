@@ -7,6 +7,8 @@ import { outline, parse } from "./json";
 import type { LiveLog } from "./live.svelte";
 import { Log } from "./log";
 import LogView from "./LogView.svelte";
+import { markdown } from "./markdown";
+import MarkdownView from "./MarkdownView.svelte";
 import OutlineView from "./OutlineView.svelte";
 import type { Frame } from "./Rows.svelte";
 import { drive, Source, type Work } from "./source";
@@ -41,6 +43,7 @@ function* build(kind: ViewKind, source: Source): Work<[any, object] | undefined>
   if (kind === "table") { const t = yield* table(source.lines); return t && [TableView, { table: t, source }]; }
   if (kind === "log") { const l = yield* new Log().read(source.lines); return l.entries.length ? [LogView, { log: l, source }] : undefined; }
   if (kind === "json") { const t = yield* parse(source.lines.join("\n")); return t && t.size > 1 ? [TreeView, { tree: t }] : undefined; }
+  if (kind === "markdown") { const d = markdown(source.lines); return d && [MarkdownView, { doc: d, source: source.lines }]; }
   const o = yield* outline(source.lines);
   return o && [OutlineView, { outline: o }];
 }

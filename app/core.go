@@ -27,7 +27,8 @@ type core struct {
 	home     string // where ssh reads ~/.ssh/config from
 	shellDir string // receives the shell startup files
 	copy     func(string)
-	quitting func() // the page is alive and deciding
+	open     func(string) error // a web page or mail address, in its own program
+	quitting func()             // the page is alive and deciding
 	quit     func()
 }
 
@@ -67,6 +68,17 @@ func (c *core) handle(kind string, body json.RawMessage) (any, error) {
 			return nil, err
 		}
 		c.copy(text)
+	case "open":
+		var link string
+		if err := json.Unmarshal(body, &link); err != nil {
+			return nil, err
+		}
+		// Links come from whatever was printed, so nothing that could start a program or open a file.
+		u, err := url.Parse(link)
+		if err != nil || !((u.Scheme == "https" || u.Scheme == "http") && u.Host != "" || u.Scheme == "mailto") {
+			return nil, errors.New("only web and mail links can be opened")
+		}
+		return nil, c.open(u.String())
 	case "quitting":
 		c.quitting()
 	case "quit":

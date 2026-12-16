@@ -2,7 +2,7 @@
   import { onMount, untrack } from "svelte";
   import { app } from "../app.svelte";
   import { ask, copyText } from "../control";
-  import { names, program, type ViewKind } from "../views/detect";
+  import { names, noun, program, type ViewKind } from "../views/detect";
   import { count, elapsed, plural } from "../format";
   import { isLight, save, settings } from "../settings.svelte";
   import type { Session } from "../session/session.svelte";
@@ -42,7 +42,7 @@
     {#if !settings.welcomed && s === app.tabs[0] && !s.remote && s.untouched}
       <div class="welcome" role="note">
         <div class="ui"><span>Welcome to Relay</span><button onclick={() => { settings.welcomed = true; save(); s.focus(); }}>Don't show again</button></div>
-        <p>This is your normal shell. Each command and its output form a block, and tables, logs and JSON get a readable view. The original text is always one key away: ⌘R.</p>
+        <p>This is your normal shell. Each command and its output form a block, and tables, logs, JSON and Markdown get a readable view. The original text is always one key away: ⌘R.</p>
         <div class="keys">
           <button onclick={() => app.do("shortcuts")}><kbd>⌘/</kbd> all shortcuts</button>
           <button onclick={() => app.do("quick-open")}><kbd>⌘K</kbd> connections and tabs</button>
@@ -103,7 +103,7 @@
       <button role="menuitem" {@attach (b) => b.focus()} onclick={() => pick(() => s.original(r))}>Show original this time <kbd>⌘R</kbd></button>
       <button role="menuitem" onclick={() => pick(() => s.alwaysOriginal(r))}>Always show original for {program(r.command)}</button>
       {#each (Object.keys(names) as ViewKind[]).filter((k) => k !== now) as k (k)}
-        <button role="menuitem" onclick={() => pick(() => s.view(r, k, (ok) => { if (!ok) s.say(`This can't be read as ${k === "json" || k === "yaml" ? names[k] : `a ${k}`}`); }))}>Show as {k === "json" || k === "yaml" ? names[k] : k}</button>
+        <button role="menuitem" onclick={() => pick(() => s.view(r, k, (ok) => { if (!ok) s.say(`This can't be read as ${noun(k) === k ? `a ${k}` : noun(k)}`); }))}>Show as {noun(k)}</button>
       {/each}
       {#if settings.original[program(r.command)]}<div class="ui">Set to always show the original. Reset it in the command palette.</div>{/if}
     </div>

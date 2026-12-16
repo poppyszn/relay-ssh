@@ -95,7 +95,10 @@ A view is a separate unit: `detect(sample) -> confidence` and `render(record)`. 
 | Table | Aligned headers and columns: `docker ps`, `kubectl get`, `ps`, `df`, `systemctl` | Sort, filter, copy a cell, row or column |
 | Log | Repeated timestamps or levels: `journalctl`, `docker logs`, `tail -f` | Highlight levels, filter, pause and follow, collapse repeats, keep stack traces together |
 | JSON/YAML | Output that parses completely | Collapse, search, copy a value or its path |
+| Markdown | A `.md` file printed whole (`cat`, `curl`, `git show x:README.md`), answers from `claude -p` and similar | Headings that fold, search, follow a link, copy a code block |
 
+Markdown found anywhere else is only offered. Its HTML is reduced to text, pictures to their description, and nothing
+is loaded. Only web and mail links open, and only on a click. Above 300,000 characters the original stays.
 YAML is only detected when the command or file name says so, because most plain text is valid YAML.
 The log view also works while a command is still running, reading completed lines from the live terminal.
 Scrolling up pauses the view. It doesn't stop the program. While a command runs the view keeps its last 10,000 lines,
@@ -352,7 +355,7 @@ times (1, 2, 4, 8 and 15 seconds) and only when the login needed nothing from yo
 
 ### What step 3 built, and what it left
 
-Built: the table, log, JSON and YAML views, live logs, the quiet offer, the view menu, "always show original" per
+Built: the table, log, JSON, YAML and (added later, without a design) Markdown views, live logs, the quiet offer, the view menu, "always show original" per
 program, and ⌘R. YAML is an outline of the printed lines, folded by indentation, not a parser.
 
 Left out: the column counter over wide tables (5c), "Format in the background" for huge output (5l), and the

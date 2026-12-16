@@ -4,8 +4,10 @@ import { finish } from "./source";
 import { table } from "./table";
 import { head } from "./log";
 
-export type ViewKind = "table" | "log" | "json" | "yaml";
-export const names: Record<ViewKind, string> = { table: "Table", log: "Log", json: "JSON", yaml: "YAML" };
+export type ViewKind = "table" | "log" | "json" | "yaml" | "markdown";
+export const names: Record<ViewKind, string> = { table: "Table", log: "Log", json: "JSON", yaml: "YAML", markdown: "Markdown" };
+/** The name inside a sentence: "a table", but "JSON". */
+export const noun = (k: ViewKind) => (k === "table" || k === "log" ? k : names[k]);
 const SAMPLE = 200;
 const TABLES = new Set(["docker", "podman", "nerdctl", "kubectl", "k", "oc", "helm", "ps", "df", "lsof", "netstat", "ss", "systemctl", "free", "lsblk", "crictl", "nomad", "gh", "psql", "mysql", "aws", "top", "w", "squeue", "terraform", "flyctl", "fly", "brew", "pip", "pip3"]);
 
@@ -16,11 +18,32 @@ export function program(command: string): string {
   return (words[0] ?? "").replace(/^.*\//, "");
 }
 
+// Programs that print a file as it is, and ones that answer in Markdown.
+const READERS = /^(cat|head|tail|curl|wget|git|cd|bat|batcat)$/, WRITERS = /^(claude|codex|gemini|llm|ollama|aichat|mods|opencode|gh)$/;
+function isMarkdown(command: string, text: string[]): boolean | undefined {
+  const parts = command.split(/&&|[|;&]/).filter((c) => c.trim()), names = parts.map(program);
+  const raw = (c: string, n: string) => (n !== "git" || /\bshow\s+\S*:\S+/.test(c)) && (!/^bat/.test(n) || /\s(-p+|--plain|--style[= ]plain)\b/.test(c)) && !(n === "cat" && /\s-\w*[bnetv]/.test(c));
+  if (/\.(md|markdown|mdx)(["'?#\s|;&]|$)/i.test(command) && names.every((n, i) => READERS.test(n) && raw(parts[i], n))) return true;
+  let fence = false, heads = 0, fences = 0, signs = 0;
+  for (const l of text) {
+    if (/^\s*```/.test(l)) { fence = !fence; if (fence) fences++; }
+    else if (fence) continue;
+    else if (/^#{2,4} \S/.test(l)) heads++;
+    else if (/\*\*[^*\s][^*]*\*\*|\[[^\]]+\]\(\S+\)|^\s*\|?[ :]*-{3,}[ :]*\|/.test(l)) signs++;
+  }
+  const kinds = +(heads > 0) + +(fences > 0) + +(signs > 0);
+  if (WRITERS.test(names.at(-1) ?? "")) return kinds > 0 || undefined;
+  return kinds >= 2 && heads + fences + signs >= 3 ? false : undefined;
+}
+
 export function detect(command: string, lines: string[], dropped = 0): { kind: ViewKind; sure: boolean } | undefined {
   const sample = lines.slice(0, SAMPLE), text = sample.filter((l) => l.trim());
   if (!text.length) return;
   const last = command.split(/[|;&]+/).filter((c) => c.trim()).at(-1) ?? "", name = program(last);
   const start = text[0].trimStart()[0];
+
+  const md = dropped ? undefined : isMarkdown(command, text);
+  if (md) return { kind: "markdown", sure: true };
 
   const heads = text.map(head), timed = heads.filter((h) => h?.time).length, levelled = heads.filter((h) => h?.word).length;
   // A stack trace or a wrapped message can outnumber the lines that start an entry.
@@ -33,6 +56,8 @@ export function detect(command: string, lines: string[], dropped = 0): { kind: V
 
   if (start === "{" || start === "[") return { kind: "json", sure: true }; // the parser has the last word
   if (/\bya?ml\b/i.test(command)) return { kind: "yaml", sure: true };
+
+  if (md === false) return { kind: "markdown", sure: false };
 
   const t = finish(table(sample));
   if (!t) return;
