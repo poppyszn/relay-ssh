@@ -364,6 +364,98 @@ const all: Record<string, () => Promise<unknown>> = {
     return { frame: mid(frames), echo: mid(echo), drawn: mid(drawn), drawnMax: +Math.max(...drawn).toFixed(1), prompt: prompt[0], promptInRepo: prompt[1], newTab: mid(opened), switchTab: mid(switched), held: mid(held), overlay: mid(overlay) };
   },
 
+  async views() {
+    const s = await fresh(), view = (r: Rec) => s.shown.get(r), shownText = (r: Rec) => view(r)!.el.innerText, note: Record<string, number> = {};
+    const t = await exec(s, "printf 'NAME    RESTARTS   AGE\\nweb     2          3h\\nworker  17         5m\\ncron    0          2d\\n'");
+    same([view(t)?.kind, el(s, t).el.classList.contains("viewing")], ["table", true], "a table");
+    must(el(s, t).chunks.every((c) => !c.firstChild), "the original was drawn first");
+    const first = () => view(t)!.el.querySelector("[role=gridcell]")!.textContent;
+    view(t)!.el.querySelectorAll<HTMLElement>("[role=columnheader]")[1].click();
+    await sleep(30);
+    same(first(), "worker", "sorted by restarts");
+    view(t)!.part.search();
+    await sleep(30);
+    const input = view(t)!.el.querySelector("input")!;
+    same(document.activeElement, input, "focus");
+    input.value = "cron"; input.dispatchEvent(new Event("input", { bubbles: true }));
+    await sleep(30);
+    same(first(), "cron", "filtered");
+    app.do("view");
+    await sleep(30);
+    must(!view(t) && $(".chunk").textContent!.startsWith("NAME    RESTARTS"), "the original isn't back");
+    app.do("view");
+    must(view(t), "the view isn't back");
+
+    const j = await exec(s, `echo '{"total":108.00,"items":[{"id":"a"},{"id":"b"}]}'`);
+    must(/108\.00/.test(shownText(j)) && /"b"/.test(shownText(j)), "the JSON lost something");
+    s.copyOutput();
+    const range = document.createRange(), rows = view(t)!.el.querySelectorAll("[role=row][data-i]");
+    range.setStart(rows[0].querySelector("[role=gridcell]")!, 0); range.setEnd([...rows[1].querySelectorAll("[role=gridcell]")].at(-1)!, 1);
+    getSelection()!.removeAllRanges(); getSelection()!.addRange(range);
+    same(s.selected(), "web     2          3h\nworker  17         5m", "rows copied as printed");
+    getSelection()!.removeAllRanges();
+
+    for (const [name, cmd, kind] of [
+      ["log", `for i in {1..40000}; do print "2026-12-16T14:22:07.$((i % 900 + 100))Z INFO request $i"; done`, "log"],
+      ["table", `{ print "ID       NAME       SIZE"; for i in {1..40000}; do printf '%-8s name%-6s %s\\n' $i $i $i; done; }`, "table"],
+      ["json", `{ print '{"data":['; for i in {1..30000}; do print "{\\"id\\":$i},"; done; print '0]}'; }`, "json"],
+    ]) {
+      const stop = lag(), r = await exec(s, cmd), t0 = performance.now();
+      while (!view(r)) { await sleep(5); must(performance.now() - t0 < 4000, `${name} never became a view`); }
+      same(view(r)!.kind, kind, name);
+      await sleep(100);
+      const l = stop();
+      note[name] = Math.round(performance.now() - t0) - 100; note[`${name}Gap`] = Math.max(l.frame, l.timer);
+      const page = $(".page");
+      must(page.scrollTop + page.clientHeight >= page.scrollHeight - 2, `${name}: not at the prompt`);
+      page.scrollTop -= page.clientHeight * 3;
+      await sleep(60);
+      if (name !== "json") must(view(r)!.el.querySelector("[data-i]")!.getBoundingClientRect().top < page.clientHeight / 2, `${name}: nothing is drawn after scrolling`);
+      app.do("latest");
+      must(view(r)!.el.querySelectorAll("[data-i]").length < 200, `${name}: too much is drawn`);
+    }
+    for (const id of ["theme-light", "zoom-in", "theme-dark", "zoom-reset", "theme-system"]) { app.do(id); await sleep(60); }
+    must(view(t), "a view was lost to a theme or size change");
+
+    // A log that is still being printed, read as it comes, then left behind by Ctrl-C.
+    const running = exec(s, "for i in {1..2000}; do print \"2026-12-16T14:22:$((i % 50 + 10)).100Z $([ $((i % 9)) = 0 ] && echo ERROR || echo INFO) request $i\"; sleep .01; done");
+    await sleep(1500);
+    const cur = s.recorder.cur!, lv = view(cur);
+    must(lv?.live && /request \d+/.test(lv.el.innerText), "a running log isn't shown as one");
+    const seen = lv!.live!.lines.length;
+    await sleep(300);
+    must(lv!.live!.lines.length > seen, "it doesn't keep up");
+    must($(".live").clientHeight === 0, "the terminal shows the same lines again");
+    app.do("view");
+    must(!view(cur) && $(".live").clientHeight > 100, "the original isn't there while it runs");
+    app.do("view");
+    must(view(cur)?.live, "the live view isn't back");
+    view(cur)!.part.search();
+    await sleep(30);
+    const f = view(cur)!.el.querySelector("input")!;
+    f.value = "level:error"; f.dispatchEvent(new Event("input", { bubbles: true }));
+    await sleep(200);
+    must(!/INFO/.test(view(cur)!.el.innerText), "the filter doesn't hold while it runs");
+    const other = await fresh();
+    await sleep(300);
+    app.select(s);
+    must(view(cur)?.live, "the live view was lost while another tab was in front");
+    app.close(other);
+    app.select(s);
+    s.send("\x03");
+    const ended = await running;
+    await sleep(100);
+    must(view(ended) && !view(ended)!.live && !/INFO/.test(view(ended)!.el.innerText), "the filter was lost at the end");
+    must($(".live").clientHeight > 0, "the prompt is hidden");
+    // Too fast to follow: the terminal takes over, and nothing is held up.
+    const t1 = performance.now(), burst = lag();
+    await exec(s, "seq -f '2026-12-16T14:22:07.100Z INFO request %.0f' 1 1000000");
+    note.burst = Math.round(performance.now() - t1); note.burstGap = Math.max(...Object.values(burst()));
+
+    must(Math.max(...Object.entries(note).filter(([k]) => k.endsWith("Gap")).map(([, v]) => v)) < 120, `held the page: ${JSON.stringify(note)}`);
+    return note;
+  },
+
   async typing() {
     const s = await fresh(), stop = lag(), p = exec(s, "yes 'some heavy output that keeps going'");
     await sleep(1500);
@@ -391,10 +483,10 @@ const all: Record<string, () => Promise<unknown>> = {
 };
 
 export async function run(which: string) {
-  addEventListener("error", (e) => void report(`error ${e.message} ${e.error?.stack ?? ""}`));
-  addEventListener("unhandledrejection", (e) => void report(`error ${e.reason?.stack ?? e.reason}`));
-  await sleep(1500);
   let bad = 0;
+  addEventListener("error", (e) => { bad++; void report(`error ${e.message} ${e.error?.stack ?? ""}`); });
+  addEventListener("unhandledrejection", (e) => { bad++; void report(`error ${e.reason?.stack ?? e.reason}`); });
+  await sleep(1500);
   for (const name of which === "all" ? Object.keys(all) : which.split(",")) {
     try {
       const note = await Promise.race([all[name](), sleep(90_000).then(() => { throw new Error("timed out"); })]);

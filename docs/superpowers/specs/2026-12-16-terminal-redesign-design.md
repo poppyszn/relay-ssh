@@ -85,8 +85,9 @@ A view is a separate unit: `detect(sample) -> confidence` and `render(record)`. 
 - Detection reads the command name and at most the first 200 lines.
 - High confidence shows the view. Medium confidence shows the original with a quiet offer. Low shows nothing.
 - ⌘R switches between view and original. Choosing "Always show original for this command" is remembered.
-- Only visible rows are drawn. Parsing runs in a web worker. Above 20 MB (adjustable) the original
-  is shown and the view is offered.
+- Only visible rows are drawn. Parsing runs on the page in slices of 8 ms, not in a worker: copying a large
+  result back from one would hold the page longer than the parsing does. Short output is ready in the same frame.
+  Above 20 MB, or once the beginning of the output is gone, the original is shown (a log can still be a log).
 - A parse that fails at any point returns to the original with no error dialog.
 
 | View | Recognises | Does |
@@ -97,7 +98,11 @@ A view is a separate unit: `detect(sample) -> confidence` and `render(record)`. 
 
 YAML is only detected when the command or file name says so, because most plain text is valid YAML.
 The log view also works while a command is still running, reading completed lines from the live terminal.
-Pausing stops the view from scrolling. It doesn't stop the program.
+Scrolling up pauses the view. It doesn't stop the program. While a command runs the view keeps its last 10,000 lines,
+and gives way to the terminal when output comes too fast to follow or the program rewrites its own lines.
+
+Selecting inside one row copies that text. Over several rows of a table or log it copies the printed lines; in JSON,
+the rows as shown. "Copy output" is always the original. Find searches the original too, and shows it.
 
 ## 5. Connections
 
@@ -340,10 +345,18 @@ times (1, 2, 4, 8 and 15 seconds) and only when the login needed nothing from yo
 
 | Left out | Comes with |
 |---|---|
-| Opening links, "Original" on a command | Step 3 |
+| Opening links | Not planned yet |
 | Import from the welcome note (2a), styled host key and 2FA prompts (4b to 4d), settings window | Step 4; until then ssh asks in the terminal, and settings are in the command palette |
 | "Ask Assistant" | Step 6 |
 | README, CONTRIBUTING, PRODUCT, release workflow and docs | The switch; they still describe the current app |
+
+### What step 3 built, and what it left
+
+Built: the table, log, JSON and YAML views, live logs, the quiet offer, the view menu, "always show original" per
+program, and ⌘R. YAML is an outline of the printed lines, folded by indentation, not a parser.
+
+Left out: the column counter over wide tables (5c), "Format in the background" for huge output (5l), and the
+Views page of the settings window (8c); its choices are in the command palette until step 4.
 
 ## 11. Testing
 

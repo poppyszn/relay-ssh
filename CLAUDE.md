@@ -44,5 +44,6 @@ Also:
 - `internal/term`: PTY sessions, the guarded loopback socket, the shell markers. `internal/config`, `paths`,
   `sshconfig`: reading saved connections.
 - `app/`: the window, the menu, and what the page may ask Go for (`core.go`). `app/web/src/session`: one tab;
-  `recorder.ts` and `harvest.ts` turn finished output into page records. `app/web/src/ui`: everything around it.
+  `recorder.ts` and `harvest.ts` turn finished output into page records. `app/web/src/views`: tables, logs, JSON and
+  YAML (`detect.ts` decides, `show.svelte.ts` swaps them in). `app/web/src/ui`: everything around it.
 - `make run` builds and opens "Relay Preview", separate from the installed app.

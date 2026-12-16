@@ -119,6 +119,7 @@ func menu(app *application.App, do func(id string)) *application.Menu {
 	add(view, "Command Palette…", "palette", "Cmd+Shift+P")
 	add(view, "Keyboard Shortcuts", "shortcuts", "Cmd+/")
 	view.AddSeparator()
+	add(view, "Switch View and Original", "view", "Cmd+R")
 	add(view, "Previous Command", "prev-command", "Cmd+Up")
 	add(view, "Next Command", "next-command", "Cmd+Down")
 	add(view, "Latest Output", "latest", "Cmd+Shift+Down")

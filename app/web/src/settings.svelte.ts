@@ -4,12 +4,14 @@ export interface Settings {
   scale: number;
   keepPrompt: boolean;
   welcomed: boolean; // the first-launch note was dismissed
+  views: boolean; // show tables, logs and JSON in their own shape
+  original: Record<string, boolean>; // programs whose output always stays as printed
   /** Connections whose sessions turn blocks on without asking, by id. */
   blocks: Record<string, boolean>;
 }
 
 const KEY = "relay.settings";
-const defaults: Settings = { theme: "system", scale: 1, keepPrompt: false, welcomed: false, blocks: {} };
+const defaults: Settings = { theme: "system", scale: 1, keepPrompt: false, welcomed: false, views: true, original: {}, blocks: {} };
 function load(): Settings {
   try { return { ...defaults, ...JSON.parse(localStorage.getItem(KEY) ?? "{}") }; } catch { return { ...defaults }; }
 }

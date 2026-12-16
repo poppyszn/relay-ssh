@@ -1,0 +1,124 @@
+<script lang="ts">
+  import { copyText } from "../control";
+  import { count, plural } from "../format";
+  import Bar from "./Bar.svelte";
+  import Rows, { type Frame } from "./Rows.svelte";
+  import type { Source } from "./source";
+  import { sorted, type Table } from "./table";
+  let { table: t, source, frame, leave }: { table: Table; source: Source; frame: Frame; leave: () => void } = $props();
+
+  const CAP = 48; // characters; a longer value is cut, and shown whole when it is picked
+  let by = $state(-1), down = $state(false), filtering = $state(false), filter = $state("");
+  let cell: { row: number; col: number } | undefined = $state.raw(), said = $state("");
+  let root: HTMLElement, rows: Rows;
+
+  const order = $derived(by < 0 ? t.rows.map((_, i) => i) : sorted(t, source.lines, by, down));
+  const shown = $derived.by(() => {
+    const words = filter.toLowerCase().split(/\s+/).filter(Boolean);
+    return words.length ? order.filter((i) => { const l = source.lines[t.rows[i].line].toLowerCase(); return words.every((w) => l.includes(w)); }) : order;
+  });
+  const px = (w: number) => Math.ceil(w * frame.cw) + 24;
+  const widths = $derived(t.columns.map((c) => px(Math.min(CAP, c.width))));
+  const grid = $derived(widths.map((w) => `${w}px`).join(" "));
+  const wide = $derived(widths.reduce((a, b) => a + b, 0));
+  const tall = $derived(frame.ch + 4);
+  const value = (r: number, c: number) => source.lines[t.rows[shown[r]].line].slice(...t.rows[shown[r]].cells[c]);
+  const pick = $derived(cell && cell.row < shown.length ? cell : undefined);
+
+  function sort(c: number) {
+    // Numbers are usually wanted highest first.
+    const first = t.columns[c].numeric;
+    if (by !== c) { by = c; down = first; } else if (down === first) down = !first; else by = -1;
+    cell = undefined;
+  }
+  const copy = (what: string, text: string) => { void copyText(text); said = what; };
+  function onkeydown(e: KeyboardEvent) {
+    if (!pick || e.metaKey || e.ctrlKey || e.altKey) return;
+    const { row: r, col: c } = pick, go = (row: number, col: number) => { cell = { row: Math.min(shown.length - 1, Math.max(0, row)), col: Math.min(t.columns.length - 1, Math.max(0, col)) }; said = ""; if (row !== r) rows.reveal(cell.row); };
+    const k = e.key.toLowerCase();
+    if (k === "arrowup") go(r - 1, c); else if (k === "arrowdown") go(r + 1, c); else if (k === "arrowleft") go(r, c - 1); else if (k === "arrowright") go(r, c + 1);
+    else if (k === "c") copy("Copied the cell", value(r, c));
+    else if (k === "r") copy("Copied the row, exactly as printed", source.lines[t.rows[shown[r]].line]);
+    else if (k === "k") copy(`Copied ${plural(shown.length, "value")} from ${t.columns[c].name}`, shown.map((_, i) => value(i, c)).join("\n"));
+    else if (k === "escape") { cell = undefined; leave(); }
+    else return;
+    e.preventDefault(); e.stopPropagation();
+  }
+  function choose(r: number, c: number) {
+    if (!getSelection()?.isCollapsed) return; // text is being selected
+    cell = pick?.row === r && pick.col === c ? undefined : { row: r, col: c }; said = "";
+    if (cell) root.focus({ preventScroll: true });
+  }
+
+  export function search() { filtering = true; }
+  export const lines = (from: number, to: number) => shown.slice(from, to + 1).map((i) => source.lines[t.rows[i].line]).join("\n");
+  export const size = () => shown.length;
+</script>
+
+<!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
+<div class="table" role="grid" aria-rowcount={shown.length} tabindex="-1" bind:this={root} {onkeydown}>
+  {#if filtering}
+    <Bar bind:value={filter} label="filter rows" close={() => { filtering = false; filter = ""; leave(); }}>
+      <span>{count(shown.length)} of {plural(t.rows.length, "row")}</span>
+    </Bar>
+  {/if}
+  {#each t.before as i (i)}<div class="note">{source.lines[i]}</div>{/each}
+  <div class="scroll" data-keep>
+    <div style:min-width="{wide}px">
+      <div class="head" role="row" style:grid-template-columns={grid}>
+        {#each t.columns as c, i (i)}
+          <button role="columnheader" class:num={c.numeric} class:pin={!i} aria-sort={by === i ? (down ? "descending" : "ascending") : "none"} title="Sort by {c.name || "this column"}" onclick={() => sort(i)}>{c.name}<span class="arrow">{by === i ? (down ? "↓" : "↑") : ""}</span></button>
+        {/each}
+      </div>
+      <Rows bind:this={rows} n={shown.length} unit={tall} {frame}>
+        {#snippet row(r)}
+          {@const p = t.rows[shown[r]]}
+          <div class="tr" role="row" data-i={r} class:on={pick?.row === r} style:grid-template-columns={grid}>
+            {#each p.cells as [a, b], c (c)}
+              <!-- svelte-ignore a11y_click_events_have_key_events -->
+              <div role="gridcell" tabindex="-1" class:num={t.columns[c].numeric} class:pin={!c} class:picked={pick?.row === r && pick.col === c} onclick={() => choose(r, c)}>{#each source.segs(p.line, a, b) as s}{#if s.css}<span style={s.css}>{s.text}</span>{:else}{s.text}{/if}{/each}</div>
+            {/each}
+          </div>
+        {/snippet}
+      </Rows>
+    </div>
+  </div>
+  {#if !shown.length}
+    <div class="none"><b>No rows match “{filter}”</b><div class="ui">{plural(t.rows.length, "row")} {t.rows.length === 1 ? "is" : "are"} hidden, not removed.</div></div>
+  {/if}
+  {#each t.after as i (i)}<div class="note">{source.lines[i]}</div>{/each}
+  {#if pick}
+    <div class="cell float" role="status">
+      <div class="ui">{t.columns[pick.col].name}{pick.col ? ` · ${value(pick.row, 0)}` : ""}</div>
+      <div class="whole">{value(pick.row, pick.col) || "(empty)"}</div>
+      <div class="ui keys"><span><b>C</b> copy cell</span><span><b>R</b> copy row</span><span><b>K</b> copy column</span><span class="said">{said}</span><span>Esc to close</span></div>
+    </div>
+  {/if}
+</div>
+
+<style>
+  .table { position: relative; outline: none; }
+  .scroll { overflow-x: auto; overflow-y: hidden; margin-left: -8px; }
+  .scroll::-webkit-scrollbar { height: 8px; }
+  .scroll::-webkit-scrollbar-thumb { background: var(--line); border-radius: 4px; border: 2px solid var(--bg); }
+  .head, .tr { display: grid; }
+  .head button { padding: 0 8px; height: calc(24px * var(--k)); display: flex; align-items: center; gap: 4px; font: 400 calc(12px * var(--k)) / 1 var(--ui); letter-spacing: 0; color: var(--muted); white-space: nowrap; user-select: none; -webkit-user-select: none; }
+  .head button:hover { color: var(--text); }
+  .head .num { justify-content: flex-end; }
+  .arrow:empty { display: none; }
+  .tr > div { padding: 2px 8px; overflow: hidden; text-overflow: ellipsis; white-space: pre; border-radius: 3px; cursor: default; }
+  .tr:hover > div, .tr.on > div { background: var(--l1); }
+  .tr > div:not(:first-child):not(:last-child) { border-radius: 0; }
+  .num { text-align: right; }
+  .pin { position: sticky; left: 0; background: var(--bg); z-index: 1; }
+  .tr .picked { box-shadow: inset 0 0 0 1px var(--accent); }
+  .note { white-space: pre-wrap; margin: 8px 0; color: var(--sec); }
+  .none { padding: 8px 0; font: 400 calc(13px * var(--k)) / calc(20px * var(--k)) var(--ui); letter-spacing: 0; }
+  .none b { font-weight: 500; color: var(--text); }
+  .cell { margin-top: 8px; max-width: 760px; padding: 10px 14px; animation: none; }
+  .whole { color: var(--text); white-space: pre-wrap; word-break: break-all; margin: 6px 0 8px; max-height: 200px; overflow-y: auto; user-select: text; }
+  .keys { display: flex; gap: 16px; font-family: var(--ui); letter-spacing: 0; }
+  .keys b { color: var(--text); font-weight: 500; }
+  .cell > .ui { font-family: var(--ui); letter-spacing: 0; }
+  .said { color: var(--text); margin-left: auto; }
+</style>

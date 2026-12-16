@@ -1,7 +1,8 @@
 <script lang="ts">
-  import { onMount } from "svelte";
+  import { onMount, untrack } from "svelte";
   import { app } from "../app.svelte";
   import { ask, copyText } from "../control";
+  import { names, program, type ViewKind } from "../views/detect";
   import { count, elapsed, plural } from "../format";
   import { isLight, save, settings } from "../settings.svelte";
   import type { Session } from "../session/session.svelte";
@@ -11,8 +12,8 @@
   let always = $state(false), script = $state("");
 
   onMount(() => { void s.open(page); });
-  $effect(() => s.setVisible(active));
-  $effect(() => { isLight(); settings.scale; s.look(); });
+  $effect(() => { const on = active; untrack(() => s.setVisible(on)); });
+  $effect(() => { isLight(); settings.scale; untrack(() => s.look()); });
 
   const e = $derived(s.ending);
   const at = (t: number) => new Date(t).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
@@ -22,12 +23,12 @@
     if (!active || app.overlay || app.closing || app.quitting || app.finding) return;
     if (s.offer && ev.metaKey && ev.key === "Enter") { ev.preventDefault(); ev.stopPropagation(); void s.turnOnBlocks(always); }
     if (s.phase !== "ended" || ev.metaKey || ev.ctrlKey) return;
-    if (ev.key === "Enter" && !(ev.target as Element).closest("button")) { ev.preventDefault(); s.retry(); }
+    if (ev.key === "Enter" && !(ev.target as Element).closest("button, input")) { ev.preventDefault(); s.retry(); }
     if (ev.key === "Escape") s.stopRetrying();
   }
 </script>
 
-<svelte:window onkeydowncapture={keys} />
+<svelte:window onkeydowncapture={keys} onpointerdowncapture={(ev) => { if (s.menu && !(ev.target as Element).closest(".views, .acts")) s.menu = undefined; }} />
 
 <div class="session" hidden={!active}>
   {#if s.plain && !s.full}
@@ -41,7 +42,7 @@
     {#if !settings.welcomed && s === app.tabs[0] && !s.remote && s.untouched}
       <div class="welcome" role="note">
         <div class="ui"><span>Welcome to Relay</span><button onclick={() => { settings.welcomed = true; save(); s.focus(); }}>Don't show again</button></div>
-        <p>This is your normal shell. Each command and its output form a block. Point at a block to copy it or run it again.</p>
+        <p>This is your normal shell. Each command and its output form a block, and tables, logs and JSON get a readable view. The original text is always one key away: ⌘R.</p>
         <div class="keys">
           <button onclick={() => app.do("shortcuts")}><kbd>⌘/</kbd> all shortcuts</button>
           <button onclick={() => app.do("quick-open")}><kbd>⌘K</kbd> connections and tabs</button>
@@ -94,6 +95,21 @@
     {/if}
   </div>
 
+  {#if s.menu}
+    {@const r = s.menu.r}
+    {@const now = s.shown.get(r)?.kind}
+    {@const pick = (run: () => void) => { s.menu = undefined; run(); s.focus(); }}
+    <div class="views float" role="menu" tabindex="-1" style:right="{s.menu.right}px" style:top="{s.menu.top}px" onkeydown={(ev) => { ev.stopPropagation(); if (ev.key === "Escape") pick(() => {}); }}>
+      <button role="menuitem" {@attach (b) => b.focus()} onclick={() => pick(() => s.original(r))}>Show original this time <kbd>⌘R</kbd></button>
+      <button role="menuitem" onclick={() => pick(() => s.alwaysOriginal(r))}>Always show original for {program(r.command)}</button>
+      {#each (Object.keys(names) as ViewKind[]).filter((k) => k !== now) as k (k)}
+        <button role="menuitem" onclick={() => pick(() => s.view(r, k, (ok) => { if (!ok) s.say(`This can't be read as ${k === "json" || k === "yaml" ? names[k] : `a ${k}`}`); }))}>Show as {k === "json" || k === "yaml" ? names[k] : k}</button>
+      {/each}
+      {#if settings.original[program(r.command)]}<div class="ui">Set to always show the original. Reset it in the command palette.</div>{/if}
+    </div>
+  {/if}
+  {#if s.notice}<div class="note float" role="status">{s.notice}</div>{/if}
+
   {#if s.above && !s.full}
     <div class="above"><div class="ui"><span>{s.cwd} · running {elapsed(s.now - s.since)}</span><span>Scrolled up · still printing</span></div><div>{s.above}</div></div>
   {/if}
@@ -114,6 +130,10 @@
   .welcome > :first-child button { color: var(--text); }
   .welcome .keys { display: flex; flex-wrap: wrap; gap: 6px 24px; }
   .welcome button:hover { text-decoration: underline; text-underline-offset: 3px; }
+  .views { position: fixed; z-index: 6; width: 300px; padding: 6px; font: 400 13px/20px var(--ui); }
+  .views button { width: 100%; padding: 6px 10px; border-radius: 4px; color: var(--text); display: flex; justify-content: space-between; }
+  .views button:hover, .views button:focus-visible { background: var(--l1); outline: none; }
+  .views .ui { padding: 6px 10px; }
   .plain { flex: none; padding: 4px 24px 8px 64px; display: flex; gap: 4px; }
   .plain b { font-weight: 400; color: var(--text); }
   .plain button { margin-left: auto; color: var(--text); }

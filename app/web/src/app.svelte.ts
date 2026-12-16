@@ -91,6 +91,9 @@ class App {
       case "copy-command": s?.copyCommand(); break;
       case "copy-output": s?.copyOutput(); break;
       case "run-again": s?.runAgain(); break;
+      case "view": s?.toggleView(); break;
+      case "views": settings.views = !settings.views; save(); break;
+      case "views-reset": settings.original = {}; save(); break;
       case "clear": s?.clear(); s?.follow(); break;
       case "blocks-on": if (s?.plain) void s.turnOnBlocks(false); break;
       case "theme-system": case "theme-dark": case "theme-light": settings.theme = id.slice(6) as never; save(); break;
@@ -128,6 +131,7 @@ export const actions: { id: string; title: string; keys: string; group: string; 
   { group: "Session", id: "prev-command", title: "Previous command", keys: "⌘↑" },
   { group: "Session", id: "next-command", title: "Next command", keys: "⌘↓" },
   { group: "Session", id: "latest", title: "Jump to latest output", keys: "⌘⇧↓" },
+  { group: "Session", id: "view", title: "Switch between view and original", keys: "⌘R" },
   { group: "Session", id: "copy-command", title: "Copy command", keys: "⌘⇧C" },
   { group: "Session", id: "copy-output", title: "Copy output", keys: "⌥⌘C" },
   { group: "Session", id: "run-again", title: "Run the last command again", keys: "" },
@@ -142,5 +146,7 @@ export const actions: { id: string; title: string; keys: string; group: string; 
   { group: "Settings", id: "theme-system", title: "Theme: follow the system", keys: "", note: () => (settings.theme === "system" ? "in use" : "") },
   { group: "Settings", id: "theme-dark", title: "Theme: dark", keys: "", note: () => (settings.theme === "dark" ? "in use" : "") },
   { group: "Settings", id: "theme-light", title: "Theme: light", keys: "", note: () => (settings.theme === "light" ? "in use" : "") },
+  { group: "Settings", id: "views", title: "Show tables, logs and JSON in their own shape", keys: "", note: () => (settings.views ? "on" : "off") },
+  { group: "Settings", id: "views-reset", title: "Forget which commands always show the original", keys: "", note: () => Object.keys(settings.original).join(", ") },
   { group: "Settings", id: "keep-prompt", title: "Keep my prompt", keys: "", note: () => (settings.keepPrompt ? "on, from the next tab" : "off") },
 ];
