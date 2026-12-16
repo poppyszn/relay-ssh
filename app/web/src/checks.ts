@@ -1,0 +1,263 @@
+// Drives the real window and a real shell (developer builds only): make checks. Unit tests cover the
+// rules; this covers what only a running web view can show, such as speed, scrolling and drawing.
+import { app } from "./app.svelte";
+import { ask } from "./control";
+import type { Rec } from "./session/recorder";
+import type { Session } from "./session/session.svelte";
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const report = (s: string) => ask("report", s);
+const $ = <T extends HTMLElement>(s: string) => document.querySelector<T>(`.session:not([hidden]) ${s}`)!;
+
+function lag() {
+  let timer = 0, gap = 0, last = performance.now(), lastF = last, on = true;
+  const tick = () => { const n = performance.now(); timer = Math.max(timer, n - last - 5); last = n; if (on) setTimeout(tick, 5); };
+  const fr = () => { const n = performance.now(); gap = Math.max(gap, n - lastF); lastF = n; if (on) requestAnimationFrame(fr); };
+  setTimeout(tick, 5); requestAnimationFrame(fr);
+  return () => { on = false; return { timer: Math.round(timer), frame: Math.round(gap) }; };
+}
+
+function exec(s: Session, cmd: string): Promise<Rec> {
+  return new Promise((res) => {
+    let rec: Rec | undefined;
+    s.onFinish = (r) => { if (r.kind === "command") rec = r; };
+    s.onReady = () => { if (rec) { s.onFinish = s.onReady = undefined; res(rec); } };
+    s.send(cmd + "\r");
+  });
+}
+async function fresh(): Promise<Session> {
+  const s = app.open();
+  await new Promise<void>((r) => { s.onReady = r; });
+  s.onReady = undefined;
+  return s;
+}
+const text = (r: Rec) => r.pieces.map((p) => p.text).join("\n");
+const el = (s: Session, r: Rec) => s.views.get(r)!;
+const drawn = (s: Session, r: Rec) => el(s, r).chunks.every((c, i) => !c.firstChild || c.textContent === r.pieces[i].text);
+const must = (ok: unknown, what: string) => { if (!ok) throw new Error(what); };
+const same = (a: unknown, b: unknown, what: string) => must(JSON.stringify(a) === JSON.stringify(b), `${what}: ${JSON.stringify(a)?.slice(0, 200)} is not ${JSON.stringify(b)?.slice(0, 200)}`);
+const width = async (w: string) => { document.body.style.width = w; await sleep(400); };
+
+const BIG = "/tmp/relay-checks-200m.txt";
+const all: Record<string, () => Promise<unknown>> = {
+  async many() {
+    const s = await fresh(), want: [string, string][] = [], stop = lag(), t0 = performance.now();
+    for (let i = 0; i < 300; i++) {
+      const pick: [string, string][] = [[`echo line ${i}`, `line ${i}`], [`seq ${i} ${i + (i % 7)}`, Array.from({ length: (i % 7) + 1 }, (_, j) => i + j).join("\n")],
+        [`printf 'no newline ${i}'`, `no newline ${i}`], [`printf '\\e[31mred\\e[0m ${i}\\n\\n'`, `red ${i}\n`], [`true ${i}`, ""]];
+      want.push(pick[i % 5]);
+      await exec(s, want[i][0]);
+    }
+    const got = s.recs.filter((r) => r.kind === "command");
+    same(got.map((r) => [r.command, text(r)]), want, "records");
+    must(got.every((r) => drawn(s, r)), "the page differs from the records");
+    return { each: Math.round((performance.now() - t0) / 300), ...stop() };
+  },
+
+  async finish() {
+    const s = await fresh();
+    await exec(s, "clear");
+    for (const [cmd, overflows] of [["print -l a b c; sleep .3", false], ["seq 1 100; sleep .3", true]] as const) {
+      const seen: { live: boolean; top: number }[] = [];
+      let on = true;
+      const tick = () => {
+        const r = s.running ? s.recorder.cur : s.recs.at(-1);
+        if (r?.command === cmd) seen.push({ live: s.running, top: (s.running ? $(".live") : el(s, r).chunks[0]).getBoundingClientRect().top });
+        if (on) requestAnimationFrame(tick);
+      };
+      requestAnimationFrame(tick);
+      await exec(s, cmd);
+      await sleep(200);
+      on = false;
+      const i = seen.findIndex((x) => !x.live), moved = Math.round(seen[i].top - seen[i - 1].top);
+      must(overflows ? moved <= 0 && moved > -70 : Math.abs(moved) <= 1, `output jumped ${moved}px when "${cmd}" finished`);
+      same(seen.slice(i).map((x) => Math.round(x.top)).filter((v, _, a) => v !== a[0]), [], "it kept moving");
+    }
+  },
+
+  async resize() {
+    const s = await fresh(), page = $(".page");
+    const a = await exec(s, `printf '%s\\n' ${"x".repeat(95)}{1..40}`), h = el(s, a).el.offsetHeight;
+    const p = exec(s, `for i in {1..300}; do echo "row $i ${"y".repeat(90)} end$i"; sleep .005; done`);
+    await sleep(300);
+    for (const w of ["700px", "900px", "560px", ""]) await width(w);
+    same(text(await p).split("\n"), Array.from({ length: 300 }, (_, i) => `row ${i + 1} ${"y".repeat(90)} end${i + 1}`), "rows printed while resizing");
+    await width("600px");
+    must(el(s, a).el.offsetHeight > h * 1.7, "finished output didn't rewrap");
+    must(page.scrollWidth <= page.clientWidth, "the page scrolls sideways");
+    await width("");
+    same(el(s, a).el.offsetHeight, h, "height after widening again");
+  },
+
+  async programs() {
+    const s = await fresh(), page = $(".page");
+    await exec(s, "seq 1 80");
+    const ran: string[] = [];
+    for (const [cmd, quit] of [["less /etc/services", "q"], ["vim -u NONE -N /etc/services", ":q!\r"], ["top", "q"], ["htop", "q"]]) {
+      if ((await exec(s, `command -v ${cmd.split(" ")[0]} >/dev/null`)).exitCode) continue;
+      const before = s.recs[0] && text(s.recs[0]), cols = s.term.cols, p = exec(s, cmd);
+      await sleep(900);
+      must(s.full && $(".host").getBoundingClientRect().height >= page.clientHeight - 1, `${cmd} doesn't fill the tab`);
+      must(s.term.cols > cols, `${cmd} didn't get the full width`);
+      await width("700px");
+      const b = s.term.buffer.active;
+      must(Array.from({ length: s.term.rows }, (_, i) => b.getLine(b.baseY + i)!.translateToString(true)).filter(Boolean).length > s.term.rows - 4, `${cmd} didn't redraw after a resize`);
+      await width("");
+      s.send(quit);
+      same(text(await p), "", `${cmd} left text behind`);
+      await sleep(100);
+      same(text(s.recs[0]), before, "earlier output changed");
+      same(s.term.cols, cols, "columns after the program");
+      must(page.scrollHeight - page.clientHeight - page.scrollTop < 2, "the prompt is not in view");
+      ran.push(cmd.split(" ")[0]);
+    }
+    return ran.join(" ");
+  },
+
+  async scrollUp() {
+    const s = await fresh(), page = $(".page");
+    await exec(s, "seq 1 200");
+    for (const back of [300, 0]) {
+      const p = exec(s, "for i in {1..4000}; do echo tick $i; (( i % 10 )) || sleep .005; done");
+      await sleep(800);
+      page.dispatchEvent(new WheelEvent("wheel", { deltaY: -100 }));
+      page.scrollTop = back ? page.scrollTop - back : 400;
+      await sleep(100);
+      const top = page.scrollTop, y = s.term.buffer.active.viewportY;
+      await sleep(600);
+      must(page.scrollTop === top && s.term.buffer.active.viewportY === y, "the view moved while output arrived");
+      must(s.scrolledUp && s.fresh > 50 && $(".note"), "no note about new lines");
+      if (back) must($(".above"), "the running command's name is not shown");
+      same(text(await p).split("\n").length, 4000, "lines");
+      await sleep(100);
+      same(page.scrollTop, top, "position after finishing");
+      s.follow();
+      await sleep(50);
+    }
+  },
+
+  async selection() {
+    const s = await fresh(), page = $(".page");
+    const a = await exec(s, "printf 'one  two\\n\\n  three\\n'");
+    await exec(s, "seq 1 1000");
+    const c = await exec(s, `printf '%s\\n' ${"w".repeat(300)} 'tail end'`);
+    const sel = getSelection()!;
+    page.scrollTop = 0; await sleep(150);
+    sel.setPosition(el(s, a).el.querySelector(".cmd")!.firstChild!, 0);
+    page.scrollTop = page.scrollHeight; await sleep(150);
+    const end = el(s, c).chunks.at(-1)!.lastChild!;
+    sel.extend(end, end.textContent!.length);
+    const data = new DataTransfer();
+    document.dispatchEvent(new ClipboardEvent("copy", { clipboardData: data, bubbles: true, cancelable: true }));
+    const lines = [a.command, "one  two\n\n  three", "seq 1 1000", Array.from({ length: 1000 }, (_, i) => i + 1).join("\n"), c.command, "w".repeat(300) + "\ntail end"];
+    must(data.getData("text/plain") === lines.join("\n"), "the copied text differs");
+    must(s.selected(true).startsWith("$ printf"), "no $ before the command");
+    sel.removeAllRanges();
+  },
+
+  async find() {
+    const s = await fresh();
+    await exec(s, "seq 1 3000");
+    await exec(s, "echo needle-1 haystack needle-2");
+    app.do("find");
+    await sleep(50);
+    const input = document.querySelector<HTMLInputElement>(".find input")!;
+    const type = async (v: string) => { input.value = v; input.dispatchEvent(new Event("input", { bubbles: true })); await sleep(250); };
+    await type("NEEDLE-");
+    same(s.matches.length, 4, "matches"); // two in the command, two in its output
+    await type("1234");
+    const box = $(".page").getBoundingClientRect(), hit = [...(CSS.highlights.get("found-now") ?? [])][0] as Range;
+    const at = hit?.getBoundingClientRect();
+    must(at && at.top > box.top && at.bottom < box.bottom, "the match is not in view");
+    app.stopFinding();
+    same(s.matches.length, 0, "matches after closing");
+  },
+
+  async tabs() {
+    const a = await fresh(), p = exec(a, "for i in {1..60}; do echo hidden $i; sleep .04; done; false"), b = await fresh();
+    must(!a.visible && b.visible, "the wrong tab is in front");
+    const r = await p;
+    same(a.unseen, "failed", "the hidden tab's news");
+    app.select(a);
+    await sleep(200);
+    same(el(a, r).chunks[0].textContent!.split("\n").length, 60, "lines drawn once shown");
+    must($(".page").scrollTop + $(".page").clientHeight >= $(".page").scrollHeight - 2, "not at the prompt");
+    void exec(a, "sleep 30");
+    await sleep(300);
+    const n = app.tabs.length;
+    app.do("close-tab");
+    await sleep(50);
+    must(app.closing === a && document.querySelector("[role=alertdialog]"), "no question before stopping a command");
+    app.dismiss();
+    app.close(a, true);
+    same(app.tabs.length, n - 1, "tabs");
+    app.close(b);
+    const many = [];
+    for (let i = 0; i < 20; i++) many.push(await fresh());
+    await exec(many[0], "echo still drawn");
+    app.select(many[0]);
+    await sleep(100);
+    must(many[0].term.element!.querySelector("canvas"), "the first of twenty tabs lost its drawing");
+    for (const t of many) app.close(t);
+  },
+
+  async exits() {
+    const s = await fresh();
+    s.send("exit 4\r");
+    while (s.phase !== "ended") await sleep(20);
+    await sleep(50);
+    same(s.ending, { why: "exited", code: 4 }, "ending");
+    must($(".panel"), "nothing says the shell exited");
+    const ready = new Promise<void>((r) => { s.onReady = r; });
+    s.retry();
+    await ready;
+    same(text(await exec(s, "echo again")), "again", "the restarted shell");
+    const h = app.open({ kind: "host", host: "relay.invalid" }); // reserved: never resolves
+    while (h.phase !== "ended") await sleep(50);
+    must(h.ending?.why === "failed" && h.ending.message === "reach", `ending ${JSON.stringify(h.ending)}`);
+    must(/resolve|not known/.test(text(h.recs.at(-1)!)), "ssh's own message is missing");
+    app.close(h);
+  },
+
+  async typing() {
+    const s = await fresh(), stop = lag(), p = exec(s, "yes 'some heavy output that keeps going'");
+    await sleep(1500);
+    const t = performance.now();
+    s.send("\x03");
+    same((await p).exitCode, 130, "exit code");
+    const ms = Math.round(performance.now() - t);
+    must(ms < 400, `Ctrl-C took ${ms} ms`);
+    return { interrupt: ms, ...stop() };
+  },
+
+  async flood() {
+    const s = await fresh(), out = [];
+    await exec(s, `[ -f ${BIG} ] || yes "the quick brown fox jumps over the lazy dog 0123456789" | head -c 200000000 > ${BIG}`);
+    for (const cmd of [`cat ${BIG}`, `cat ${BIG}`, "seq -f %.0f 1 2000000"]) {
+      const stop = lag(), t = performance.now(), r = await exec(s, cmd);
+      const ms = Math.round(performance.now() - t), l = stop();
+      out.push({ ms, ...l });
+      must(Math.max(l.frame, l.timer) < 100, `${cmd} held the page for ${JSON.stringify(l)}`);
+      if (cmd.startsWith("seq")) { const n = text(r).split("\n").map(Number); must(n.at(-1) === 2000000 && n.every((v, i) => !i || v === n[i - 1] + 1), "numbers are missing or out of order"); }
+    }
+    await exec(s, `rm ${BIG}`);
+    return out;
+  },
+};
+
+export async function run(which: string) {
+  addEventListener("error", (e) => void report(`error ${e.message} ${e.error?.stack ?? ""}`));
+  addEventListener("unhandledrejection", (e) => void report(`error ${e.reason?.stack ?? e.reason}`));
+  await sleep(1500);
+  let bad = 0;
+  for (const name of which === "all" ? Object.keys(all) : which.split(",")) {
+    try {
+      const note = await Promise.race([all[name](), sleep(90_000).then(() => { throw new Error("timed out"); })]);
+      await report(`ok    ${name} ${note ? JSON.stringify(note) : ""}`);
+    } catch (e) { bad++; await report(`FAIL  ${name}: ${(e as Error).message}`); }
+    await width("");
+    app.dismiss();
+    for (const t of app.tabs.slice(1)) app.close(t, true);
+  }
+  await report(`DONE ${bad ? `${bad} failed` : "all passed"}`);
+}

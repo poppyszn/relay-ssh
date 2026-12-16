@@ -263,7 +263,7 @@ func TestShellsMarkPromptsAndCommands(t *testing.T) {
 			if m := p.finish(); m.Code != 3 {
 				t.Errorf("exit code %d, want 3", m.Code)
 			}
-			inOrder(t, p.out.String(), "133;A;;~;", "133;B\a", "133;C", "mine=yes", "133;D;1\a", "133;A;;~;", "133;B\a", "133;C", "133;D;0\a")
+			inOrder(t, p.out.String(), "133;A;;~;", "133;B\a", "133;C;echo mine=$MINE; false\a", "mine=yes", "133;D;1\a", "133;A;;~;", "133;B\a", "133;C", "133;D;0\a")
 			if n := strings.Count(p.out.String(), "133;C"); n != 3 {
 				t.Errorf("%d commands marked, want 3: %q", n, p.out.String())
 			}

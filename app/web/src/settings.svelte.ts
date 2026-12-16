@@ -1,0 +1,27 @@
+// Interface settings. They live in the web view's own storage: none of them is worth a file yet.
+export interface Settings {
+  theme: "system" | "dark" | "light";
+  scale: number;
+  keepPrompt: boolean;
+  /** Connections whose sessions turn blocks on without asking, by id. */
+  blocks: Record<string, boolean>;
+}
+
+const KEY = "relay.settings";
+const defaults: Settings = { theme: "system", scale: 1, keepPrompt: false, blocks: {} };
+function load(): Settings {
+  try { return { ...defaults, ...JSON.parse(localStorage.getItem(KEY) ?? "{}") }; } catch { return { ...defaults }; }
+}
+
+export const settings: Settings = $state(load());
+const system = matchMedia("(prefers-color-scheme: light)");
+let systemLight = $state(system.matches);
+system.addEventListener("change", (e) => { systemLight = e.matches; });
+
+export const isLight = () => (settings.theme === "system" ? systemLight : settings.theme === "light");
+export const save = () => localStorage.setItem(KEY, JSON.stringify(settings));
+
+export function zoom(step: number) {
+  settings.scale = step ? Math.min(2, Math.max(0.8, Math.round((settings.scale + step * 0.1) * 10) / 10)) : 1;
+  save();
+}

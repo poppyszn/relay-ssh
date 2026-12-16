@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- A name and identifier of its own until the switch, so it can sit next to the current app. -->
+	<key>CFBundleName</key><string>Relay Preview</string>
+	<key>CFBundleIdentifier</key><string>io.github.poppyszn.relay-preview</string>
+	<key>CFBundleExecutable</key><string>relay</string>
+	<key>CFBundleIconFile</key><string>icons</string>
+	<key>CFBundlePackageType</key><string>APPL</string>
+	<key>CFBundleShortVersionString</key><string>0.2.0</string>
+	<key>CFBundleVersion</key><string>0.2.0</string>
+	<key>LSMinimumSystemVersion</key><string>14.0</string>
+	<key>NSHighResolutionCapable</key><true/>
+	<key>NSHumanReadableCopyright</key><string>(c) 2026 Precious Okpor, MIT License</string>
+</dict>
+</plist>

@@ -1,0 +1,227 @@
+// Follows the shell's markers through the live terminal and turns each finished command into a record.
+// It knows nothing of the page, so it runs the same against a headless terminal in the tests.
+//
+// Any program can print these markers. They decide what is drawn where, and nothing else.
+import type { IMarker, Terminal } from "@xterm/xterm";
+import { harvest, type Piece } from "./harvest";
+
+export interface Rec {
+  id: number;
+  command: string;
+  cwd: string;
+  branch: string;
+  host: string;
+  startedAt: number; // Date.now()
+  duration: number; // ms
+  exitCode: number | null; // null: still running, or no code to report
+  pieces: Piece[];
+  lines: number;
+  dropped: number; // rows that had left the terminal before the command finished
+  kind: "command" | "login" | "background" | "startup"; // startup: printed before the first prompt
+}
+
+export interface Hooks {
+  /** The shell is about to show a prompt; `r` is the record the next command will fill. */
+  prompt(r: Rec): void;
+  /** The prompt is drawn and the shell is reading keys. */
+  ready(): void;
+  started(r: Rec): void;
+  piece(r: Rec, p: Piece): void;
+  /** Called in the same task that empties the terminal, so nothing is drawn twice or not at all. */
+  finished(r: Rec): void;
+  /** `clear` ran. */
+  cleared(): void;
+  /** The screen was wiped at the prompt (Ctrl-L). */
+  wiped(): void;
+  /** The buffer is being read: the terminal must not be resized. */
+  busy(on: boolean): void;
+}
+
+let ids = 0;
+
+export class Recorder {
+  cur?: Rec;
+  running = false;
+  /** A marker has been seen, so this shell is integrated. */
+  marked = false;
+  host = "";
+  /** Rows of the running command that the terminal has already let go of. */
+  trimmed = 0;
+  private first = true;
+  private reading = false;
+  private input?: IMarker; // where typing began
+  private inputCol = 0;
+  private cut?: IMarker;
+
+  constructor(private term: Terminal, private on: Hooks) {
+    this.rows.onTrim?.((n: number) => { this.trimmed += n; });
+    term.parser.registerOscHandler(133, (d) => {
+      const [kind, ...f] = d.split(";");
+      this.marked = true;
+      if (kind === "A") this.prompt(f[0] ?? "", f[1] ?? "");
+      else if (kind === "B") this.ready();
+      else if (kind === "C") this.start(f.join(";"));
+      else if (kind === "D") {
+        // While this promise is open the terminal's parser waits, so the next prompt can't mix in.
+        const wait = this.finish(f[0] ? Number(f[0]) || 0 : null);
+        if (wait) return wait.then(() => true);
+      }
+      return true;
+    });
+    term.parser.registerCsiHandler({ final: "J" }, (p) => {
+      if (p[0] === 3 && this.running && this.cur?.kind === "command") {
+        this.cur.command = this.cur.command.trim() === "clear" ? "" : this.cur.command;
+        this.on.cleared();
+      } else if (p[0] === 2 && !this.running && this.cur) this.on.wiped();
+      return false;
+    });
+  }
+
+  private get rows() { return (this.term as any)._core.buffer.lines; }
+  private get buf() { return this.term.buffer.normal; }
+  private get cursor() { return this.buf.baseY + this.buf.cursorY; }
+  private row(y: number) { return this.buf.getLine(y)?.translateToString(true) ?? ""; }
+
+  private make(kind: Rec["kind"], command = ""): Rec {
+    return { id: ++ids, command, cwd: "", branch: "", host: this.host, startedAt: Date.now(), duration: 0, exitCode: null, pieces: [], lines: 0, dropped: 0, kind };
+  }
+
+  /** Starts a record for something Relay itself ran, such as `ssh name`. */
+  begin(command: string) {
+    this.cur = this.make("login", command);
+    this.on.prompt(this.cur);
+    this.running = true;
+    this.reset();
+    this.on.started(this.cur);
+  }
+
+  /** Output from the cursor's row on is Relay's own typing and stays out of the record. */
+  cutHere() { this.cut = this.term.registerMarker(0); }
+
+  /** The program behind the terminal has ended. */
+  end(code: number): Promise<void> | undefined {
+    return this.running ? this.finish(code) : undefined;
+  }
+
+  private prompt(branch: string, cwd: string) {
+    if (this.running) return; // printed by a program
+    if (!this.cur) {
+      this.cur = this.make("command");
+      if (this.first && this.keep(this.cursor, "startup")) this.reset();
+      this.first = false;
+    }
+    Object.assign(this.cur, { branch, cwd });
+    this.on.prompt(this.cur);
+  }
+
+  private ready() {
+    if (this.running || !this.cur) return;
+    this.input?.dispose();
+    this.input = this.term.registerMarker(0);
+    this.inputCol = this.buf.cursorX;
+    this.on.ready();
+  }
+
+  /** Logical lines of [from, end): text with wrapped rows joined, and the row each starts on. */
+  private logical(from: number, end: number) {
+    const out: { y: number; text: string }[] = [];
+    for (let y = from; y < end; y++) {
+      const line = this.buf.getLine(y)!;
+      const text = line.translateToString(!(y + 1 < end && this.buf.getLine(y + 1)!.isWrapped), y === this.input?.line ? this.inputCol : 0);
+      if (line.isWrapped && out.length) out[out.length - 1].text += text;
+      else out.push({ y, text });
+    }
+    return out;
+  }
+
+  private start(hint: string) {
+    const r = this.cur;
+    if (!r || this.running) return;
+    this.running = true;
+    const from = this.input && this.input.line >= 0 ? this.input.line : 0;
+    const typed = this.logical(from, this.cursor);
+    const told = hint.replace(/%0A/g, "\n").replace(/%25/g, "%");
+    const first = told.split("\n")[0];
+    const at = told ? typed.findIndex((l) => l.text.trimEnd().endsWith(first.trimEnd())) : -1;
+    r.command = at >= 0 || !typed.some((l) => l.text.trim()) ? told
+      : typed.map((l, i) => (i ? l.text.replace(/^> /, "") : l.text)).join("\n").trimEnd();
+    // What a background job printed while the prompt was waiting sits above the command.
+    this.keep(at > 0 ? typed[at].y : from);
+    r.startedAt = Date.now();
+    this.reset();
+    this.on.started(r);
+  }
+
+  /** Moves rows that belong to no command onto the page. */
+  private keep(end: number, kind: Rec["kind"] = "background") {
+    let any = false;
+    for (let y = 0; y < end && !any; y++) any = !!this.row(y);
+    if (!any) return false;
+    const b = this.make(kind);
+    Object.assign(b, { cwd: this.cur!.cwd, branch: this.cur!.branch });
+    const now = this.cur;
+    void harvest(this.term, 0, end, (p) => { b.pieces.push(p); b.lines += p.lines; }, true);
+    this.on.prompt(b);
+    for (const p of b.pieces) this.on.piece(b, p);
+    this.on.finished(b);
+    this.cur = now;
+    return true;
+  }
+
+  private finish(exit: number | null): Promise<void> | undefined {
+    if (this.reading) return;
+    let from = 0;
+    if (!this.running) {
+      // No C marker, as when bash runs a ( group ): the typed line is the command, the rest is output.
+      const at = this.input?.line ?? -1;
+      if (!this.cur || at < 0 || this.cursor <= at) return;
+      const [line, next] = this.logical(at, this.cursor);
+      if (!line.text.trim()) return;
+      this.cur.command = line.text.trimEnd();
+      from = next ? next.y : this.cursor;
+      this.on.started(this.cur);
+    }
+    const r = this.cur!;
+    if (r.kind === "login" && exit !== null && this.cut) exit = null; // the first marker from the server, not the login's end
+    r.exitCode = exit;
+    r.duration = Date.now() - r.startedAt;
+    const cut = this.cut?.line ?? -1;
+    const end = cut >= 0 ? Math.min(cut, this.used(true)) : this.used(true);
+    this.cut = undefined;
+    const done = () => {
+      r.dropped = this.trimmed;
+      this.running = this.reading = false;
+      this.cur = undefined;
+      this.on.busy(false);
+      this.reset();
+      this.on.finished(r);
+    };
+    this.reading = true;
+    this.on.busy(true);
+    const wait = harvest(this.term, from, end, (p) => {
+      r.pieces.push(p);
+      r.lines += p.lines;
+      this.on.piece(r, p);
+    });
+    if (wait) return wait.then(done);
+    done();
+  }
+
+  /** Rows with something in them. `exact` leaves out the empty row a finished command's cursor rests on. */
+  used(exact = false) {
+    const b = this.buf, cursor = this.cursor;
+    let last = b.baseY + this.term.rows - 1;
+    while (last > cursor && !this.row(last)) last--;
+    if (exact && last === cursor && !this.row(cursor)) return cursor;
+    return last + 1;
+  }
+
+  private reset() {
+    this.term.scrollToBottom(); // also ends the terminal's own "user scrolled up" state
+    this.term.clear();
+    // The terminal forgets cleared rows but still holds them: over 100 MB after a long command.
+    const l = this.rows;
+    if (l._array) for (let i = l.length; i < l._array.length; i++) l._array[(l._startIndex + i) % l._array.length] = undefined;
+    this.trimmed = 0;
+  }
+}

@@ -4,6 +4,8 @@
 *.relay-ssh
 *.tar.gz.age
 node_modules/
-dist/
+dist/*
 # Build leftovers of the old app (its code is on the `legacy` branch)
 /desktop/
+/build/
+!app/web/dist/.gitkeep

@@ -1,0 +1,140 @@
+// Relay: a terminal that shows command output in a readable form.
+package main
+
+import (
+	"embed"
+	"io/fs"
+	"log"
+	"net/url"
+	"runtime"
+	"sync/atomic"
+	"time"
+
+	"github.com/wailsapp/wails/v3/pkg/application"
+	"github.com/wailsapp/wails/v3/pkg/events"
+
+	"github.com/poppyszn/relay-ssh/internal/term"
+)
+
+//go:embed all:web/dist
+var assets embed.FS
+
+func main() {
+	c, err := newCore()
+	if err != nil {
+		log.Fatal(err)
+	}
+	server, err := term.NewServer("wails://localhost", "http://wails.localhost")
+	if err != nil {
+		log.Fatal(err)
+	}
+	server.Resolve, server.Handle = c.resolve, c.handle
+	dist, err := fs.Sub(assets, "web/dist")
+	if err != nil {
+		log.Fatal(err)
+	}
+	page := "/?" + url.Values{"socket": {"ws://" + server.Addr()}, "token": {server.Token()}}.Encode()
+	if page = develop(server, c, dist, page); page == "" {
+		return
+	}
+	go func() { log.Print(server.Serve(server.Handler())) }()
+
+	// The page decides about quitting, because it knows what is still running. If it doesn't answer, Relay
+	// quits anyway: a broken page must not make the app impossible to close.
+	var app *application.App
+	var sure, answered atomic.Bool
+	c.quitting = func() { answered.Store(true) }
+	c.quit = func() { sure.Store(true); app.Quit() }
+	ask := func() bool {
+		if sure.Load() {
+			return true
+		}
+		answered.Store(false)
+		if !server.Tell("menu", "quit") {
+			return true
+		}
+		time.AfterFunc(2*time.Second, func() {
+			if !answered.Load() {
+				c.quit()
+			}
+		})
+		return false
+	}
+
+	app = application.New(application.Options{
+		Name:        "Relay",
+		Description: "A readable terminal",
+		Assets:      application.AssetOptions{Handler: application.AssetFileServerFS(dist)},
+		Mac:         application.MacOptions{ApplicationShouldTerminateAfterLastWindowClosed: true},
+		ShouldQuit:  ask,
+		OnShutdown:  server.Close,
+	})
+	c.copy = func(text string) { app.Clipboard.SetText(text) }
+	app.Menu.Set(menu(app, func(id string) { server.Tell("menu", id) }))
+	w := app.Window.NewWithOptions(application.WebviewWindowOptions{
+		Title: "Relay", URL: page,
+		Width: 1200, Height: 800, MinWidth: 560, MinHeight: 360,
+		BackgroundColour: application.NewRGB(0x18, 0x18, 0x18),
+		Mac:              application.MacWindow{TitleBar: application.MacTitleBarHiddenInset},
+	})
+	w.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
+		if !ask() {
+			e.Cancel()
+		}
+	})
+	if err := app.Run(); err != nil {
+		log.Fatal(err)
+	}
+}
+
+// menu gives every action a place and, on macOS, its shortcut. Elsewhere the Control key belongs to
+// the shell, so shortcuts wait until those versions are designed.
+func menu(app *application.App, do func(id string)) *application.Menu {
+	m := application.NewMenu()
+	add := func(to *application.Menu, label, id, keys string) {
+		item := to.Add(label).OnClick(func(*application.Context) { do(id) })
+		if keys != "" && runtime.GOOS == "darwin" {
+			item.SetAccelerator(keys)
+		}
+	}
+	m.AddRole(application.AppMenu)
+	shell := m.AddSubmenu("Shell")
+	add(shell, "New Tab", "new-tab", "Cmd+T")
+	add(shell, "Quick Open…", "quick-open", "Cmd+K")
+	shell.AddSeparator()
+	add(shell, "Copy Command", "copy-command", "Cmd+Shift+C")
+	add(shell, "Copy Output", "copy-output", "Cmd+Alt+C")
+	add(shell, "Run Again", "run-again", "")
+	add(shell, "Clear Session", "clear", "Cmd+Shift+K")
+	shell.AddSeparator()
+	add(shell, "Close Tab", "close-tab", "Cmd+W")
+
+	m.AddRole(application.EditMenu)
+	find := m.AddSubmenu("Find")
+	add(find, "Find in Session…", "find", "Cmd+F")
+	add(find, "Find Next", "find-next", "Cmd+G")
+	add(find, "Find Previous", "find-prev", "Cmd+Shift+G")
+
+	view := m.AddSubmenu("View")
+	add(view, "Command Palette…", "palette", "Cmd+Shift+P")
+	add(view, "Keyboard Shortcuts", "shortcuts", "Cmd+/")
+	view.AddSeparator()
+	add(view, "Previous Command", "prev-command", "Cmd+Up")
+	add(view, "Next Command", "next-command", "Cmd+Down")
+	add(view, "Latest Output", "latest", "Cmd+Shift+Down")
+	view.AddSeparator()
+	add(view, "Larger Text", "zoom-in", "Cmd+Plus")
+	add(view, "Smaller Text", "zoom-out", "Cmd+-")
+	add(view, "Normal Text Size", "zoom-reset", "Cmd+0")
+
+	tabs := m.AddSubmenu("Tabs")
+	add(tabs, "Next Tab", "next-tab", "Cmd+Shift+]")
+	add(tabs, "Previous Tab", "prev-tab", "Cmd+Shift+[")
+	tabs.AddSeparator()
+	for i, name := range []string{"First Tab", "Tab 2", "Tab 3", "Tab 4", "Tab 5", "Tab 6", "Tab 7", "Tab 8", "Last Tab"} {
+		n := string(rune('1' + i))
+		add(tabs, name, "tab-"+n, "Cmd+"+n)
+	}
+	m.AddRole(application.WindowMenu)
+	return m
+}

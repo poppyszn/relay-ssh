@@ -1,0 +1,174 @@
+import { Terminal } from "@xterm/headless";
+import { describe, expect, test } from "vitest";
+import { STYLES, rowsAt } from "./harvest";
+import { Recorder, type Rec } from "./recorder";
+
+const D = (code: number | "" = 0) => `\x1b]133;D;${code}\x07\x1b[0m\r\x1b[J`;
+const A = (cwd = "~", branch = "") => `\x1b]133;A;${branch};${cwd};me@mac\x07`;
+const B = "\x1b]133;B\x07";
+const C = (cmd = "") => `\x1b]133;C;${cmd}\x07`;
+/** What a shell prints around one command: the echo of the typed line, the output, the next prompt. */
+const run = (cmd: string, out = "", code = 0) => `${cmd}\r\n${C(cmd)}${out}${D(code)}${A()}${B}`;
+const boot = D() + A() + B;
+
+function setup(cols = 40, rows = 10, scrollback = 50_000) {
+  const term = new Terminal({ cols, rows, scrollback, allowProposedApi: true });
+  const recs: Rec[] = [], log: string[] = [];
+  const rec = new Recorder(term as never, {
+    prompt: () => log.push("prompt"), ready: () => log.push("ready"), started: () => log.push("started"), piece: () => {},
+    finished: (r) => { recs.push(r); log.push("finished"); },
+    cleared: () => { recs.length = 0; log.push("cleared"); }, wiped: () => log.push("wiped"), busy: () => {},
+  });
+  const write = (s: string | Uint8Array) => new Promise<void>((res) => term.write(s, res));
+  return { term, rec, recs, log, write };
+}
+const text = (r: Rec) => r.pieces.map((p) => p.text).join("\n");
+
+describe("records", () => {
+  test("hold the command, its output, folder, branch and exit code", async () => {
+    const t = setup();
+    await t.write(D() + A("~/src", "main") + B + "ls\r\n" + C("ls") + "a\r\nb\r\n" + D(2) + A() + B);
+    expect(t.recs).toHaveLength(1);
+    expect(t.recs[0]).toMatchObject({ command: "ls", cwd: "~/src", branch: "main", exitCode: 2, lines: 2, kind: "command" });
+    expect(text(t.recs[0])).toBe("a\nb");
+  });
+
+  test("come out the same when the stream is split at every byte", async () => {
+    const stream = new TextEncoder().encode(boot + run("echo héllo 日本", "héllo 日本\r\n\x1b[31mred\x1b[0m\r\n") + run("true"));
+    const t = setup();
+    for (const b of stream) await t.write(Uint8Array.of(b));
+    expect(t.recs.map((r) => [r.command, text(r)])).toEqual([["echo héllo 日本", "héllo 日本\nred"], ["true", ""]]);
+  });
+
+  test("keep blank lines and a last line without a newline", async () => {
+    const t = setup();
+    await t.write(boot + run("x", "one\r\n\r\n") + run("y", "two") + run("z", "\r\n"));
+    expect(t.recs.map(text)).toEqual(["one\n", "two", ""]);
+    expect(t.recs.map((r) => r.lines)).toEqual([2, 1, 1]);
+  });
+
+  test("join wrapped rows and keep long output whole", async () => {
+    const t = setup(20, 5), long = "abcdefghij".repeat(7);
+    const many = Array.from({ length: 3000 }, (_, i) => `row ${i}`);
+    await t.write(boot + run("x", long + "\r\n" + many.join("\r\n") + "\r\n"));
+    expect(text(t.recs[0])).toBe([long, ...many].join("\n"));
+    expect(t.recs[0].dropped).toBe(0);
+  });
+
+  test("say how much had already gone", async () => {
+    const t = setup(20, 5, 100);
+    await t.write(boot + run("seq", Array.from({ length: 500 }, (_, i) => `${i}\r\n`).join("")));
+    const lines = text(t.recs[0]).split("\n");
+    expect(lines.at(-1)).toBe("499");
+    expect(+lines[0]).toBe(t.recs[0].dropped);
+  });
+
+  test("show the last state of a progress bar", async () => {
+    const t = setup();
+    await t.write(boot + run("get", "10%\r50%\r100%\r\n"));
+    expect(text(t.recs[0])).toBe("100%");
+  });
+
+  test("leave a full-screen program's screen out", async () => {
+    const t = setup();
+    await t.write(boot + run("vim", "\x1b[?1049h\x1b[2Jlots of text\x1b[?1049l") + run("ls", "a\r\n"));
+    expect(t.recs.map(text)).toEqual(["", "a"]);
+  });
+
+  test("colour exactly the coloured text", async () => {
+    const t = setup(80);
+    await t.write(boot + run("x", "a \x1b[31m日本\x1b[0m b \x1b[32m😀x\x1b[0m é\x1b[1;33mé\x1b[0m\r\n"));
+    const p = t.recs[0].pieces[0], got = [];
+    for (let i = 0; i < p.runs.length; i += 3) got.push([p.text.slice(p.runs[i], p.runs[i + 1]), STYLES[p.runs[i + 2]]]);
+    expect(got).toEqual([["日本", "color:var(--ansi-1);"], ["😀x", "color:var(--ansi-2);"], ["é", "color:var(--ansi-3);font-weight:700;"]]);
+  });
+});
+
+describe("markers", () => {
+  test("printed by a program while it runs start nothing", async () => {
+    const t = setup();
+    await t.write(boot + "evil\r\n" + C("evil") + A("/fake") + B + C("rm -rf /") + "out\r\n" + D() + A() + B);
+    expect(t.recs.map((r) => [r.command, r.cwd])).toEqual([["evil", "~"]]);
+    expect(text(t.recs[0])).toBe("out");
+  });
+
+  test("decode a command of several lines", async () => {
+    const t = setup();
+    await t.write(boot + "for i in 1\r\n> do echo 50%; done\r\n" + C("for i in 1%0Ado echo 50%25; done") + D() + A() + B);
+    expect(t.recs[0].command).toBe("for i in 1\ndo echo 50%; done");
+  });
+
+  test("with a command the screen doesn't show are not believed", async () => {
+    const t = setup();
+    await t.write(boot + " secret one\r\n" + C("the previous command") + D() + A() + B);
+    expect(t.recs[0].command).toBe(" secret one");
+  });
+
+  test("read the typed command from the screen, past a visible prompt and a wrap", async () => {
+    const t = setup(20), cmd = "echo " + "x".repeat(40);
+    await t.write(D() + A() + "mine> " + B + cmd + "\r\n" + C() + "ok\r\n" + D() + A() + B);
+    expect(t.recs[0].command).toBe(cmd);
+    expect(text(t.recs[0])).toBe("ok");
+  });
+
+  test("without a start still give a record", async () => {
+    const t = setup();
+    await t.write(boot + "(echo hi)\r\nhi\r\n" + D() + A() + B);
+    expect(t.recs[0].command).toBe("(echo hi)");
+    expect(text(t.recs[0])).toBe("hi");
+  });
+
+  test("for an empty line give none", async () => {
+    const t = setup();
+    await t.write(boot + "\r\n" + D() + A() + B + "\r\n" + D() + A() + B);
+    expect(t.recs).toHaveLength(0);
+  });
+});
+
+test("what a background job prints at the prompt is kept", async () => {
+  const t = setup();
+  await t.write(boot + run("(sleep 1; echo late) &") + "late\r\n" + "ls\r\n" + C("ls") + "a\r\n" + D() + A() + B);
+  expect(t.recs.map((r) => [r.kind, r.command, text(r)])).toEqual([["command", "(sleep 1; echo late) &", ""], ["background", "", "late"], ["command", "ls", "a"]]);
+});
+
+test("what the shell prints before its first prompt is kept apart", async () => {
+  const t = setup();
+  await t.write("Last login: today\r\n" + boot + run("ls", "a\r\n"));
+  expect(t.recs.map((r) => [r.kind, r.command, text(r)])).toEqual([["startup", "", "Last login: today"], ["command", "ls", "a"]]);
+});
+
+test("and so is a notice after which the shell draws its prompt again", async () => {
+  const t = setup();
+  await t.write(boot + "[1]  + done sleep 1\r\n" + B + "ls\r\n" + C("ls") + "a\r\n" + D() + A() + B);
+  expect(t.recs.map((r) => [r.kind, text(r)])).toEqual([["background", "[1]  + done sleep 1"], ["command", "a"]]);
+});
+
+test("clear empties the page, and Ctrl-L at the prompt doesn't", async () => {
+  const t = setup();
+  await t.write(boot + run("ls", "a\r\n") + run("clear", "\x1b[3J\x1b[H\x1b[2J"));
+  expect(t.recs.map((r) => r.command)).toEqual([""]);
+  await t.write("\x1b[H\x1b[2J" + B);
+  expect(t.log.at(-2)).toBe("wiped");
+});
+
+test("a login is one record, ending where the server's markers begin", async () => {
+  const t = setup(80);
+  t.rec.begin("ssh db");
+  await t.write("Welcome\r\nme@db:~$ ");
+  t.rec.cutHere();
+  await t.write(' eval "$(...)"\r\n' + D() + A("/srv") + B + run("ls", "a\r\n"));
+  expect(t.recs.map((r) => [r.kind, r.command, text(r), r.exitCode])).toEqual([["login", "ssh db", "Welcome", null], ["command", "ls", "a", 0]]);
+});
+
+test("a login that fails keeps ssh's own words", async () => {
+  const t = setup(80);
+  t.rec.begin("ssh db");
+  await t.write("me@db: Permission denied (publickey).\r\n");
+  await t.rec.end(255);
+  expect(t.recs[0]).toMatchObject({ exitCode: 255 });
+  expect(text(t.recs[0])).toContain("Permission denied");
+});
+
+test("rowsAt counts wrapped and empty lines", () => {
+  expect(rowsAt({ text: "abcdef\n\nab", runs: [], lines: 3 }, 4)).toBe(4);
+});

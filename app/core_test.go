@@ -1,0 +1,99 @@
+package main
+
+import (
+	"encoding/json"
+	"net/url"
+	"os"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/poppyszn/relay-ssh/internal/config"
+	"github.com/poppyszn/relay-ssh/internal/paths"
+)
+
+func testCore(t *testing.T) *core {
+	t.Helper()
+	p := paths.New(t.TempDir())
+	if err := paths.EnsureDirs(p); err != nil {
+		t.Fatal(err)
+	}
+	store := config.Store{Profiles: []config.Profile{
+		{ID: "@000000000001", Name: "db", Folder: "Prod", Host: "10.0.0.1", User: "me", Port: 22, Auth: config.AuthAgent},
+		{ID: "@000000000002", Name: "db", Folder: "Stage", Host: "10.0.0.2", User: "me", Port: 22, Auth: config.AuthAgent},
+		{ID: "@000000000003", Name: "win", Host: "10.0.0.3", User: "me", Protocol: config.ProtocolRDP},
+	}}
+	if err := config.Save(p.StoreFile, store); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p.GenConfig, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return &core{paths: p, home: p.Root, shellDir: t.TempDir()}
+}
+
+func TestSavedConnectionsRunSSHByAlias(t *testing.T) {
+	c := testCore(t)
+	got, err := c.resolve(url.Values{"kind": {"ssh"}, "id": {"@000000000002"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"ssh", "-F", c.paths.GenConfig, "-o", "PermitLocalCommand=yes", "-o", "LocalCommand=" + loginMark, "--", "Stage/db"}
+	if !slices.Equal(got.Argv, want) {
+		t.Errorf("argv %q, want %q", got.Argv, want)
+	}
+	if strings.Contains(loginMark, "%") {
+		t.Error("ssh expands % in LocalCommand")
+	}
+}
+
+func TestRefusedTerminals(t *testing.T) {
+	c := testCore(t)
+	for name, q := range map[string]url.Values{
+		"remote desktop":        {"kind": {"ssh"}, "id": {"@000000000003"}},
+		"deleted connection":    {"kind": {"ssh"}, "id": {"@00000000000f"}},
+		"empty host":            {"kind": {"host"}},
+		"an option as a host":   {"kind": {"host"}, "host": {"-oProxyCommand=touch /tmp/x"}},
+		"a host with a space":   {"kind": {"host"}, "host": {"a b"}},
+		"a host with a newline": {"kind": {"host"}, "host": {"a\nb"}},
+		"no kind":               {},
+	} {
+		if got, err := c.resolve(q); err == nil {
+			t.Errorf("%s was allowed: %q", name, got.Argv)
+		}
+	}
+}
+
+func TestATypedHostUsesTheUsersOwnConfig(t *testing.T) {
+	got, err := testCore(t).resolve(url.Values{"kind": {"host"}, "host": {"me@box"}})
+	if err != nil || slices.Contains(got.Argv, "-F") || !slices.Equal(got.Argv[len(got.Argv)-2:], []string{"--", "me@box"}) {
+		t.Errorf("argv %q, %v", got.Argv, err)
+	}
+}
+
+func TestConnectionsListAndErrors(t *testing.T) {
+	c := testCore(t)
+	before, _ := os.ReadFile(c.paths.StoreFile)
+	list, err := c.handle("connections", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, _ := json.Marshal(list)
+	for _, want := range []string{`"alias":"Prod/db"`, `"alias":"Stage/db"`, `"protocol":"rdp"`} {
+		if !strings.Contains(string(data), want) {
+			t.Errorf("%s missing from %s", want, data)
+		}
+	}
+	if after, _ := os.ReadFile(c.paths.StoreFile); string(after) != string(before) {
+		t.Error("listing connections changed the file")
+	}
+	if err := os.WriteFile(c.paths.StoreFile, []byte("version = 1\n[[profile]\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.handle("connections", nil); err == nil || !strings.Contains(err.Error(), c.paths.StoreFile) {
+		t.Errorf("a broken file gave %v, want an error naming it", err)
+	}
+	if _, err := c.handle("nonsense", nil); err == nil {
+		t.Error("an unknown request was accepted")
+	}
+}

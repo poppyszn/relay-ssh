@@ -1,0 +1,43 @@
+<script lang="ts">
+  import { untrack } from "svelte";
+  import { app } from "../app.svelte";
+  import { count } from "../format";
+  import type { Session } from "../session/session.svelte";
+  let { session: s }: { session: Session } = $props();
+
+  let text = $state(""), matchCase = $state(false), regex = $state(false), input: HTMLInputElement;
+  $effect(() => { input.focus(); });
+  $effect(() => {
+    const q = { text, matchCase, regex };
+    const t = setTimeout(() => untrack(() => s.find(q)), 80); // a full tab takes a moment to search
+    return () => clearTimeout(t);
+  });
+  function onkeydown(e: KeyboardEvent) {
+    if (e.key === "Escape") { e.preventDefault(); app.stopFinding(); }
+    else if (e.key === "Enter" && e.target === input) { e.preventDefault(); s.step(e.shiftKey ? 1 : -1); }
+  }
+</script>
+
+<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+<div class="float find" role="search" {onkeydown}>
+  <div class="line">
+    <input bind:this={input} bind:value={text} aria-label="Find in session" placeholder="Find" spellcheck="false" autocomplete="off" />
+    <span class="ui" aria-live="polite">{text ? (s.matches.length ? `${count(s.match + 1)} of ${count(s.matches.length)}` : "No matches") : ""}</span>
+    <button class="b" aria-label="Previous match" onclick={() => s.step(-1)}>↑</button>
+    <button class="b" aria-label="Next match" onclick={() => s.step(1)}>↓</button>
+  </div>
+  <div class="ui line">
+    <label><input type="checkbox" bind:checked={matchCase} /> Match case</label>
+    <label><input type="checkbox" bind:checked={regex} /> Regular expression</label>
+    <span class="end">Esc to close</span>
+  </div>
+</div>
+
+<style>
+  .find { position: absolute; right: 24px; top: 12px; width: 460px; max-width: calc(100% - 48px); z-index: 4; }
+  .line { display: flex; gap: 12px; align-items: center; }
+  .line.ui { gap: 16px; margin-top: 8px; }
+  input:not([type]) { all: unset; flex: 1; min-width: 0; background: var(--bg); border-radius: 4px; padding: 4px 8px; color: var(--text); user-select: text; -webkit-user-select: text; }
+  label { display: flex; gap: 6px; align-items: center; }
+  .end { margin-left: auto; }
+</style>

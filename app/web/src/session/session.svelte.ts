@@ -1,0 +1,733 @@
+// One tab: finished commands as page content, one live terminal below them, one scrollbar for both.
+import { WebglAddon } from "@xterm/addon-webgl";
+import { Terminal } from "@xterm/xterm";
+import { ask, copyText, socketBase, token } from "../control";
+import { count, duration, elapsed } from "../format";
+import { isLight, save, settings } from "../settings.svelte";
+import { pattern, rangeIn, search, type Match, type Query } from "./find";
+import { draw, rowsAt, type Piece } from "./harvest";
+import { Recorder, type Rec } from "./recorder";
+
+const ACK_BATCH = 128 * 1024;
+const WRITE_MAX = 32 * 1024; // xterm only yields between writes, and a big write of short lines holds the page too long
+const MAX_LINES = 200_000; // kept by one tab
+const LIVE_LINES = 50_000; // kept by one running command: a live row costs 12 bytes a column, a finished one only its text
+const RETRIES = [1, 2, 4, 8, 15]; // seconds
+
+export interface Connection { id: string; name: string; alias: string; folder: string; host: string; user: string; protocol: string; blocks: string }
+export type Target = { kind: "local" } | { kind: "ssh"; conn: Connection } | { kind: "host"; host: string };
+interface View { el: HTMLElement; cap: HTMLElement; chunks: HTMLElement[] }
+
+export type End =
+  | { why: "exited"; code: number }
+  | { why: "failed"; code: number; message: string }
+  | { why: "closed"; code: number }
+  | { why: "dropped"; at: number; attempt: number; left: number };
+
+let ids = 0;
+
+export class Session {
+  id = ++ids;
+  // What the interface around the page shows.
+  cwd = $state("~");
+  command = $state(""); // running now
+  since = $state(0);
+  now = $state(Date.now());
+  full = $state(false); // a full-screen program covers the page
+  integrated = $state(false);
+  phase: "starting" | "connecting" | "live" | "ended" = $state("starting");
+  ending: End | undefined = $state();
+  offer = $state(false); // ask to turn blocks on for this remote shell
+  plain = $state(false); // blocks are off, and the page says so
+  scrolledUp = $state(false);
+  fresh = $state(0); // lines printed since scrolling up
+  above = $state(""); // the running command, while its heading is off screen
+  selection = $state({ lines: 0, commands: 0 });
+  unseen: "" | "done" | "failed" = $state(""); // finished while another tab was in front
+  matches: Match[] = $state.raw([]);
+  match = $state(-1);
+
+  recs: Rec[] = [];
+  views = new Map<Rec, View>();
+  term!: Terminal;
+  recorder!: Recorder;
+  visible = false;
+  cw = 0; ch = 0;
+  last = { handoverMs: 0 };
+  onReady?: () => void; onFinish?: (r: Rec) => void; // for the checks
+  onTick?: () => void;
+
+  private page!: HTMLElement; private records!: HTMLElement; private live!: HTMLElement; private host!: HTMLElement;
+  private actions!: HTMLElement;
+  private ws?: WebSocket;
+  private gl?: WebglAddon;
+  private busy = false;
+  private total = 0;
+  private liveRows = 0;
+  private queued = false;
+  private following = true;
+  private freshFrom = 0;
+  private userScroll = 0;
+  private focused?: Rec;
+  private enc = new TextEncoder();
+  private blocks = new WeakMap<Element, Piece>();
+  private near!: IntersectionObserver;
+  private authed = false;
+  private needed = false; // the login needed something typed
+  private quiet = 0;
+  private tick = 0;
+  private attempt = 0;
+  private gone = false;
+
+  constructor(public target: Target) {
+    if (target.kind !== "local") this.phase = "connecting";
+  }
+
+  get remote() { return this.target.kind !== "local"; }
+  get name() { return this.target.kind === "ssh" ? this.target.conn.name : this.target.kind === "host" ? this.target.host : ""; }
+  get running() { return !!this.command; }
+  get heading() { return this.target.kind === "ssh" ? `ssh ${this.target.conn.alias}` : this.target.kind === "host" ? `ssh ${this.target.host}` : ""; }
+
+  // --- starting --------------------------------------------------------------------------------
+
+  async open(page: HTMLElement) {
+    this.page = page;
+    this.records = page.querySelector(".records")!;
+    this.live = page.querySelector(".live")!;
+    this.host = page.querySelector(".host")!;
+    this.actions = this.makeActions();
+    this.near = new IntersectionObserver((es) => { for (const e of es) this.show(e.target as HTMLElement, e.isIntersecting); }, { root: page, rootMargin: "2000px 0px" });
+    await Promise.all(["400", "500", "700"].map((w) => document.fonts.load(`${w} 13px "Geist Mono"`)));
+    if (this.gone) return;
+    const term = this.term = new Terminal({ scrollback: LIVE_LINES, allowProposedApi: true, fontFamily: '"Geist Mono", monospace', drawBoldTextInBrightColors: false, macOptionClickForcesSelection: true });
+    term.open(this.host);
+    this.visible = true;
+    this.look();
+
+    this.recorder = new Recorder(term, {
+      prompt: (r) => this.addRecord(r),
+      ready: () => {
+        this.integrated = true;
+        this.plain = false;
+        this.onReady?.();
+      },
+      started: (r) => this.started(r),
+      piece: (r, p) => this.addPiece(r, p),
+      finished: (r) => this.finished(r),
+      cleared: () => this.clear(),
+      wiped: () => { this.records.style.paddingBottom = `${Math.max(0, page.clientHeight - this.ch * 5)}px`; this.follow(true); },
+      busy: (on) => { this.busy = on; if (!on) queueMicrotask(() => this.fit()); },
+    });
+    this.recorder.host = this.name;
+    // ssh prints this once it has logged in (see ssh's LocalCommand in Go); the terminal swallows it.
+    term.parser.registerOscHandler(7771, (d) => { if (d === "auth") this.loggedIn(); return true; });
+    term.onData((d) => this.typed(d));
+    term.onBinary((d) => this.raw(Uint8Array.from(d, (c) => c.charCodeAt(0))));
+    term.onResize(({ cols, rows }) => this.tell({ t: "resize", c: cols, r: rows }));
+    term.onWriteParsed(() => this.queue());
+    term.buffer.onBufferChange((b) => {
+      this.full = b.type === "alternate";
+      page.classList.toggle("full", this.full);
+      setTimeout(() => { this.fit(); this.layout(); }); // not from inside the parser
+    });
+    this.events();
+    new ResizeObserver(() => this.fit()).observe(page);
+    this.tick = window.setInterval(() => this.everySecond(), 1000);
+    this.connect();
+    this.focus();
+  }
+
+  connect() {
+    this.ending = undefined;
+    this.authed = this.needed = this.offer = this.integrated = this.plain = false;
+    this.recorder.marked = false;
+    this.phase = this.remote ? "connecting" : "starting";
+    const q = new URLSearchParams({ token, kind: this.target.kind, cols: String(this.term.cols), rows: String(this.term.rows) });
+    if (this.target.kind === "ssh") q.set("id", this.target.conn.id);
+    if (this.target.kind === "host") q.set("host", this.target.host);
+    if (settings.keepPrompt) q.set("keep", "1");
+    if (this.remote) this.recorder.begin(this.heading);
+    const ws = this.ws = new WebSocket(`${socketBase}/pty?${q}`);
+    ws.binaryType = "arraybuffer";
+    let unacked = 0, ended = false;
+    const ack = () => { if (unacked) { this.tell({ t: "ack", n: unacked }); unacked = 0; } };
+    const flush = setInterval(ack, 50);
+    // The program's end is acted on only after everything it printed has been drawn.
+    const end = (code: number, message = "") => { if (!ended) { ended = true; this.term.write("", () => void this.ended(code, message)); } };
+    ws.onmessage = (e) => {
+      if (typeof e.data === "string") {
+        const m = JSON.parse(e.data);
+        if (m.t === "hello") { if (!this.remote) { this.phase = "live"; this.plain = !m.integrated; } }
+        else if (m.t === "exit") end(m.code);
+        else if (m.t === "failed") end(-1, m.error);
+        return;
+      }
+      const data = new Uint8Array(e.data as ArrayBuffer);
+      for (let i = 0; i < data.length; i += WRITE_MAX) {
+        const part = data.subarray(i, i + WRITE_MAX);
+        this.term.write(part, () => { unacked += part.length; if (unacked >= ACK_BATCH) ack(); });
+      }
+    };
+    ws.onclose = () => { clearInterval(flush); if (this.ws === ws) end(-1, "Relay lost contact with this session."); };
+  }
+
+  dispose() {
+    this.gone = true;
+    clearInterval(this.tick);
+    const ws = this.ws;
+    this.ws = undefined;
+    ws?.close();
+    this.near?.disconnect();
+    this.term?.dispose();
+  }
+
+  private raw(d: Uint8Array) { if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(d as Uint8Array<ArrayBuffer>); }
+  private tell(m: object) { if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(m)); }
+  send(d: string) { this.raw(this.enc.encode(d)); }
+
+  private typed(d: string) {
+    // Answers the terminal gives by itself, such as its cursor position, are not typing.
+    if (!/^\x1b\[[?>\d;]*[Rcn]$/.test(d) && !d.startsWith("\x1b]")) {
+      if (this.phase === "connecting") this.needed = true;
+      if (this.offer && d.includes("\r")) this.declineBlocks();
+      this.follow();
+    }
+    this.send(d);
+  }
+
+  // --- ssh -------------------------------------------------------------------------------------
+
+  private loggedIn() {
+    if (this.authed) return;
+    this.authed = true;
+    this.attempt = 0;
+    this.phase = "live";
+    if (this.recorder.cur) this.recorder.cur.startedAt = this.since = Date.now();
+    this.quiet = performance.now();
+    const wanted = this.target.kind === "ssh" && this.target.conn.blocks !== "off";
+    if (this.target.kind === "ssh" && this.target.conn.blocks === "off") { this.plain = true; return; }
+    const always = wanted && (settings.blocks[(this.target as { conn: Connection }).conn.id] || (this.target as { conn: Connection }).conn.blocks === "on");
+    // The server's greeting is done once the cursor rests after some text and nothing more arrives.
+    const wait = setInterval(() => {
+      if (this.gone || this.phase !== "live" || this.recorder.marked) return clearInterval(wait);
+      if (performance.now() - this.quiet < 700 || this.full) return;
+      const b = this.term.buffer.active, line = b.getLine(b.baseY + b.cursorY)?.translateToString(true, 0, b.cursorX) ?? "";
+      if (!line.trim()) return;
+      clearInterval(wait);
+      if (always && /[$#%>❯➜λ]$/.test(line.trim())) void this.turnOnBlocks(false);
+      else { this.offer = true; this.layoutSoon(); }
+    }, 100);
+  }
+
+  async turnOnBlocks(always: boolean) {
+    if (always && this.target.kind === "ssh") { settings.blocks[this.target.conn.id] = true; save(); }
+    this.offer = this.plain = false;
+    const { line } = await ask<{ line: string }>("blocks");
+    this.recorder.cutHere();
+    this.send(line + "\r");
+    this.focus();
+  }
+
+  declineBlocks() { this.offer = false; this.plain = true; this.focus(); }
+
+  private async ended(code: number, message: string) {
+    if (this.gone) return;
+    const tail = this.liveText(4);
+    await this.recorder.end(code);
+    this.command = "";
+    this.offer = this.plain = false;
+    const was = this.phase;
+    this.phase = "ended";
+    if (!this.remote) this.ending = message ? { why: "failed", code, message } : { why: "exited", code };
+    else if (!this.authed) this.ending = { why: "failed", code, message: message || (/permission denied|too many authentication failures/i.test(tail) ? "login" : "reach") };
+    else if (code === 255 && was === "live") this.drop();
+    else this.ending = { why: "closed", code };
+    if (!this.visible) this.unseen = code ? "failed" : "done";
+    this.layoutSoon();
+  }
+
+  /** Tries again by itself only when the login asked for nothing. */
+  private drop() {
+    const left = this.needed || this.attempt >= RETRIES.length ? 0 : RETRIES[this.attempt];
+    this.ending = { why: "dropped", at: Date.now(), attempt: this.attempt + 1, left };
+  }
+
+  stopRetrying() { if (this.ending?.why === "dropped") this.ending.left = 0; }
+  retry() { if (this.phase === "ended") { this.term.reset(); this.connect(); this.follow(); this.focus(); } }
+
+  private everySecond() {
+    this.now = Date.now();
+    if (this.ending?.why === "dropped" && this.ending.left > 0 && --this.ending.left === 0) {
+      this.attempt++;
+      this.retry();
+    }
+    const r = this.recorder.cur;
+    if (r && this.recorder.running) this.caption(r);
+    this.onTick?.();
+  }
+
+  // --- records on the page -----------------------------------------------------------------------
+
+  private addRecord(r: Rec) {
+    let v = this.views.get(r);
+    if (!v) {
+      const el = document.createElement("section"), cap = document.createElement("div");
+      el.className = "rec";
+      el.tabIndex = -1;
+      cap.className = "cap";
+      el.append(cap);
+      v = { el, cap, chunks: [] };
+      this.views.set(r, v);
+      const before = this.recorder.cur && this.recorder.cur !== r ? this.views.get(this.recorder.cur)?.el : undefined; // printed before it
+      this.records.insertBefore(el, before ?? null);
+      el.addEventListener("mouseenter", () => { if (!this.focused) this.offerActions(r); });
+      el.addEventListener("focusin", () => { if (this.focused !== r) this.focusRecord(r); });
+    }
+    if (r.kind === "command") { this.cwd = r.cwd; v.el.classList.add("waiting"); }
+    this.caption(r);
+    this.layout();
+  }
+
+  private started(r: Rec) {
+    const v = this.views.get(r)!;
+    v.el.classList.remove("waiting");
+    v.el.setAttribute("aria-label", r.command || "Output");
+    v.el.setAttribute("role", "region");
+    const cmd = document.createElement("div");
+    cmd.className = "cmd";
+    cmd.textContent = r.command;
+    v.el.append(cmd);
+    this.records.style.paddingBottom = "";
+    this.command = r.command;
+    this.since = r.startedAt;
+    this.caption(r);
+    this.layout();
+  }
+
+  private addPiece(r: Rec, p: Piece) {
+    const el = document.createElement("div");
+    el.className = "chunk";
+    this.blocks.set(el, p);
+    this.size(el, p);
+    this.views.get(r)!.chunks.push(el); // they join the page together, when the terminal is emptied
+  }
+
+  private finished(r: Rec) {
+    const t0 = performance.now(), v = this.views.get(r)!;
+    this.command = "";
+    this.above = "";
+    if (!r.command && !r.lines) { v.el.remove(); this.views.delete(r); } // `clear`
+    else {
+      this.caption(r);
+      if (r.dropped) this.noteDropped(r);
+      v.el.append(...v.chunks);
+      this.recs.push(r);
+      this.total += r.lines;
+      // What is on screen must be there in this very frame; the observer is a frame late.
+      if (this.visible) {
+        this.live.style.height = `${this.ch}px`; this.liveRows = 0;
+        if (this.following) this.page.scrollTop = this.page.scrollHeight;
+        const h = this.page.clientHeight;
+        for (const [c, b] of v.chunks.map((c) => [c, c.getBoundingClientRect()] as const)) if (b.bottom > 0 && b.top < h + 100) this.show(c, true);
+      }
+      for (const c of v.chunks) this.near.observe(c);
+      this.limit();
+    }
+    this.layout();
+    if (!this.visible && r.kind === "command" && r.duration > 2000) this.unseen = r.exitCode ? "failed" : "done";
+    this.last.handoverMs = performance.now() - t0;
+    this.onFinish?.(r);
+  }
+
+  private noteDropped(r: Rec) {
+    const v = this.views.get(r)!;
+    let el = v.el.querySelector<HTMLElement>(".dropped");
+    if (!el) { el = document.createElement("div"); el.className = "dropped"; v.el.querySelector(".cmd")?.after(el); }
+    const b = document.createElement("b");
+    b.textContent = `${count(r.dropped)} earlier lines were dropped`;
+    el.replaceChildren(b, " to keep this session within its limit");
+  }
+
+  /** The oldest output goes first once the tab holds too much. */
+  private limit() {
+    const cut = new Set<Rec>();
+    while (this.total > MAX_LINES && this.recs.length) {
+      const r = this.recs[0], v = this.views.get(r)!, p = r.pieces.shift();
+      if (p) {
+        const c = v.chunks.shift()!;
+        this.near.unobserve(c);
+        c.remove();
+        r.lines -= p.lines; r.dropped += p.lines; this.total -= p.lines;
+        cut.add(r);
+      } else { v.el.remove(); this.views.delete(r); this.recs.shift(); cut.delete(r); }
+    }
+    for (const r of cut) this.noteDropped(r);
+  }
+
+  clear() {
+    for (const r of this.recs) { for (const c of this.views.get(r)!.chunks) this.near.unobserve(c); this.views.get(r)!.el.remove(); this.views.delete(r); }
+    this.recs = []; this.total = 0; this.matches = []; this.match = -1;
+    this.focused = undefined;
+    this.layout();
+  }
+
+  private caption(r: Rec) {
+    const v = this.views.get(r);
+    if (!v) return;
+    const going = this.recorder.cur === r && this.recorder.running, for_ = Date.now() - r.startedAt;
+    const parts: string[] = [];
+    let fail = "";
+    if (r.kind === "startup") parts.push("");
+    else if (r.kind === "login") {
+      if (going) parts.push(this.authed ? `${this.name} · connected ${elapsed(for_)}` : `Connecting to ${this.name} · ${elapsed(for_)}`);
+      else { if (r.exitCode) fail = `Exited with code ${r.exitCode}`; parts.push(this.name, duration(r.duration)); }
+    } else {
+      if (r.exitCode) fail = `Exited with code ${r.exitCode}`;
+      if (r.kind === "background") parts.push("Printed by a background job");
+      if (r.host) parts.push(r.host);
+      parts.push(r.cwd);
+      if (r.branch) parts.push(r.branch);
+      if (going) parts.push(`running ${elapsed(for_)}`);
+      else if (r.kind === "command" && r.exitCode !== null) parts.push(duration(r.duration));
+    }
+    const text = parts.filter(Boolean).join(" · ");
+    const span = document.createElement("span");
+    span.textContent = fail ? `· ${text}` : text;
+    const keep = v.cap.contains(this.actions) ? [this.actions] : [];
+    if (!fail) v.cap.replaceChildren(span, ...keep);
+    else {
+      const f = document.createElement("span");
+      f.className = "fail";
+      f.innerHTML = '<svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><circle cx="6" cy="6" r="5"/><path d="M4 4l4 4M8 4l-4 4"/></svg>';
+      f.append(fail);
+      v.cap.replaceChildren(f, span, ...keep);
+    }
+  }
+
+  // Only blocks near the screen hold text in the page; the rest are empty boxes of the right height.
+  private show(el: HTMLElement, on: boolean) {
+    const p = this.blocks.get(el);
+    if (!p || on === !!el.firstChild) return;
+    if (on) {
+      draw(el, p);
+      el.style.height = "";
+      if (this.matches.length) this.paintMatches();
+      return;
+    }
+    const s = getSelection();
+    if (!this.visible || s && (el.contains(s.anchorNode) || el.contains(s.focusNode))) return;
+    el.style.height = `${el.offsetHeight}px`;
+    el.replaceChildren();
+  }
+
+  private size(el: HTMLElement, p: Piece) { el.style.height = `${rowsAt(p, this.term.cols) * this.ch}px`; }
+
+  // --- layout: the live terminal is a window onto its own rows, placed in the page's scroll ---------
+
+  /** Applies theme and text size, and gives the page's text the terminal's exact cell. */
+  look() {
+    if (!this.term || !this.visible) return;
+    const css = getComputedStyle(document.documentElement), v = (n: string) => css.getPropertyValue(n).trim();
+    const names = ["black", "red", "green", "yellow", "blue", "magenta", "cyan", "white"];
+    const theme: Record<string, string> = { background: v("--bg"), foreground: v("--body"), cursor: v("--text"), cursorAccent: v("--bg"), selectionBackground: v("--selbg") };
+    names.forEach((n, i) => { theme[n] = v(`--ansi-${i}`); theme["bright" + n[0].toUpperCase() + n.slice(1)] = v(`--ansi-${i + 8}`); });
+    const o = this.term.options;
+    o.theme = theme;
+    o.fontSize = 13 * settings.scale;
+    o.lineHeight = 1;
+    if (!this.gl) try {
+      this.gl = new WebglAddon();
+      this.gl.onContextLoss(() => { this.gl?.dispose(); this.gl = undefined; });
+      this.term.loadAddon(this.gl);
+    } catch { this.gl = undefined; } // xterm draws with the DOM instead
+    this.measure();
+    o.lineHeight = Math.max(1, (20 * settings.scale) / this.ch);
+    this.measure();
+    const probe = document.createElement("span");
+    probe.textContent = "0".repeat(100);
+    probe.style.cssText = "position:absolute;visibility:hidden;letter-spacing:0";
+    this.page.append(probe);
+    this.page.style.setProperty("--track", `${this.cw - probe.getBoundingClientRect().width / 100}px`);
+    this.page.style.setProperty("--row", `${this.ch}px`);
+    probe.remove();
+    this.fit(true);
+  }
+
+  private measure() {
+    const c = (this.term as any)._core._renderService.dimensions.css.cell;
+    this.cw = c.width; this.ch = c.height;
+  }
+
+  fit(force = false) {
+    if (this.busy || !this.visible || !this.page.clientWidth) return;
+    const css = getComputedStyle(this.full ? this.host : this.page);
+    const w = this.page.clientWidth - parseFloat(css.paddingLeft) - parseFloat(css.paddingRight);
+    const h = this.page.clientHeight - parseFloat(css.paddingTop) - parseFloat(css.paddingBottom);
+    const cols = Math.max(20, Math.floor(w / this.cw)), rows = Math.max(5, Math.floor(h / this.ch));
+    const wider = cols !== this.term.cols;
+    if (wider || rows !== this.term.rows) this.term.resize(cols, rows);
+    if ((wider || force) && !this.full) for (const r of this.recs) this.views.get(r)!.chunks.forEach((c, i) => { if (!c.firstChild) this.size(c, r.pieces[i]); });
+    this.liveRows = 0;
+    this.layout();
+  }
+
+  private queue() {
+    this.quiet = performance.now();
+    if (this.queued || !this.visible) return;
+    this.queued = true;
+    requestAnimationFrame(() => { this.queued = false; this.layout(); });
+  }
+  private layoutSoon() { requestAnimationFrame(() => this.layout()); }
+
+  layout() {
+    if (this.busy || this.full || !this.visible || !this.recorder) return;
+    const hide = this.phase === "ended" || (this.phase === "starting" && !this.recorder.cur);
+    const rows = hide ? 0 : this.recorder.used();
+    if (rows !== this.liveRows) {
+      this.liveRows = rows;
+      this.live.style.height = `${rows * this.ch}px`;
+      this.host.style.height = `${Math.min(rows, this.term.rows) * this.ch}px`;
+    }
+    if (this.following) this.page.scrollTop = this.page.scrollHeight;
+    else this.fresh = Math.max(0, this.printed() - this.freshFrom);
+    this.place();
+  }
+
+  private printed() { return this.recs.reduce((n, r) => n + r.lines + r.dropped, 0) + this.recorder.trimmed + (this.recorder.running ? this.recorder.used() : 0); }
+
+  /** Shows the rows of the live terminal that belong at the page's scroll position. */
+  private place() {
+    const b = this.term.buffer.active;
+    const line = this.following ? b.baseY : Math.min(b.baseY, Math.max(0, Math.round((this.page.scrollTop - this.live.offsetTop) / this.ch)));
+    if (line !== b.viewportY) this.term.scrollToLine(line);
+    const r = this.recorder.cur;
+    const head = r && this.recorder.running && !this.following ? this.views.get(r)!.el : undefined;
+    this.above = head && head.offsetTop + head.offsetHeight < this.page.scrollTop ? r!.command : "";
+  }
+
+  follow(force = false) {
+    if (this.following && !force) return;
+    this.following = true;
+    this.scrolledUp = false;
+    this.fresh = 0;
+    this.term.scrollToBottom();
+    this.layout();
+  }
+
+  private leave() {
+    if (!this.following) return;
+    this.following = false;
+    this.scrolledUp = true;
+    this.freshFrom = this.printed();
+    this.fresh = 0;
+  }
+
+  private events() {
+    const page = this.page;
+    page.addEventListener("scroll", () => {
+      if (this.full || !this.visible) return;
+      const gap = page.scrollHeight - page.clientHeight - page.scrollTop;
+      if (gap < 4) this.follow();
+      else if (this.userScroll > performance.now()) this.leave();
+      this.place();
+    });
+    // The wheel scrolls the page, unless the program on screen wants it.
+    page.addEventListener("wheel", (e) => {
+      if (this.full || this.term.modes.mouseTrackingMode !== "none" && this.host.contains(e.target as Node)) return;
+      this.userScroll = performance.now() + 400;
+      if (e.deltaY < 0 && page.scrollTop > 0) this.leave();
+      e.stopPropagation();
+    }, { capture: true, passive: true });
+    // Keys pressed while a command has the focus go back to the shell, except those a button needs.
+    page.addEventListener("keydown", (e) => {
+      if (!this.focused || e.metaKey || (e.target as Element).closest(".panel")) return;
+      const button = (e.target as Element).closest("button");
+      if (e.key === "Escape") { e.preventDefault(); this.focus(); this.follow(); }
+      else if (e.key === "Tab") { if (button === this.actions.lastElementChild && !e.shiftKey) { e.preventDefault(); this.focusRecord(this.focused); this.views.get(this.focused)!.el.focus(); } }
+      else if (e.key.length === 1 && !(button && e.key === " ")) this.focus();
+    });
+    page.addEventListener("pointerdown", (e) => { this.userScroll = Infinity; if (!(e.target as Element).closest(".rec")) this.unfocus(); });
+    page.addEventListener("pointerup", (e) => {
+      this.userScroll = performance.now() + 400;
+      if ((e.target as Element).closest("button, a, input, label, .panel")) return;
+      const s = getSelection();
+      if (!s || s.isCollapsed) { if (this.phase !== "ended") this.focus(); this.selection = { lines: 0, commands: 0 }; }
+      else this.measureSelection();
+    });
+  }
+
+  focus() { this.unfocus(); this.term?.focus(); }
+
+  setVisible(on: boolean) {
+    if (on === this.visible || !this.term) return;
+    this.visible = on;
+    if (!on) {
+      // Browsers allow only a few GPU contexts at once, so hidden tabs give theirs up.
+      this.gl?.dispose();
+      this.gl = undefined;
+      return;
+    }
+    this.unseen = "";
+    this.look();
+    this.layout();
+    this.focus();
+  }
+
+  // --- commands as things to move between and act on ------------------------------------------------
+
+  private makeActions() {
+    const el = document.createElement("span");
+    el.className = "acts";
+    const add = (label: string, keys: string, run: () => void) => {
+      const b = document.createElement("button");
+      b.textContent = keys ? `${label} ${keys}` : label;
+      b.addEventListener("click", (e) => { e.stopPropagation(); run(); });
+      el.append(b);
+    };
+    add("Copy command", "⌘⇧C", () => this.copyCommand());
+    add("Copy output", "⌥⌘C", () => this.copyOutput());
+    add("Run again", "", () => this.runAgain());
+    return el;
+  }
+  private acting?: Rec;
+  private offerActions(r: Rec) {
+    const v = this.views.get(r);
+    if (!v || !this.recs.includes(r)) return;
+    this.acting = r;
+    if (!v.cap.contains(this.actions)) v.cap.append(this.actions);
+  }
+
+  private unfocus() {
+    if (!this.focused) return;
+    this.views.get(this.focused)?.el.classList.remove("focus");
+    this.focused = undefined;
+    this.page.classList.remove("browsing");
+  }
+
+  private focusRecord(r: Rec) {
+    this.unfocus();
+    this.focused = r;
+    const el = this.views.get(r)!.el;
+    el.classList.add("focus");
+    this.page.classList.add("browsing");
+    this.offerActions(r);
+    if (!el.contains(document.activeElement)) el.focus({ preventScroll: true });
+  }
+
+  /** Moves to the previous (-1) or next (1) command; past the last one is the prompt. */
+  move(step: number) {
+    const at = this.focused ? this.recs.indexOf(this.focused) : this.recs.length;
+    const to = Math.max(0, at + step);
+    if (to >= this.recs.length) { this.focus(); this.follow(); return; }
+    this.leave();
+    this.focusRecord(this.recs[to]);
+    this.views.get(this.recs[to])!.el.scrollIntoView({ block: "nearest" });
+    this.place();
+  }
+
+  private get subject() { return this.focused ?? (this.actions.matches(":hover") ? this.acting : undefined) ?? this.recs.at(-1); }
+  copyCommand() { if (this.subject) void copyText(this.subject.command); }
+  copyOutput() { const r = this.subject; if (r) void copyText(r.pieces.map((p) => p.text).join("\n")); }
+  runAgain() {
+    const r = this.subject;
+    if (!r || r.kind !== "command" || this.recorder.running || this.phase !== "live") return;
+    this.insert(r.command);
+    this.send("\r");
+  }
+
+  /** Puts a command at the prompt without running it. Pasted, so one of several lines stays in one piece. */
+  insert(command: string) {
+    if (this.recorder.running || this.phase !== "live") return;
+    this.send(this.term.modes.bracketedPasteMode ? `\x1b[200~${command}\x1b[201~` : command.split("\n")[0]);
+    this.focus();
+    this.follow();
+  }
+
+  /** The selected commands and output, whether or not they are drawn at the moment. */
+  selected(prompts = false): string {
+    const sel = getSelection();
+    if (!sel || sel.isCollapsed || !sel.rangeCount) return "";
+    const range = sel.getRangeAt(0), parts: string[] = [];
+    if (!this.records.contains(range.startContainer) && !this.records.contains(range.endContainer) && !range.intersectsNode(this.records)) return "";
+    for (const el of this.records.querySelectorAll<HTMLElement>(".cmd, .chunk")) {
+      if (!range.intersectsNode(el)) continue;
+      const r = document.createRange();
+      r.selectNodeContents(el);
+      if (range.compareBoundaryPoints(Range.START_TO_START, r) > 0) r.setStart(range.startContainer, range.startOffset);
+      if (range.compareBoundaryPoints(Range.END_TO_END, r) < 0) r.setEnd(range.endContainer, range.endOffset);
+      // A block that isn't drawn can't hold an end of the selection, so all of it is selected.
+      const whole = this.blocks.get(el)?.text ?? el.textContent!, text = el.firstChild ? r.toString() : whole;
+      if (text || !whole) parts.push(prompts && el.className === "cmd" && text === whole ? `$ ${text}` : text);
+    }
+    return parts.join("\n");
+  }
+
+  private measureSelection() {
+    const sel = getSelection()!, range = sel.rangeCount ? sel.getRangeAt(0) : undefined;
+    const commands = range ? [...this.records.querySelectorAll(".cmd")].filter((c) => range.intersectsNode(c.parentElement!)).length : 0;
+    this.selection = commands > 1 ? { commands, lines: this.selected().split("\n").length } : { lines: 0, commands: 0 };
+  }
+
+  // --- find ------------------------------------------------------------------------------------
+
+  private liveText(rows: number) {
+    const b = this.term.buffer.normal, end = this.recorder.used();
+    return Array.from({ length: Math.min(rows, end) }, (_, i) => b.getLine(end - 1 - i)?.translateToString(true) ?? "").reverse().join("\n");
+  }
+
+  find(q: Query) {
+    const re = pattern(q), b = this.term.buffer.normal;
+    const live = re && this.phase !== "ended" ? Array.from({ length: this.recorder.used() }, (_, y) => b.getLine(y)?.translateToString(true) ?? "") : [];
+    this.matches = re ? search(this.recs, live, re) : [];
+    this.match = this.matches.length - 1; // the newest, nearest the prompt
+    this.goTo();
+  }
+
+  step(by: number) {
+    if (!this.matches.length) return;
+    this.match = (this.match + by + this.matches.length) % this.matches.length;
+    this.goTo();
+  }
+
+  private goTo() {
+    this.term.clearSelection();
+    const m = this.matches[this.match];
+    if (m?.rec) {
+      const v = this.views.get(m.rec);
+      const el = m.piece < 0 ? v?.el.querySelector<HTMLElement>(".cmd") : v?.chunks[m.piece];
+      if (el) {
+        if (m.piece >= 0) this.show(el, true);
+        this.leave();
+        const box = rangeIn(el, m.start, m.end)?.getBoundingClientRect(), p = this.page.getBoundingClientRect();
+        if (box && (box.top < p.top + 80 || box.bottom > p.bottom - 40)) this.page.scrollTop += box.top - p.top - p.height / 2;
+        this.place();
+      }
+    } else if (m) {
+      const y = this.live.offsetTop + m.piece * this.ch;
+      if (y < this.page.scrollTop || y > this.page.scrollTop + this.page.clientHeight - this.ch) { this.leave(); this.page.scrollTop = y - this.page.clientHeight / 2; this.place(); }
+      this.term.select(m.start, m.piece, m.end - m.start);
+    }
+    this.paintMatches();
+  }
+
+  endFind() {
+    this.matches = []; this.match = -1;
+    this.term.clearSelection();
+    this.paintMatches();
+    this.focus();
+  }
+
+  private paintMatches() {
+    if (!("highlights" in CSS)) return;
+    const all: Range[] = [], now: Range[] = [];
+    this.matches.forEach((m, i) => {
+      const v = m.rec && this.views.get(m.rec), el = m.piece < 0 ? v?.el.querySelector<HTMLElement>(".cmd") : v?.chunks[m.piece];
+      const r = el?.firstChild ? rangeIn(el, m.start, m.end) : undefined;
+      if (r) (i === this.match ? now : all).push(r);
+    });
+    CSS.highlights.set("found", new Highlight(...all));
+    CSS.highlights.set("found-now", new Highlight(...now));
+  }
+
+  themed() { void isLight(); this.look(); }
+}

@@ -32,11 +32,17 @@ elif [ -n "$BASH_VERSION" ]; then
     else PS1='\[\033]133;B\007\]'; fi
     __relay_idle=1
   }
-  # The page reads the command from the screen: bash can't tell a hook what was typed.
-  __relay_start() { [ -n "$__relay_idle" ] && [ -z "$COMP_LINE" ] && { __relay_idle=; printf '\033]133;C\007'; }; }
+  # bash can't tell a hook what was typed, so this sends the last history entry as a hint. The page
+  # only believes it if the screen shows the same.
+  __relay_mark() {
+    local c; c=$(HISTTIMEFORMAT='' history 1); c=${c#*[0-9][ \*] }; c=${c:0:4096}
+    c=${c//\%/%25}; c=${c//$'\n'/%0A}
+    printf '\033]133;C;%s\007' "${c//[[:cntrl:]]/}"
+  }
+  __relay_start() { [ -n "$__relay_idle" ] && [ -z "$COMP_LINE" ] && { __relay_idle=; __relay_mark; }; }
   if [ -n "${PROMPT_COMMAND[1]}" ]; then PROMPT_COMMAND=('__relay_where $?' "${PROMPT_COMMAND[@]}" __relay_ps1)
   else PROMPT_COMMAND='__relay_where $?'"${PROMPT_COMMAND:+;${PROMPT_COMMAND%;}};__relay_ps1"; fi
-  if [ "${BASH_VERSINFO[0]}${BASH_VERSINFO[1]}" -ge 44 ]; then PS0=$'\033]133;C\007'"$PS0"
+  if [ "${BASH_VERSINFO[0]}${BASH_VERSINFO[1]}" -ge 44 ]; then PS0='$(__relay_mark)'"$PS0"
   elif [ -n "$bash_preexec_imported$__bp_imported" ]; then preexec_functions+=(__relay_start)
   elif [ -z "$(trap -p DEBUG)" ]; then trap __relay_start DEBUG; fi
 else
