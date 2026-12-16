@@ -154,16 +154,18 @@ func (s *Server) control(ctx context.Context, c *websocket.Conn, _ url.Values) {
 		if json.Unmarshal(data, &r) != nil {
 			continue
 		}
-		reply := map[string]any{"id": r.ID}
-		if body, err := s.Handle(r.T, r.Body); err != nil {
-			reply["error"] = err.Error()
-		} else {
-			reply["body"] = body
-		}
-		if write(ctx, c, reply) != nil {
-			return
-		}
+		go s.answer(ctx, c, r) // a file dialog or a slow shell must not hold up the next request
 	}
+}
+
+func (s *Server) answer(ctx context.Context, c *websocket.Conn, r request) {
+	reply := map[string]any{"id": r.ID}
+	if body, err := s.Handle(r.T, r.Body); err != nil {
+		reply["error"] = err.Error()
+	} else {
+		reply["body"] = body
+	}
+	_ = write(ctx, c, reply)
 }
 
 // Tell sends an event to the page. It reports whether a page was there to hear it.

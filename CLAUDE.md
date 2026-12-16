@@ -35,15 +35,17 @@ Also:
 - **Hermetic tests.** Use temporary folders, never the real home. Never open a network connection or run `ssh`.
 - **Atomic writes** for anything that could lock the user out of their hosts: temp file, then rename.
 - **Conventional commits**, one per task.
-- Until the switch, the new app uses its own data folder through `RELAY_SSH_HOME`.
+- Until the switch, the new app keeps its data in `~/.config/relay-preview`, started as a copy of the installed
+  app's connections, which it never writes. `RELAY_SSH_HOME` moves it, for the checks.
 - Run the checks and read their output before saying something is done: `make check` is the gate, and
   `make checks` drives the real window (`ONLY=ssh,find` for some). Its `ssh` is a stand-in.
 
 ## Where things are
 
 - `internal/term`: PTY sessions, the guarded loopback socket, the shell markers. `internal/config`, `paths`,
-  `sshconfig`: reading saved connections.
-- `app/`: the window, the menu, and what the page may ask Go for (`core.go`). `app/web/src/session`: one tab;
+  `sshconfig`: saved connections and the ssh config generated from them. `internal/connections`: changing and
+  importing them.
+- `app/`: the window, the menu, and what the page may ask Go for (`core.go`, `connections.go`). `app/web/src/session`: one tab;
   `recorder.ts` and `harvest.ts` turn finished output into page records. `app/web/src/views`: tables, logs, JSON,
   YAML and Markdown (`detect.ts` decides, `show.svelte.ts` swaps them in). `app/web/src/ui`: everything around it.
 - `make run` builds and opens "Relay Preview", separate from the installed app.

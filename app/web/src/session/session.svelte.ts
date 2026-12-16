@@ -5,6 +5,7 @@ import { ask, copyText, socketBase, token } from "../control";
 import { count, duration, elapsed } from "../format";
 import { isLight, save, settings } from "../settings.svelte";
 import { dials, prompts, switches } from "./dial";
+import { question, refusal, type Question, type Refusal } from "./login";
 import { pattern, rangeIn, search, type Match, type Query } from "./find";
 import { draw, rowsAt, type Piece } from "./harvest";
 import { Recorder, type Rec } from "./recorder";
@@ -19,13 +20,19 @@ const MAX_LINES = 200_000; // kept by one tab
 const LIVE_LINES = 50_000; // kept by one running command: a live row costs 12 bytes a column, a finished one only its text
 const RETRIES = [1, 2, 4, 8, 15]; // seconds
 
-export interface Connection { id: string; name: string; alias: string; folder: string; host: string; user: string; protocol: string; blocks: string }
-export type Target = { kind: "local" } | { kind: "ssh"; conn: Connection } | { kind: "host"; host: string };
+export interface Tunnel { type: string; listen: string; target: string }
+/** A saved connection, as Go sends it and takes it back. `run` is the command it opens with. */
+export interface Connection {
+  id: string; name: string; alias: string; run: string; folder: string; protocol: string;
+  host: string; user: string; port: number; auth: string; key: string; jump: string; forwardAgent: boolean; tunnels: Tunnel[];
+  instance: string; region: string; awsProfile: string; command: string; blocks: string;
+}
+export type Target = { kind: "local" } | { kind: "saved"; conn: Connection } | { kind: "signin"; conn: Connection } | { kind: "host"; host: string };
 interface View { el: HTMLElement; cap: HTMLElement; chunks: HTMLElement[] }
 
 export type End =
   | { why: "exited"; code: number }
-  | { why: "failed"; code: number; message: string }
+  | { why: "failed"; code: number; message: string; refused?: Refusal }
   | { why: "closed"; code: number }
   | { why: "dropped"; at: number; attempt: number; left: number };
 
@@ -99,18 +106,21 @@ export class Session {
   private gone = false;
 
   constructor(public target: Target) {
-    if (target.kind !== "local") this.phase = "connecting";
+    if (this.through) this.phase = "connecting";
   }
 
   get remote() { return this.target.kind !== "local"; }
-  get name() { return this.target.kind === "ssh" ? this.target.conn.name : this.target.kind === "host" ? this.target.host : ""; }
+  get conn() { return this.target.kind === "saved" ? this.target.conn : undefined; }
+  /** The program that signs in. A saved command has no sign-in Relay can recognise. */
+  get through(): "" | "ssh" | "aws" { return this.target.kind === "host" || this.conn?.protocol === "ssh" ? "ssh" : this.conn?.protocol === "ssm" ? "aws" : ""; }
+  get name() { return this.target.kind === "saved" ? this.target.conn.name : this.target.kind === "host" ? this.target.host : this.target.kind === "signin" ? "AWS sign-in" : ""; }
   /** The machine the shell in front is on; empty for this one. */
   get where() { return this.away || this.name; }
   /** The server the question about blocks is about. */
   get server() { return this.dialled || this.name; }
-  private get consent() { return this.dialled || this.target.kind === "host" ? `ssh:${this.server}` : this.target.kind === "ssh" ? this.target.conn.id : ""; }
+  private get consent() { return this.dialled || this.target.kind === "host" ? `ssh:${this.server}` : this.conn?.id ?? ""; }
   get running() { return !!this.command; }
-  get heading() { return this.target.kind === "ssh" ? `ssh ${this.target.conn.alias}` : this.target.kind === "host" ? `ssh ${this.target.host}` : ""; }
+  get heading() { return this.conn ? this.conn.run : this.target.kind === "signin" ? `aws sso login${this.target.conn.awsProfile ? ` --profile ${this.target.conn.awsProfile}` : ""}` : this.target.kind === "host" ? `ssh ${this.target.host}` : ""; }
 
   // --- starting --------------------------------------------------------------------------------
 
@@ -165,12 +175,18 @@ export class Session {
     this.ending = undefined;
     this.authed = this.needed = this.offer = this.integrated = this.plain = false;
     this.recorder.marked = false;
-    this.phase = this.remote ? "connecting" : "starting";
+    this.asking = undefined;
+    this.phase = this.through ? "connecting" : this.remote ? "live" : "starting";
     const q = new URLSearchParams({ token, kind: this.target.kind, cols: String(this.term.cols), rows: String(this.term.rows) });
-    if (this.target.kind === "ssh") q.set("id", this.target.conn.id);
+    if (this.target.kind === "saved" || this.target.kind === "signin") q.set("id", this.target.conn.id);
     if (this.target.kind === "host") q.set("host", this.target.host);
     if (settings.keepPrompt) q.set("keep", "1");
     if (this.remote) this.recorder.begin(this.heading);
+    if (this.through === "aws") this.atPrompt(() => this.phase === "connecting", false, () => this.loggedIn()); // aws doesn't say when it is in
+    if (this.conn?.protocol === "command") {
+      this.quiet = performance.now();
+      this.atPrompt(() => this.phase === "live" && !this.recorder.marked, false, () => this.loggedIn());
+    }
     const ws = this.ws = new WebSocket(`${socketBase}/pty?${q}`);
     ws.binaryType = "arraybuffer";
     let unacked = 0, ended = false;
@@ -225,13 +241,13 @@ export class Session {
   private loggedIn() {
     if (this.authed) return;
     this.authed = true;
+    this.asking = undefined;
     this.attempt = 0;
     this.phase = "live";
     if (this.recorder.cur) this.recorder.cur.startedAt = this.since = Date.now();
     this.quiet = performance.now();
-    const wanted = this.target.kind === "ssh" && this.target.conn.blocks !== "off";
-    if (this.target.kind === "ssh" && this.target.conn.blocks === "off" && !this.agreed) { this.plain = true; return; }
-    const always = this.agreed || settings.blocks[this.consent] || (wanted && (this.target as { conn: Connection }).conn.blocks === "on");
+    if (this.conn?.blocks === "off" && !this.agreed) { this.plain = true; return; }
+    const always = this.agreed || settings.blocks[this.consent] || this.conn?.blocks === "on";
     this.whenPrompted(always, () => this.phase === "live" && !this.recorder.marked, true);
   }
 
@@ -247,14 +263,20 @@ export class Session {
 
   /** The server's greeting is done once the cursor rests after some text and nothing more arrives. */
   private whenPrompted(always: boolean, still: () => boolean, loggedIn: boolean) {
+    this.atPrompt(still, loggedIn, (line) => {
+      if (always && prompts(line)) void this.turnOnBlocks(false);
+      else { this.offer = true; this.layoutSoon(); }
+    });
+  }
+
+  private atPrompt(still: () => boolean, anyLine: boolean, then: (line: string) => void) {
     const wait = setInterval(() => {
       if (this.gone || !still()) return clearInterval(wait);
       if (performance.now() - this.quiet < 700 || this.full) return;
       const b = this.term.buffer.active, line = b.getLine(b.baseY + b.cursorY)?.translateToString(true, 0, b.cursorX) ?? "";
-      if (!line.trim() || (!loggedIn && !prompts(line))) return;
+      if (!line.trim() || (!anyLine && !prompts(line))) return;
       clearInterval(wait);
-      if (always && prompts(line)) void this.turnOnBlocks(false);
-      else { this.offer = true; this.layoutSoon(); }
+      then(line);
     }, 100);
   }
 
@@ -270,6 +292,21 @@ export class Session {
     this.focus();
   }
 
+  asking: Question | undefined = $state.raw(); // what the login waits for, drawn beside ssh's own words
+  /** Types the answer to ssh's question about an unknown key. The question has to be on screen still. */
+  trust() {
+    if (this.phase !== "connecting" || question(this.tail())?.kind !== "host") return;
+    this.asking = undefined;
+    this.send("yes\r");
+    this.focus();
+  }
+  private tail(lines = 40): string {
+    const b = this.term.buffer.active, end = b.baseY + b.cursorY;
+    let text = "";
+    for (let y = Math.max(0, end - lines); y <= end; y++) { const l = b.getLine(y); text += `${l?.isWrapped || !text ? "" : "\n"}${l?.translateToString(!b.getLine(y + 1)?.isWrapped) ?? ""}`; }
+    return text;
+  }
+
   notice = $state("");
   private noticeEnds = 0;
   /** A short message over the page, gone after a moment. */
@@ -279,17 +316,18 @@ export class Session {
 
   private async ended(code: number, message: string) {
     if (this.gone) return;
-    const tail = this.liveText(4);
+    const refused = refusal(this.tail(), this.through === "aws");
     await this.recorder.end(code);
     this.command = this.away = this.user = this.dialled = "";
     this.offer = this.plain = false;
-    const was = this.phase, refused = /permission denied|too many authentication failures/i.test(tail);
+    this.asking = undefined;
+    const was = this.phase;
     this.phase = "ended";
     if (this.authed) this.droppedAt = Date.now();
     if (!this.remote) this.ending = message ? { why: "failed", code, message } : { why: "exited", code };
-    else if (!this.authed && this.attempt && !message && !this.needed && !refused) this.drop(); // still unreachable: the next try waits longer
-    else if (!this.authed) this.ending = { why: "failed", code, message: message || (refused ? "login" : "reach") };
-    else if (code === 255 && was === "live") this.drop();
+    else if (!this.authed && this.attempt && !message && !this.needed && refused.why === "reach") this.drop(); // still unreachable: the next try waits longer
+    else if (!this.authed && (message || this.through)) this.ending = { why: "failed", code, message, refused };
+    else if (code === 255 && was === "live" && this.through === "ssh") this.drop();
     else this.ending = { why: "closed", code };
     if (!this.visible) this.unseen = code ? "failed" : "done";
     this.layoutSoon();
@@ -316,6 +354,7 @@ export class Session {
   private everySecond() {
     this.now = Date.now();
     if (this.ending?.why === "dropped" && this.ending.left > 0 && --this.ending.left === 0) this.retry(true);
+    this.lookAtLogin();
     const r = this.recorder.cur;
     if (r && this.recorder.running) this.caption(r);
     this.onTick?.();
@@ -657,7 +696,12 @@ export class Session {
     this.quiet = performance.now();
     if (this.queued || !this.visible) return;
     this.queued = true;
-    requestAnimationFrame(() => { this.queued = false; this.followLog(); this.layout(); });
+    requestAnimationFrame(() => { this.queued = false; this.followLog(); this.lookAtLogin(); this.layout(); });
+  }
+  private lookAtLogin() {
+    if (this.phase !== "connecting" || this.through !== "ssh") return;
+    const q = question(this.tail());
+    if (JSON.stringify(q) !== JSON.stringify(this.asking)) { this.asking = q; this.layoutSoon(); }
   }
   private layoutSoon() { requestAnimationFrame(() => this.layout()); }
 

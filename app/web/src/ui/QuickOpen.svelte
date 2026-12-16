@@ -1,5 +1,6 @@
 <script lang="ts">
   import { actions, app, label } from "../app.svelte";
+  import { kinds } from "../connections";
   import { plural } from "../format";
 
   let { palette }: { palette: boolean } = $props();
@@ -17,10 +18,10 @@
     ? actions.map((a) => ({ group: a.group, title: a.title, note: a.note?.(), end: a.keys, run: () => app.do(a.id) }))
     : [
         ...app.connections.map((c): Item => {
-          const open = app.tabs.findIndex((t) => t.target.kind === "ssh" && t.target.conn.id === c.id), rdp = c.protocol === "rdp";
-          return { group: "Connections", title: c.name, note: rdp ? "Remote Desktop" : ["SSH", c.folder].filter(Boolean).join(" · "), off: rdp,
-            end: rdp ? "Not available in this version" : open >= 0 ? `Open in tab ${open + 1}` : `${c.user}@${c.host}`,
-            run: (fresh) => (open >= 0 && !fresh ? app.select(app.tabs[open]) : void app.open({ kind: "ssh", conn: c })) };
+          const open = app.tabs.findIndex((t) => t.conn?.id === c.id), rdp = c.protocol === "rdp";
+          return { group: "Connections", title: c.name, note: rdp ? kinds.rdp : [kinds[c.protocol], c.folder].filter(Boolean).join(" · "), off: rdp,
+            end: rdp ? "Not available in this version" : open >= 0 ? `Open in tab ${open + 1}` : c.protocol === "ssh" ? `${c.user}@${c.host}` : c.instance || c.command,
+            run: (fresh) => (open >= 0 && !fresh ? app.select(app.tabs[open]) : void app.open({ kind: "saved", conn: c })) };
         }),
         ...app.tabs.map((t, i): Item => ({ group: "Open tabs", title: label(t, true).name, note: t.remote ? t.heading : t.away ? `ssh ${t.away}` : t.cwd, end: `Tab ${i + 1}`, run: () => app.select(t) })),
         ...recent.map((r): Item => ({ group: "Recent commands", title: r.command.replace(/\n/g, " ⏎ "), mono: true, end: r.host || r.cwd,

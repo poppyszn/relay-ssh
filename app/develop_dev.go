@@ -31,6 +31,9 @@ func develop(s *term.Server, c *core, dist fs.FS, page string) string {
 		}
 		return nil, nil
 	}
+	if v := os.Getenv("RELAY_TOOLS_SHELL"); v != "" {
+		c.tools = v
+	}
 	if v := os.Getenv("RELAY_CHECKS"); v != "" {
 		page += "&checks=" + url.QueryEscape(v)
 	}
@@ -38,6 +41,7 @@ func develop(s *term.Server, c *core, dist fs.FS, page string) string {
 		return page
 	}
 	c.copy, c.quitting, c.quit = func(string) {}, func() {}, func() {}
+	c.pickKey = func(string) (string, error) { return "", nil }
 	s.AllowOrigin("http://" + s.Addr())
 	mux := http.NewServeMux()
 	mux.Handle("/", http.FileServerFS(dist))

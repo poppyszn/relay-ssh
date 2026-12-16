@@ -1,19 +1,25 @@
-// Package sshconfig knows how saved connections appear in OpenSSH's configuration. It only
-// reads: writing the generated config returns with the connection editor.
+// Package sshconfig knows how saved connections appear in OpenSSH's configuration. Everything
+// else about connecting is left to ssh.
 package sshconfig
 
 import (
+	"errors"
+	"fmt"
+	"io/fs"
 	"os"
+	"path/filepath"
 	"strings"
 	"unicode"
 
 	"github.com/poppyszn/relay-ssh/internal/config"
+	"github.com/poppyszn/relay-ssh/internal/fsutil"
 	"github.com/poppyszn/relay-ssh/internal/paths"
 )
 
 const (
 	beginMarker = "# >>> relay-ssh managed block >>>"
 	endMarker   = "# <<< relay-ssh managed block <<<"
+	block       = beginMarker + "\nInclude ~/.ssh/relay-ssh.d/config\n" + endMarker + "\n"
 )
 
 // Alias is the Host name `ssh <alias>` uses for a profile: its name while no other ssh
@@ -24,7 +30,7 @@ func Alias(s config.Store, p config.Profile) string {
 		return p.Name
 	}
 	for _, o := range s.Profiles {
-		if o.ID != p.ID && o.Name == p.Name && !o.IsRDP() {
+		if o.ID != p.ID && o.Name == p.Name && o.IsSSH() {
 			return strings.Map(func(r rune) rune {
 				if unicode.IsSpace(r) {
 					return '_'
@@ -52,6 +58,34 @@ func blockActive(content string) bool {
 		}
 	}
 	return false
+}
+
+// EnsureInclude puts the managed block at the top of the user's ssh config unless it is already there,
+// creating the file if there is none. The top, because ssh uses the first value it sees. An existing file
+// keeps its permissions, and a link (dotfiles are often linked) keeps pointing where it did.
+func EnsureInclude(p paths.Paths) error {
+	path, mode := p.SSHConfig, os.FileMode(0o600)
+	if real, err := filepath.EvalSymlinks(path); err == nil {
+		path = real
+	}
+	data, err := os.ReadFile(path)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	if strings.Contains(string(data), beginMarker) && strings.Contains(string(data), endMarker) {
+		return nil
+	}
+	if info, err := os.Stat(path); err == nil {
+		mode = info.Mode().Perm()
+	}
+	text := block
+	if len(data) > 0 {
+		text += "\n" + string(data)
+	}
+	if err := fsutil.WriteFile(path, []byte(text), mode); err != nil {
+		return fmt.Errorf("updating %s: %w", path, err)
+	}
+	return nil
 }
 
 // ConfigArgs is what ssh needs before a saved alias. Nothing, when the user's own config already

@@ -118,7 +118,8 @@ A connection is a saved command with named fields. An adapter turns it into an a
 | `ssm` | `aws ssm start-session` | instance, region, AWS profile |
 | `command` | the saved command line, in your login shell | command |
 
-- `ssh` and `ssm` are built as argument lists and never pass through a shell. A custom command is your own
+- `ssh` and `ssm` are built as argument lists, which no shell ever splits. `aws` is started by the login shell
+  (`exec "$@"`), because an app opened from the Finder has no PATH to find it or its plugin with. A custom command is your own
   command line, so it runs in your login shell, exactly as if you had typed it.
 - Values are refused if they start with `-` where a tool could read them as an option, or contain
   control characters.
@@ -360,6 +361,24 @@ program, and ⌘R. YAML is an outline of the printed lines, folded by indentatio
 
 Left out: the column counter over wide tables (5c), "Format in the background" for huge output (5l), and the
 Views page of the settings window (8c); its choices are in the command palette until step 4.
+
+### What step 4 built so far
+
+Connections (part 1 of 4): the sidebar with search and folders, forms for SSH, AWS SSM and saved commands, the
+command preview, import from `~/.ssh/config`, the cards for an unknown host key, a changed one and one-time codes,
+AWS sign-in, and the note about programs that aren't installed.
+
+- SSM uses regular `aws` and its profiles. aws-vault has no field of its own, at the owner's choice; a saved command
+  can use it.
+- A changed host key shows the command that forgets the old one instead of running it.
+- The old key isn't shown next to the new one: ssh doesn't print it.
+- "Production" and "Agent approvals" wait for step 6, because until then they would do nothing.
+- An expired AWS sign-in is noticed when a connection fails, not in the list: checking needs the network.
+- Importing skips hosts that need something a connection can't hold (ProxyCommand, Match, several jumps in one line).
+- The preview app can't add `~/.ssh/config` settings to its own connections until the switch: that file includes the
+  installed app's, and port forwards would be opened twice.
+
+Next: the vault, then backup and restore (with the question before a restored command runs, 4k), then settings.
 
 ## 11. Testing
 

@@ -1,5 +1,6 @@
 // The window: its tabs, what each is called, and every action a menu item or shortcut can name.
 import { ask } from "./control";
+import { blank } from "./connections";
 import { base, elapsed } from "./format";
 import { Session, type Connection, type Target } from "./session/session.svelte";
 import { save, settings, zoom } from "./settings.svelte";
@@ -12,6 +13,12 @@ class App {
   closing: Session | undefined = $state.raw();
   quitting = $state(false);
   connections: Connection[] = $state.raw([]);
+  sidebar = $state(false);
+  editing: Connection | undefined = $state.raw(); // in the sidebar's form; without an id it is new
+  deleting: Connection | undefined = $state.raw();
+  importing = $state(false);
+  missing: string[] = $state.raw([]); // programs a saved connection needs that aren't installed
+  private checked = new Set<string>();
   problem = $state(""); // why the connections couldn't be read
 
   get current() { return this.tabs.find((t) => t.id === this.active); }
@@ -57,12 +64,33 @@ class App {
     catch (e) { this.problem = (e as Error).message; }
   }
 
+  /** Asks once for each program. The answer takes as long as opening a shell, so nothing waits for it. */
+  async checkTools(programs: string[], again = false) {
+    const ask1 = [...new Set(programs)].filter((p) => again || !this.checked.has(p));
+    if (!ask1.length) return;
+    for (const p of ask1) this.checked.add(p);
+    const gone = await ask<string[]>("missing", ask1).catch(() => []);
+    this.missing = [...this.missing.filter((p) => !ask1.includes(p)), ...gone];
+  }
+
+  edit(c: Connection = blank()) { this.overlay = ""; this.sidebar = true; this.editing = c; }
+
+  async remove(c: Connection) {
+    try { await ask("remove", c.id); if (this.editing?.id === c.id) this.editing = undefined; }
+    catch (e) { this.current?.say(`${c.name} wasn't deleted: ${(e as Error).message}`); }
+    await this.load();
+    this.deleting = undefined;
+  }
+
+  /** Something in front is waiting for an answer, so keys aren't for the session. */
+  get covered() { return !!(this.overlay || this.closing || this.quitting || this.finding || this.deleting || this.importing); }
+
   show(o: typeof this.overlay) {
     if (o === "open") void this.load();
     this.overlay = this.overlay === o ? "" : o;
     if (!this.overlay) this.current?.focus();
   }
-  dismiss() { this.overlay = ""; this.closing = undefined; this.quitting = false; this.current?.focus(); }
+  dismiss() { const side = !!this.deleting; this.overlay = ""; this.closing = this.deleting = undefined; this.quitting = this.importing = false; if (!side) this.current?.focus(); }
   stopFinding() { this.finding = false; this.current?.endFind(); }
 
   do(id: string) {
@@ -77,6 +105,10 @@ class App {
       case "next-tab": go(at + 1); break;
       case "prev-tab": go(at - 1); break;
       case "quick-open": this.show("open"); break;
+      case "sidebar": this.sidebar = !this.sidebar; if (this.sidebar) void this.load(); else s?.focus(); break;
+      case "connections": this.editing = undefined; this.sidebar = true; void this.load(); break;
+      case "new-connection": if (!this.editing) this.edit(); break;
+      case "import": this.overlay = ""; this.importing = true; break;
       case "palette": this.show("palette"); break;
       case "shortcuts": this.show("shortcuts"); break;
       case "find": this.finding = true; break;
@@ -138,6 +170,10 @@ export const actions: { id: string; title: string; keys: string; group: string; 
   { group: "Session", id: "clear", title: "Clear session", keys: "⌘⇧K" },
   { group: "Session", id: "blocks-on", title: "Turn on blocks for this session", keys: "" },
   { group: "Window", id: "quick-open", title: "Quick open", keys: "⌘K" },
+  { group: "Window", id: "sidebar", title: "Show or hide the sidebar", keys: "⌘J" },
+  { group: "Window", id: "connections", title: "Connections", keys: "⌥⌘2" },
+  { group: "Window", id: "new-connection", title: "New connection", keys: "⌘N" },
+  { group: "Window", id: "import", title: "Import from ~/.ssh/config", keys: "" },
   { group: "Window", id: "palette", title: "Command palette", keys: "⌘⇧P" },
   { group: "Window", id: "shortcuts", title: "Keyboard shortcuts", keys: "⌘/" },
   { group: "Window", id: "zoom-in", title: "Larger text", keys: "⌘+" },

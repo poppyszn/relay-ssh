@@ -1,0 +1,369 @@
+package main
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"errors"
+	"io/fs"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/poppyszn/relay-ssh/internal/config"
+	"github.com/poppyszn/relay-ssh/internal/connections"
+	"github.com/poppyszn/relay-ssh/internal/sshconfig"
+)
+
+// connection is a saved one as the page sees it. The page sends the same shape back to save it.
+type connection struct {
+	ID           string   `json:"id"`
+	Name         string   `json:"name"`
+	Alias        string   `json:"alias"` // what ssh calls it
+	Run          string   `json:"run"`   // what Relay runs, as a line to read
+	Folder       string   `json:"folder"`
+	Protocol     string   `json:"protocol"` // never empty
+	Host         string   `json:"host"`
+	User         string   `json:"user"`
+	Port         int      `json:"port"`
+	Auth         string   `json:"auth"`
+	Key          string   `json:"key"`
+	Jump         string   `json:"jump"`
+	ForwardAgent bool     `json:"forwardAgent"`
+	Tunnels      []tunnel `json:"tunnels"`
+	Instance     string   `json:"instance"`
+	Region       string   `json:"region"`
+	AWSProfile   string   `json:"awsProfile"`
+	Command      string   `json:"command"`
+	Blocks       string   `json:"blocks"`
+}
+
+type tunnel struct {
+	Type   string `json:"type"`
+	Listen string `json:"listen"`
+	Target string `json:"target"`
+}
+
+func toPage(s config.Store, p config.Profile) connection {
+	c := connection{ID: p.ID, Name: p.Name, Alias: sshconfig.Alias(s, p), Run: runLine(s, p), Folder: p.Folder, Protocol: p.Protocol,
+		Host: p.Host, User: p.User, Port: p.Port, Auth: string(p.Auth), Key: p.Key, Jump: p.Jump, ForwardAgent: p.ForwardAgent, Tunnels: []tunnel{},
+		Instance: p.Instance, Region: p.Region, AWSProfile: p.AWSProfile, Command: p.Command, Blocks: p.Blocks}
+	if c.Protocol == "" {
+		c.Protocol = config.ProtocolSSH
+	}
+	for _, t := range p.Tunnels {
+		c.Tunnels = append(c.Tunnels, tunnel{string(t.Type), t.Listen, t.Target})
+	}
+	return c
+}
+
+// fromPage keeps only the fields that belong to the kind, so switching the form between kinds leaves
+// nothing behind.
+func fromPage(c connection) config.Profile {
+	p := config.Profile{Name: strings.TrimSpace(c.Name), Folder: strings.TrimSpace(c.Folder), Blocks: c.Blocks}
+	switch c.Protocol {
+	case config.ProtocolSSM:
+		p.Protocol, p.Instance, p.Region, p.AWSProfile = c.Protocol, strings.TrimSpace(c.Instance), strings.TrimSpace(c.Region), strings.TrimSpace(c.AWSProfile)
+	case config.ProtocolCommand:
+		p.Protocol, p.Command = c.Protocol, strings.TrimSpace(c.Command)
+	default:
+		if c.Protocol != config.ProtocolSSH {
+			p.Protocol = c.Protocol
+		}
+		p.Host, p.User, p.Port, p.Auth, p.Jump, p.ForwardAgent = strings.TrimSpace(c.Host), strings.TrimSpace(c.User), c.Port, config.AuthType(c.Auth), c.Jump, c.ForwardAgent
+		if p.Auth == config.AuthKey {
+			p.Key = strings.TrimSpace(c.Key)
+		}
+		for _, t := range c.Tunnels {
+			p.Tunnels = append(p.Tunnels, config.Tunnel{Type: config.TunnelType(t.Type), Listen: strings.TrimSpace(t.Listen), Target: strings.TrimSpace(t.Target)})
+		}
+	}
+	return p
+}
+
+func startSession(p config.Profile) []string {
+	argv := []string{"aws", "ssm", "start-session", "--target", p.Instance}
+	if p.Region != "" {
+		argv = append(argv, "--region", p.Region)
+	}
+	if p.AWSProfile != "" {
+		argv = append(argv, "--profile", p.AWSProfile)
+	}
+	return argv
+}
+
+func signin(p config.Profile) []string {
+	argv := []string{"aws", "sso", "login"}
+	if p.AWSProfile != "" {
+		argv = append(argv, "--profile", p.AWSProfile)
+	}
+	return argv
+}
+
+func runLine(s config.Store, p config.Profile) string {
+	switch p.Protocol {
+	case config.ProtocolSSM:
+		argv := startSession(p)
+		for i, a := range argv {
+			if strings.ContainsAny(a, " '\"\\$`") {
+				argv[i] = "'" + strings.ReplaceAll(a, "'", `'\''`) + "'"
+			}
+		}
+		return strings.Join(argv, " ")
+	case config.ProtocolCommand:
+		return p.Command
+	}
+	return "ssh " + sshconfig.Alias(s, p)
+}
+
+// saved answers everything about the saved connections.
+func (c *core) saved(kind string, body json.RawMessage) (any, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	switch kind {
+	case "connections":
+		s, err := c.book.Load()
+		if err != nil {
+			return nil, err
+		}
+		list := make([]connection, 0, len(s.Profiles))
+		for _, p := range s.Profiles {
+			list = append(list, toPage(s, p))
+		}
+		return list, nil
+	case "save", "preview":
+		var in connection
+		if err := json.Unmarshal(body, &in); err != nil {
+			return nil, err
+		}
+		p := fromPage(in)
+		if kind == "preview" {
+			return c.preview(in.ID, p)
+		}
+		s, err := c.book.Load()
+		if err != nil {
+			return nil, err
+		}
+		if why := c.keyProblem(s, in.ID, p); why != "" {
+			return nil, errors.New(why)
+		}
+		if p, err = c.book.Save(in.ID, p); err != nil {
+			return nil, plain(err)
+		}
+		return p.ID, nil
+	case "remove":
+		var id string
+		if err := json.Unmarshal(body, &id); err != nil {
+			return nil, err
+		}
+		return nil, c.book.Remove(id)
+	case "choices":
+		return map[string]any{"keys": c.keys(), "profiles": c.awsProfiles()}, nil
+	}
+
+	data, err := os.ReadFile(filepath.Join(c.user, ".ssh", "config"))
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return nil, err
+	}
+	if kind == "import" {
+		var names []string
+		if err := json.Unmarshal(body, &names); err != nil {
+			return nil, err
+		}
+		return c.book.Import(string(data), names)
+	}
+	s, err := c.book.Load()
+	if err != nil {
+		return nil, err
+	}
+	hosts, skipped := connections.ReadSSHConfig(string(data), s)
+	type host struct {
+		Name  string `json:"name"`
+		Host  string `json:"host"`
+		User  string `json:"user"`
+		Port  int    `json:"port"`
+		Jump  string `json:"jump"`
+		Saved bool   `json:"saved"`
+	}
+	type skip struct {
+		Name string `json:"name"`
+		Why  string `json:"why"`
+	}
+	out := struct {
+		Hosts   []host `json:"hosts"`
+		Skipped []skip `json:"skipped"`
+	}{[]host{}, []skip{}}
+	for _, h := range hosts {
+		out.Hosts = append(out.Hosts, host{h.Name, h.Host, h.User, h.Port, h.Jump, h.Saved})
+	}
+	for _, k := range skipped {
+		out.Skipped = append(out.Skipped, skip(k))
+	}
+	return out, nil
+}
+
+func (c *core) find(id string) (config.Store, config.Profile, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	s, err := c.book.Load()
+	if err != nil {
+		return s, config.Profile{}, err
+	}
+	for _, p := range s.Profiles {
+		if p.ID == id {
+			return s, p, nil
+		}
+	}
+	return s, config.Profile{}, errors.New("that connection is no longer saved")
+}
+
+// preview says what a connection would run, the ssh settings behind it, and why it can't be saved yet.
+func (c *core) preview(id string, p config.Profile) (any, error) {
+	s, err := c.book.Load()
+	if err != nil {
+		return nil, err
+	}
+	s, p, err = connections.With(s, id, p)
+	if err != nil {
+		return nil, err
+	}
+	out := struct {
+		Run      string `json:"run"`
+		Settings string `json:"settings"`
+		Problem  string `json:"problem"`
+	}{Run: runLine(s, p)}
+	if err := s.Validate(); err != nil {
+		out.Problem = plain(err).Error()
+	} else if out.Problem = c.keyProblem(s, id, p); out.Problem == "" && p.IsSSH() {
+		_, rest, _ := strings.Cut(sshconfig.Generate(s), "\nHost "+sshconfig.Alias(s, p)+"\n")
+		settings, _, _ := strings.Cut(rest, "\nHost ")
+		out.Settings = strings.TrimSpace(strings.ReplaceAll(settings, "    ", ""))
+	}
+	return out, nil
+}
+
+var named = regexp.MustCompile(`^profile "[^"]*": `)
+
+// plain drops the name from an error about the one connection on screen.
+func plain(err error) error { return errors.New(named.ReplaceAllString(err.Error(), "")) }
+
+// --- what the form offers --------------------------------------------------------------------------
+
+// keys lists private keys to choose from: those Relay manages, by name, and those in ~/.ssh, by path.
+func (c *core) keys() []string {
+	out := []string{}
+	for _, in := range []struct{ dir, prefix string }{{c.managed(), ""}, {filepath.Join(c.user, ".ssh"), "~/.ssh/"}} {
+		entries, _ := os.ReadDir(in.dir)
+		for _, e := range entries {
+			if !e.IsDir() && isPrivateKey(filepath.Join(in.dir, e.Name())) {
+				out = append(out, in.prefix+e.Name())
+			}
+		}
+	}
+	return out
+}
+
+func (c *core) managed() string { return filepath.Join(c.user, ".ssh", "relay-ssh.d", "keys") }
+
+func isPrivateKey(path string) bool {
+	if info, err := os.Stat(path); err != nil || !info.Mode().IsRegular() {
+		return false // opening a pipe or socket would wait
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	line := make([]byte, 64)
+	n, _ := f.Read(line)
+	return strings.Contains(string(line[:n]), "PRIVATE KEY")
+}
+
+// keyProblem explains a key that isn't there. One that was saved that way before is left alone, so the
+// rest of the connection can still be edited.
+func (c *core) keyProblem(s config.Store, id string, p config.Profile) string {
+	if p.Auth != config.AuthKey || p.Key == "" {
+		return ""
+	}
+	if old, ok := s.Find(id); ok && old.Key == p.Key && id != "" {
+		if saved, err := c.book.Load(); err == nil {
+			if was, ok := saved.Find(id); ok && was.Key == p.Key {
+				return ""
+			}
+		}
+	}
+	path := filepath.Join(c.managed(), filepath.Base(p.Key))
+	if rest, ok := strings.CutPrefix(p.Key, "~/"); ok {
+		path = filepath.Join(c.user, rest)
+	} else if filepath.IsAbs(p.Key) {
+		path = p.Key
+	} else if strings.Contains(p.Key, "/") {
+		return "Give the key's whole path, starting with / or ~/"
+	}
+	if info, err := os.Stat(path); err != nil || info.IsDir() {
+		return "There is no key file at " + c.short(path)
+	}
+	return ""
+}
+
+// short writes a path under the user's home with a ~.
+func (c *core) short(path string) string {
+	if rest, ok := strings.CutPrefix(path, c.user+string(filepath.Separator)); ok {
+		return "~/" + rest
+	}
+	return path
+}
+
+// awsProfiles lists the names in ~/.aws/config. Only the headings are used, and the credentials file is
+// never opened.
+func (c *core) awsProfiles() []string {
+	out := []string{}
+	f, err := os.Open(filepath.Join(c.user, ".aws", "config"))
+	if err != nil {
+		return out
+	}
+	defer f.Close()
+	for lines := bufio.NewScanner(f); lines.Scan(); {
+		line := strings.TrimSpace(lines.Text())
+		if !strings.HasPrefix(line, "[") || !strings.HasSuffix(line, "]") {
+			continue
+		}
+		name := strings.TrimSpace(line[1 : len(line)-1])
+		rest, ok := strings.CutPrefix(name, "profile ")
+		if ok || name == "default" {
+			out = append(out, strings.TrimSpace(rest))
+		}
+	}
+	return out
+}
+
+var programName = regexp.MustCompile(`^[\w.+-]+$`)
+
+// missing asks the login shell which of these programs it doesn't know. That takes as long as opening a
+// shell does, so the page asks once. When in doubt, nothing is missing.
+func (c *core) missing(programs []string) []string {
+	programs = slices.DeleteFunc(programs, func(p string) bool { return !programName.MatchString(p) })
+	if len(programs) == 0 || filepath.Base(c.tools) == "fish" {
+		return []string{}
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	const script = `for p in "$@"; do command -v -- "$p" >/dev/null 2>&1 || printf '\001%s\001' "$p"; done; printf '\001\001'`
+	cmd := exec.CommandContext(ctx, c.tools, append([]string{"-l", "-i", "-c", script, "relay"}, programs...)...)
+	cmd.Dir = c.home
+	answer, _ := cmd.Output()
+	out := []string{}
+	if !strings.HasSuffix(string(answer), "\x01\x01") {
+		return out
+	}
+	for i, part := range strings.Split(string(answer), "\x01") {
+		if i%2 == 1 && slices.Contains(programs, part) {
+			out = append(out, part)
+		}
+	}
+	return out
+}

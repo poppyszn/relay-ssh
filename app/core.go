@@ -8,9 +8,11 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"unicode"
 
 	"github.com/poppyszn/relay-ssh/internal/config"
+	"github.com/poppyszn/relay-ssh/internal/connections"
 	"github.com/poppyszn/relay-ssh/internal/paths"
 	"github.com/poppyszn/relay-ssh/internal/sshconfig"
 	"github.com/poppyszn/relay-ssh/internal/term"
@@ -23,43 +25,33 @@ const loginMark = `printf '\033]7771;auth\007'`
 
 // core answers the page. Everything that reaches outside goes through its fields, so tests replace them.
 type core struct {
-	paths    paths.Paths
+	mu       sync.Mutex // one change to the saved connections at a time
+	book     connections.Book
 	home     string // where ssh reads ~/.ssh/config from
+	user     string // where the user's own ssh and aws files are looked up
+	shell    string // the login shell, for local tabs
+	tools    string // the same one, for programs it has to find; the checks put a stand-in here
 	shellDir string // receives the shell startup files
 	copy     func(string)
 	open     func(string) error // a web page or mail address, in its own program
-	quitting func()             // the page is alive and deciding
+	pickKey  func(dir string) (string, error)
+	quitting func() // the page is alive and deciding
 	quit     func()
-}
-
-// connection is what the page may know about a saved one.
-type connection struct {
-	ID       string `json:"id"`
-	Name     string `json:"name"`
-	Alias    string `json:"alias"`
-	Folder   string `json:"folder"`
-	Host     string `json:"host"`
-	User     string `json:"user"`
-	Protocol string `json:"protocol"`
-	Blocks   string `json:"blocks"`
 }
 
 func (c *core) handle(kind string, body json.RawMessage) (any, error) {
 	switch kind {
-	case "connections":
-		store, err := config.Load(c.paths.StoreFile)
-		if err != nil {
+	case "connections", "save", "remove", "preview", "choices", "import-list", "import":
+		return c.saved(kind, body)
+	case "missing":
+		var programs []string
+		if err := json.Unmarshal(body, &programs); err != nil {
 			return nil, err
 		}
-		list := make([]connection, 0, len(store.Profiles))
-		for _, p := range store.Profiles {
-			proto := config.ProtocolSSH
-			if p.IsRDP() {
-				proto = config.ProtocolRDP
-			}
-			list = append(list, connection{p.ID, p.Name, sshconfig.Alias(store, p), p.Folder, p.Host, p.User, proto, p.Blocks})
-		}
-		return list, nil
+		return c.missing(programs), nil
+	case "pick-key":
+		path, err := c.pickKey(filepath.Join(c.user, ".ssh"))
+		return c.short(path), err
 	case "blocks":
 		return map[string]string{"line": term.RemoteLine(), "script": string(term.RemoteScript())}, nil
 	case "copy":
@@ -89,8 +81,8 @@ func (c *core) handle(kind string, body json.RawMessage) (any, error) {
 	return nil, nil
 }
 
-// resolve turns the page's request for a terminal into the program to run. ssh gets an argument
-// list, never a shell line, and "--" before the name so nothing there can be read as an option.
+// resolve turns the page's request for a terminal into the program to run. Programs get an argument
+// list, never a line a shell would split, and ssh gets "--" before the name so it can't be an option.
 func (c *core) resolve(q url.Values) (term.Command, error) {
 	ssh := func(args ...string) term.Command {
 		argv := append([]string{"ssh"}, args[:len(args)-1]...)
@@ -99,11 +91,7 @@ func (c *core) resolve(q url.Values) (term.Command, error) {
 	}
 	switch q.Get("kind") {
 	case "local":
-		sh := os.Getenv("SHELL")
-		if sh == "" {
-			sh = "/bin/sh"
-		}
-		cmd := term.Shell(sh, c.shellDir, q.Get("keep") == "1")
+		cmd := term.Shell(c.shell, c.shellDir, q.Get("keep") == "1")
 		cmd.Dir = c.home
 		return cmd, nil
 	case "host":
@@ -112,33 +100,48 @@ func (c *core) resolve(q url.Values) (term.Command, error) {
 			return term.Command{}, errors.New("that isn't a host name")
 		}
 		return ssh(host), nil
-	case "ssh":
-		store, err := config.Load(c.paths.StoreFile)
+	case "saved", "signin":
+		store, p, err := c.find(q.Get("id"))
 		if err != nil {
 			return term.Command{}, err
 		}
-		for _, p := range store.Profiles {
-			if p.ID != q.Get("id") {
-				continue
+		if q.Get("kind") == "signin" {
+			if p.Protocol != config.ProtocolSSM {
+				return term.Command{}, errors.New("only AWS connections have a sign-in")
 			}
-			if p.IsRDP() {
-				return term.Command{}, errors.New("Remote Desktop isn't available in this version")
-			}
-			if _, err := os.Stat(c.paths.GenConfig); err != nil {
-				return term.Command{}, fmt.Errorf("the generated ssh config is missing: %w", err)
-			}
-			return ssh(append(sshconfig.ConfigArgs(c.paths, c.home), sshconfig.Alias(store, p))...), nil
+			return c.inShell(signin(p)), nil
 		}
-		return term.Command{}, errors.New("that connection is no longer saved")
+		switch p.Protocol {
+		case config.ProtocolRDP:
+			return term.Command{}, errors.New("Remote Desktop isn't available in this version")
+		case config.ProtocolSSM:
+			return c.inShell(startSession(p)), nil
+		case config.ProtocolCommand:
+			return term.Command{Argv: []string{c.tools, "-l", "-i", "-c", p.Command}, Dir: c.home}, nil
+		}
+		if _, err := os.Stat(c.book.Paths.GenConfig); err != nil {
+			return term.Command{}, fmt.Errorf("the generated ssh config is missing: %w", err)
+		}
+		return ssh(append(sshconfig.ConfigArgs(c.book.Paths, c.home), sshconfig.Alias(store, p))...), nil
 	}
 	return term.Command{}, fmt.Errorf("unknown kind of terminal %q", q.Get("kind"))
 }
 
-func newCore() (*core, error) {
-	p, err := paths.Default()
-	if err != nil {
-		return nil, err
+// inShell runs a program the way the login shell would find it. An app opened from the Finder has almost
+// no PATH, so aws and its plugin would be missing. The arguments travel beside the script, never in it.
+func (c *core) inShell(argv []string) term.Command {
+	run := []string{c.tools, "-l", "-i", "-c", `exec "$@"`, "relay"}
+	if filepath.Base(c.tools) == "fish" {
+		run = []string{c.tools, "-l", "-i", "-c", "exec $argv", "--"}
 	}
+	return term.Command{Argv: append(run, argv...), Dir: c.home}
+}
+
+// preview is where the app keeps its data until it replaces the installed one, which would refuse the
+// kinds of connection it doesn't know.
+const preview = ".config/relay-preview"
+
+func newCore() (*core, error) {
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return nil, err
@@ -147,5 +150,16 @@ func newCore() (*core, error) {
 	if err != nil {
 		cache = os.TempDir()
 	}
-	return &core{paths: p, home: home, shellDir: filepath.Join(cache, "relay", "shell-2")}, nil
+	c := &core{home: home, user: home, shell: os.Getenv("SHELL"), shellDir: filepath.Join(cache, "relay", "shell-2")}
+	if c.shell == "" {
+		c.shell = "/bin/sh"
+	}
+	c.tools = c.shell
+	if root := os.Getenv("RELAY_SSH_HOME"); root != "" {
+		c.user, c.book.Paths = root, paths.New(root)
+	} else {
+		c.book = connections.Book{Paths: paths.New(filepath.Join(home, preview)), From: paths.New(home).StoreFile}
+	}
+	c.book.Include = c.book.Paths.Root == home
+	return c, nil
 }

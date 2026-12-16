@@ -3,6 +3,7 @@ package config
 import (
 	"errors"
 	"fmt"
+	"regexp"
 	"strings"
 	"unicode"
 )
@@ -93,8 +94,15 @@ func (p Profile) Validate() error {
 	if err := ValidateName(p.Name); err != nil {
 		return err
 	}
-	if p.Protocol != "" && p.Protocol != ProtocolSSH && p.Protocol != ProtocolRDP {
-		return fmt.Errorf("profile %q: unknown protocol %q (want %q or %q)", p.Name, p.Protocol, ProtocolSSH, ProtocolRDP)
+	switch p.Protocol {
+	case "", ProtocolSSH, ProtocolRDP:
+		if p.Instance != "" || p.Region != "" || p.AWSProfile != "" || p.Command != "" {
+			return fmt.Errorf("profile %q: instance, region, aws_profile and command belong to the ssm and command protocols", p.Name)
+		}
+	case ProtocolSSM, ProtocolCommand:
+		return p.validateTool()
+	default:
+		return fmt.Errorf("profile %q: unknown protocol %q (want \"ssh\", \"ssm\", \"command\" or \"rdp\")", p.Name, p.Protocol)
 	}
 	if p.Host == "" {
 		return fmt.Errorf("profile %q: host is required", p.Name)
@@ -152,6 +160,55 @@ func (p Profile) Validate() error {
 		if err := t.Validate(); err != nil {
 			return fmt.Errorf("profile %q, tunnel %d: %w", p.Name, i+1, err)
 		}
+	}
+	return nil
+}
+
+var (
+	instanceID = regexp.MustCompile(`^(i|mi)-[0-9a-f]{8,32}$`)
+	awsRegion  = regexp.MustCompile(`^[a-z][a-z0-9-]+$`)
+)
+
+// validateTool checks the two kinds that ssh has no part in.
+func (p Profile) validateTool() error {
+	fail := func(format string, args ...any) error {
+		return fmt.Errorf("profile %q: %s", p.Name, fmt.Sprintf(format, args...))
+	}
+	if p.Host != "" || p.User != "" || p.Domain != "" || p.Port != 0 || p.Auth != "" || p.Key != "" || p.Jump != "" || p.ForwardAgent || len(p.Tunnels) > 0 {
+		return fail("host, user, port, auth, key, jump and tunnels belong to ssh connections")
+	}
+	if p.Blocks != "" && p.Blocks != "on" && p.Blocks != "off" {
+		return fail("blocks must be \"on\", \"off\" or empty, not %q", p.Blocks)
+	}
+	if err := ValidateFolder(p.Folder); err != nil {
+		return fmt.Errorf("profile %q: %w", p.Name, err)
+	}
+	if p.Protocol == ProtocolCommand {
+		if p.Instance != "" || p.Region != "" || p.AWSProfile != "" {
+			return fail("instance, region and aws_profile belong to ssm connections")
+		}
+		if strings.TrimSpace(p.Command) == "" {
+			return fail("command is required")
+		}
+		// Only what nobody could see in the form is refused; the line itself is the user's own.
+		for _, r := range p.Command {
+			if unicode.IsControl(r) && r != '\n' && r != '\t' {
+				return fail("command must not contain control characters")
+			}
+		}
+		return nil
+	}
+	switch {
+	case p.Command != "":
+		return fail("command belongs to command connections")
+	case p.Instance == "":
+		return fail("instance is required")
+	case !instanceID.MatchString(p.Instance):
+		return fail("%q isn't an instance id, such as i-0a1b2c3d4e5f67890", p.Instance)
+	case p.Region != "" && !awsRegion.MatchString(p.Region):
+		return fail("%q isn't a region, such as eu-west-1", p.Region)
+	case strings.HasPrefix(p.AWSProfile, "-") || checkValue("", p.AWSProfile, true) != nil:
+		return fail("%q can't be the name of an AWS profile", p.AWSProfile)
 	}
 	return nil
 }
@@ -222,7 +279,7 @@ func (s Store) Validate() error {
 	for _, p := range s.Profiles {
 		if p.Jump != "" {
 			target, ok := s.Find(p.Jump)
-			if !ok || target.IsRDP() {
+			if !ok || !target.IsSSH() {
 				return fmt.Errorf("profile %q: jump target %q must be a saved ssh profile", p.Name, p.Jump)
 			}
 		}

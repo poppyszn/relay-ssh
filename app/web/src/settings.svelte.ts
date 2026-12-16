@@ -8,10 +8,11 @@ export interface Settings {
   original: Record<string, boolean>; // programs whose output always stays as printed
   /** Connections whose sessions turn blocks on without asking, by id. */
   blocks: Record<string, boolean>;
+  folded: Record<string, boolean>; // folders closed in the sidebar
 }
 
 const KEY = "relay.settings";
-const defaults: Settings = { theme: "system", scale: 1, keepPrompt: false, welcomed: false, views: true, original: {}, blocks: {} };
+const defaults: Settings = { theme: "system", scale: 1, keepPrompt: false, welcomed: false, views: true, original: {}, blocks: {}, folded: {} };
 function load(): Settings {
   try { return { ...defaults, ...JSON.parse(localStorage.getItem(KEY) ?? "{}") }; } catch { return { ...defaults }; }
 }

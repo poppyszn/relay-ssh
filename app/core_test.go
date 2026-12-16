@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/poppyszn/relay-ssh/internal/config"
+	"github.com/poppyszn/relay-ssh/internal/connections"
 	"github.com/poppyszn/relay-ssh/internal/paths"
 )
 
@@ -29,16 +30,16 @@ func testCore(t *testing.T) *core {
 	if err := os.WriteFile(p.GenConfig, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	return &core{paths: p, home: p.Root, shellDir: t.TempDir()}
+	return &core{book: connections.Book{Paths: p}, home: p.Root, user: p.Root, shell: "/bin/sh", tools: "/bin/sh", shellDir: t.TempDir()}
 }
 
 func TestSavedConnectionsRunSSHByAlias(t *testing.T) {
 	c := testCore(t)
-	got, err := c.resolve(url.Values{"kind": {"ssh"}, "id": {"@000000000002"}})
+	got, err := c.resolve(url.Values{"kind": {"saved"}, "id": {"@000000000002"}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"ssh", "-F", c.paths.GenConfig, "-o", "PermitLocalCommand=yes", "-o", "LocalCommand=" + loginMark, "--", "Stage/db"}
+	want := []string{"ssh", "-F", c.book.Paths.GenConfig, "-o", "PermitLocalCommand=yes", "-o", "LocalCommand=" + loginMark, "--", "Stage/db"}
 	if !slices.Equal(got.Argv, want) {
 		t.Errorf("argv %q, want %q", got.Argv, want)
 	}
@@ -50,8 +51,8 @@ func TestSavedConnectionsRunSSHByAlias(t *testing.T) {
 func TestRefusedTerminals(t *testing.T) {
 	c := testCore(t)
 	for name, q := range map[string]url.Values{
-		"remote desktop":        {"kind": {"ssh"}, "id": {"@000000000003"}},
-		"deleted connection":    {"kind": {"ssh"}, "id": {"@00000000000f"}},
+		"remote desktop":        {"kind": {"saved"}, "id": {"@000000000003"}},
+		"deleted connection":    {"kind": {"saved"}, "id": {"@00000000000f"}},
 		"empty host":            {"kind": {"host"}},
 		"an option as a host":   {"kind": {"host"}, "host": {"-oProxyCommand=touch /tmp/x"}},
 		"a host with a space":   {"kind": {"host"}, "host": {"a b"}},
@@ -73,7 +74,7 @@ func TestATypedHostUsesTheUsersOwnConfig(t *testing.T) {
 
 func TestConnectionsListAndErrors(t *testing.T) {
 	c := testCore(t)
-	before, _ := os.ReadFile(c.paths.StoreFile)
+	before, _ := os.ReadFile(c.book.Paths.StoreFile)
 	list, err := c.handle("connections", nil)
 	if err != nil {
 		t.Fatal(err)
@@ -84,13 +85,13 @@ func TestConnectionsListAndErrors(t *testing.T) {
 			t.Errorf("%s missing from %s", want, data)
 		}
 	}
-	if after, _ := os.ReadFile(c.paths.StoreFile); string(after) != string(before) {
+	if after, _ := os.ReadFile(c.book.Paths.StoreFile); string(after) != string(before) {
 		t.Error("listing connections changed the file")
 	}
-	if err := os.WriteFile(c.paths.StoreFile, []byte("version = 1\n[[profile]\n"), 0o600); err != nil {
+	if err := os.WriteFile(c.book.Paths.StoreFile, []byte("version = 1\n[[profile]\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := c.handle("connections", nil); err == nil || !strings.Contains(err.Error(), c.paths.StoreFile) {
+	if _, err := c.handle("connections", nil); err == nil || !strings.Contains(err.Error(), c.book.Paths.StoreFile) {
 		t.Errorf("a broken file gave %v, want an error naming it", err)
 	}
 	if _, err := c.handle("nonsense", nil); err == nil {

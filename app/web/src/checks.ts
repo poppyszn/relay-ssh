@@ -214,7 +214,7 @@ const all: Record<string, () => Promise<unknown>> = {
     same(text(await exec(s, "echo again")), "again", "the restarted shell");
     const h = app.open({ kind: "host", host: "relay.invalid" }); // reserved: never resolves
     while (h.phase !== "ended") await sleep(50);
-    must(h.ending?.why === "failed" && h.ending.message === "reach", `ending ${JSON.stringify(h.ending)}`);
+    must(h.ending?.why === "failed" && h.ending.refused?.why === "reach", `ending ${JSON.stringify(h.ending)}`);
     must(/resolve|not known/.test(text(h.recs.at(-1)!)), "ssh's own message is missing");
     app.close(h);
   },
@@ -222,7 +222,7 @@ const all: Record<string, () => Promise<unknown>> = {
   // The ssh here is app/testdata/bin/ssh, a stand-in that opens a shell on this machine.
   async ssh() {
     await app.load();
-    const to = (name: string) => app.open({ kind: "ssh", conn: app.connections.find((c) => c.name === name)! });
+    const to = (name: string) => app.open({ kind: "saved", conn: app.connections.find((c) => c.name === name)! });
     const until = async (what: string, ok: () => unknown, ms = 8000) => { for (const end = Date.now() + ms; !ok(); await sleep(20)) must(Date.now() < end, `never: ${what}`); };
     const s = to("web");
     same(s.phase, "connecting", "phase");
@@ -250,7 +250,7 @@ const all: Record<string, () => Promise<unknown>> = {
 
     const d = to("denied");
     await until("the refusal", () => d.phase === "ended");
-    must(d.ending?.why === "failed" && d.ending.message === "login", `ending ${JSON.stringify(d.ending)}`);
+    must(d.ending?.why === "failed" && d.ending.refused?.why === "login", `ending ${JSON.stringify(d.ending)}`);
 
     const p = to("web");
     await until("offer", () => p.offer);
@@ -258,6 +258,112 @@ const all: Record<string, () => Promise<unknown>> = {
     p.send("echo plain\r");
     await until("plain output", () => /^plain$/m.test(p.liveText(20)));
     must(p.plain, "it doesn't say the terminal is plain");
+  },
+
+  async connections() {
+    const until = async (what: string, ok: () => unknown) => { for (const end = Date.now() + 8000; !ok(); await sleep(20)) must(Date.now() < end, `never: ${what}`); };
+    const side = <T extends HTMLElement>(q: string) => document.querySelector<T>(`.side ${q}`)!;
+    const button = (label: string, where = ".side") => [...document.querySelectorAll<HTMLButtonElement>(`${where} button`)].find((b) => b.textContent!.trim().startsWith(label))!;
+    const fill = (label: string, value: string) => {
+      const l = [...document.querySelectorAll(".side label")].find((x) => x.textContent!.trim().startsWith(label));
+      must(l, `no field ${label}`);
+      const i = l!.querySelector<HTMLInputElement>("input, textarea, select")!;
+      i.value = value; i.dispatchEvent(new Event(i.tagName === "SELECT" ? "change" : "input", { bubbles: true }));
+    };
+    const press = (key: string, meta = false, at: Element = document.activeElement!) => at.dispatchEvent(new KeyboardEvent("keydown", { key, metaKey: meta, bubbles: true, cancelable: true }));
+    const add = async (kind: string, fields: Record<string, string>) => {
+      app.edit(); await sleep(50);
+      button(kind).click(); await sleep(30);
+      for (const [k, v] of Object.entries(fields)) fill(k, v);
+      await until("the preview", () => [...document.querySelectorAll(".side pre")].some((p) => p.textContent!.trim().length > 4));
+      await sleep(60);
+      const run = side("pre").textContent!;
+      press("Enter", true, side("form"));
+      await until(`${fields.Name} saved`, () => !app.editing && app.connections.some((c) => c.name === fields.Name));
+      return run;
+    };
+    const to = (name: string) => app.open({ kind: "saved", conn: app.connections.find((c) => c.name === name)! });
+
+    const first = await fresh();
+    app.do("connections");
+    await until("the list", () => side(".item"));
+    must(document.activeElement === side("input"), "the search isn't focused");
+    must(!app.missing.length, "something is missing already");
+
+    // Saving is refused with a reason, and typing here never reaches the shell.
+    app.do("new-connection"); await sleep(60);
+    press("Enter", true); await sleep(60);
+    must(/Name is required/.test(side("[role=alert]").textContent!), "no reason for refusing");
+    press("Escape"); await sleep(30);
+    must(!app.editing, "an untouched form asks before closing");
+
+    same(await add("SSH", { Name: "unknown", Host: "192.0.2.3", User: "me", Folder: "Lab" }), "ssh unknown", "ssh runs");
+    await add("SSH", { Name: "changed", Host: "192.0.2.4", User: "me", Folder: "Lab", "Jump host": app.connections.find((c) => c.name === "unknown")!.id });
+    same(await add("AWS SSM", { Name: "api", Instance: "i-0a1b2c3d4e5f67890", "AWS profile": "expired", Region: "eu-west-1" }), "aws ssm start-session --target i-0a1b2c3d4e5f67890 --region eu-west-1 --profile expired", "ssm runs");
+    await add("Command", { Name: "tool", Command: "PS1='tool$ ' bash --norc -i" });
+    await add("Command", { Name: "absent", Command: "relay-no-such-program x" });
+    await until("what is missing", () => app.missing.includes("relay-no-such-program"));
+    must(/Not installed: relay-no-such-program/.test(side(".list").textContent!), "it doesn't say what is missing");
+
+    // Find it, change it, open it, all from the keyboard.
+    const search = side<HTMLInputElement>("input");
+    search.focus(); search.value = "lab unk"; search.dispatchEvent(new Event("input", { bubbles: true })); await sleep(50);
+    press("Enter"); await sleep(50);
+    let s = app.current!;
+    same(s.conn?.name, "unknown", "the tab opened by Return");
+    await until("the question", () => s.asking?.kind === "host");
+    must(/First connection to 192\.0\.2\.3/.test($(".panel").textContent!), "no card for the unknown key");
+    button("Paste a fingerprint", ".panel").click(); await sleep(30);
+    const paste = $<HTMLInputElement>(".paste");
+    paste.value = "SHA256:another0000000000000000000000000000000000000"; paste.dispatchEvent(new Event("input", { bubbles: true })); await sleep(30);
+    must(button("Trust", ".panel").disabled, "a wrong fingerprint can be trusted");
+    press("Enter", true); await sleep(100);
+    must(s.asking?.kind === "host", "⌘↵ trusted a wrong fingerprint");
+    paste.value = "SHA256:q8Tz4m1v0bXcW9pK2eR7nJ5yL3hA6dF0sG4uI8oP1kE"; paste.dispatchEvent(new Event("input", { bubbles: true })); await sleep(30);
+    press("Enter", true);
+    await until("the code", () => s.asking?.kind === "code");
+    s.term.input("123456\r");
+    await until("the greeting", () => s.offer && !s.asking);
+
+    s = to("changed");
+    await until("the warning", () => s.phase === "ended");
+    must(/key has changed/.test($(".panel").textContent!) && /ssh-keygen -R 192\.0\.2\.4/.test($(".panel").textContent!), "no warning about the changed key");
+    s = to("api");
+    await until("the expired sign-in", () => s.phase === "ended");
+    button("Sign in to AWS", ".session:not([hidden]) .panel").click();
+    await until("the sign-in", () => app.current!.target.kind === "signin" && app.current!.phase === "ended");
+    app.close(app.current, true); app.select(s);
+    s.retry();
+    await until("the AWS shell", () => s.phase === "live" && s.offer);
+    let ready = new Promise<void>((r) => { s.onReady = r; });
+    await s.turnOnBlocks(false); await ready;
+    same(text(await exec(s, "echo in aws")), "in aws", "a command over ssm");
+    s = to("tool");
+    await until("the command's prompt", () => s.offer);
+    s.declineBlocks();
+
+    // Edit, refuse to delete a jump host in use, delete, import.
+    app.edit(app.connections.find((c) => c.name === "changed")); await sleep(60);
+    same(side<HTMLInputElement>("label input").value, "changed", "the form's name");
+    fill("Name", "moved"); await sleep(60);
+    press("Escape", false, side("form")); await sleep(30);
+    must(app.editing, "unsaved changes were dropped");
+    press("Enter", true, side("form"));
+    await until("the new name", () => app.connections.some((c) => c.name === "moved" && c.jump));
+    await app.remove(app.connections.find((c) => c.name === "unknown")!);
+    must(app.connections.some((c) => c.name === "unknown"), "a jump host in use was deleted");
+    app.deleting = app.connections.find((c) => c.name === "moved"); await sleep(50);
+    press("Backspace", true);
+    await until("the deletion", () => !app.connections.some((c) => c.name === "moved") && !app.deleting);
+    app.do("import");
+    await until("the hosts", () => document.querySelector(".dialog label"));
+    same(document.querySelectorAll(".dialog label").length, 2, "hosts offered");
+    press("Enter", true);
+    await until("the import", () => ["imported", "gate"].every((n) => app.connections.some((c) => c.name === n)));
+    app.do("sidebar"); await sleep(50);
+    must(!document.querySelector(".side"), "the sidebar is still there");
+    app.select(first);
+    same(first.recs.filter((r) => r.command).length, 0, "typing in the sidebar reached the shell");
   },
 
   async typedSsh() {

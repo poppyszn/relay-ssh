@@ -1,0 +1,4 @@
+#!/bin/bash
+# Stands in for the login shell in `make checks`: no startup files, and the stand-ins come first.
+while [ "$1" != -c ]; do shift; done
+PATH="$(dirname "$0"):/usr/bin:/bin" exec /bin/bash --noprofile --norc "$@"

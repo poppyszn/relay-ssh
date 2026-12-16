@@ -71,6 +71,9 @@ func main() {
 	})
 	c.copy = func(text string) { app.Clipboard.SetText(text) }
 	c.open = app.Browser.OpenURL
+	c.pickKey = func(dir string) (string, error) {
+		return app.Dialog.OpenFile().SetTitle("Choose a private key").SetDirectory(dir).CanChooseFiles(true).ShowHiddenFiles(true).PromptForSingleSelection()
+	}
 	app.Menu.Set(menu(app, func(id string) { server.Tell("menu", id) }))
 	w := app.Window.NewWithOptions(application.WebviewWindowOptions{
 		Title: "Relay", URL: page,
@@ -102,6 +105,8 @@ func menu(app *application.App, do func(id string)) *application.Menu {
 	shell := m.AddSubmenu("Shell")
 	add(shell, "New Tab", "new-tab", "Cmd+T")
 	add(shell, "Quick Open…", "quick-open", "Cmd+K")
+	add(shell, "New Connection…", "new-connection", "Cmd+N")
+	add(shell, "Import from ~/.ssh/config…", "import", "")
 	shell.AddSeparator()
 	add(shell, "Copy Command", "copy-command", "Cmd+Shift+C")
 	add(shell, "Copy Output", "copy-output", "Cmd+Alt+C")
@@ -119,6 +124,8 @@ func menu(app *application.App, do func(id string)) *application.Menu {
 	view := m.AddSubmenu("View")
 	add(view, "Command Palette…", "palette", "Cmd+Shift+P")
 	add(view, "Keyboard Shortcuts", "shortcuts", "Cmd+/")
+	add(view, "Show or Hide Sidebar", "sidebar", "Cmd+J")
+	add(view, "Connections", "connections", "Cmd+Alt+2")
 	view.AddSeparator()
 	add(view, "Switch View and Original", "view", "Cmd+R")
 	add(view, "Previous Command", "prev-command", "Cmd+Up")

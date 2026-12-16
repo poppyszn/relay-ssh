@@ -4,6 +4,7 @@
   import { ask, copyText } from "../control";
   import { names, noun, program, type ViewKind } from "../views/detect";
   import { count, elapsed, plural } from "../format";
+  import { sameKey } from "../session/login";
   import { isLight, save, settings } from "../settings.svelte";
   import type { Session } from "../session/session.svelte";
 
@@ -15,15 +16,20 @@
   $effect(() => { const on = active; untrack(() => s.setVisible(on)); });
   $effect(() => { isLight(); settings.scale; untrack(() => s.look()); });
 
-  const e = $derived(s.ending);
+  const e = $derived(s.ending), q = $derived(s.asking);
+  let comparing = $state(false), pasted = $state("");
+  const same = $derived(q?.kind === "host" && sameKey(pasted, q.print)), wrong = $derived(comparing && !!pasted.trim() && !same);
+  $effect(() => { q; comparing = false; pasted = ""; });
+  const forget = (host: string) => `ssh-keygen -R ${/^[\w.:-]+$/.test(host) ? host : `'${host}'`}`;
   const at = (t: number) => new Date(t).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
 
   // Once the program has ended there is no shell to type to, so plain keys answer the panel.
   function keys(ev: KeyboardEvent) {
-    if (!active || app.overlay || app.closing || app.quitting || app.finding) return;
+    if (!active || app.covered || (ev.target as Element).closest?.(".side")) return;
+    if (q?.kind === "host" && ev.metaKey && ev.key === "Enter") { ev.preventDefault(); ev.stopPropagation(); if (!wrong) s.trust(); return; }
     if (s.offer && ev.metaKey && ev.key === "Enter") { ev.preventDefault(); ev.stopPropagation(); void s.turnOnBlocks(always); }
     if (s.phase !== "ended" || ev.metaKey || ev.ctrlKey) return;
-    if (ev.key === "Enter" && !(ev.target as Element).closest("button, input")) { ev.preventDefault(); s.retry(); }
+    if (ev.key === "Enter" && !(ev.target as Element).closest("button, input, textarea, select")) { ev.preventDefault(); s.retry(); }
     if (ev.key === "Escape") s.stopRetrying();
   }
 </script>
@@ -69,6 +75,26 @@
       </div>
     {/if}
 
+    {#if q?.kind === "host"}
+      <div class="panel float" role="dialog" aria-label={`First connection to ${q.host}`}>
+        <h2>First connection to {q.host}</h2>
+        <p>ssh has no record of this server's key. Compare it with the fingerprint your admin or provider gave you before you trust it.</p>
+        <pre>{q.print}</pre>
+        {#if comparing}
+          <input class="paste" bind:value={pasted} aria-label="Fingerprint to compare" placeholder="Paste the fingerprint you were given" spellcheck="false" {@attach (i) => i.focus()} />
+          {#if pasted.trim()}<p class:fail={wrong} class:good={same} role="status">{same ? "✓ They match." : "✗ They don't match. Don't connect until you know why."}</p>{/if}
+        {/if}
+        <div class="row">
+          <button class="b primary" disabled={wrong} onclick={() => s.trust()}>Trust and connect <kbd>⌘↵</kbd></button>
+          {#if !comparing}<button class="b" onclick={() => (comparing = true)}>Paste a fingerprint to compare</button>{/if}
+          <button class="b" onclick={() => { s.send("\x03"); s.focus(); }}>Cancel <kbd>^C</kbd></button>
+        </div>
+        <p class="ui">Trust and connect types “yes” for you. You can also answer ssh directly.</p>
+      </div>
+    {:else if q?.kind === "code"}
+      <div class="panel float" role="status"><h2>One-time code</h2><p>Type the code from your authenticator. Relay never fills or stores one-time codes.</p></div>
+    {/if}
+
     {#if e}
       <div class="panel" role="status">
         {#if e.why === "exited"}
@@ -76,9 +102,13 @@
           <p>The session above is kept until you close the tab.</p>
         {:else if e.why === "failed"}
           <h2 class="fail">
-            {#if !s.remote}The shell didn't start.{:else if e.message === "login"}Login failed for {s.name}.{:else if e.message === "reach"}Couldn't connect to {s.name}.{:else}{s.name} didn't start.{/if}
+            {#if !s.remote}The shell didn't start.{:else if e.message}{s.name} didn't start.{:else if e.refused?.why === "login"}Login failed for {s.name}.{:else if e.refused?.why === "signin"}Your AWS sign-in has expired.{:else if e.refused?.why === "changed"}Serious: the server's key has changed, so ssh refused to connect.{:else}Couldn't connect to {s.name}.{/if}
           </h2>
-          <p>{e.message === "login" || e.message === "reach" ? "The message above is from ssh." : e.message}</p>
+          {#if e.refused?.why === "changed" && !e.message}
+            <p>Someone may be intercepting this connection. It can also happen when the server was rebuilt. Don't connect until someone who manages it confirms the new key.</p>
+            {#if e.refused.print}<p>Key offered now: <code>{e.refused.print}</code></p>{/if}
+            {#if e.refused.host}<p class="ui">Once it is confirmed, this makes ssh forget the old key: <code>{forget(e.refused.host)}</code></p>{/if}
+          {:else}<p>{e.message || `The message above is from ${s.through}.`}</p>{/if}
         {:else if e.why === "closed"}
           <h2>The session on {s.name} ended{e.code ? ` (code ${e.code})` : ""}</h2>
           <p>Everything above is kept until you close the tab.</p>
@@ -87,7 +117,12 @@
           <p>{e.left ? `Reconnecting in ${e.left} s · attempt ${e.attempt} of 5. ` : ""}Everything above stays in this tab. Commands that were running on the server may have stopped.</p>
         {/if}
         <div class="row">
-          <button class="b primary" onclick={() => s.retry()}>{!s.remote ? "Restart shell" : e.why === "failed" ? "Try again" : e.why === "dropped" && e.left ? "Reconnect now" : "Reconnect"} <kbd>↵</kbd></button>
+          {#if e.why === "failed" && e.refused?.why === "signin" && s.conn}{@const conn = s.conn}<button class="b primary" onclick={() => app.open({ kind: "signin", conn })}>Sign in to AWS</button>{/if}
+          {#if e.why === "failed" && e.refused?.why === "changed"}
+            {#if e.refused.print}{@const print = e.refused.print}<button class="b" onclick={() => copyText(print)}>Copy fingerprint</button>{/if}
+            {#if e.refused.host}{@const host = e.refused.host}<button class="b" onclick={() => copyText(forget(host))}>Copy the command</button>{/if}
+          {/if}
+          <button class="b" class:primary={!(e.why === "failed" && (e.refused?.why === "signin" || e.refused?.why === "changed"))} onclick={() => s.retry()}>{!s.remote ? "Restart shell" : e.why === "failed" ? "Try again" : e.why === "dropped" && e.left ? "Reconnect now" : "Reconnect"} <kbd>↵</kbd></button>
           {#if e.why === "dropped" && e.left}<button class="b" onclick={() => s.stopRetrying()}>Stop reconnecting <kbd>Esc</kbd></button>
           {:else}<button class="b" onclick={() => app.close(s)}>Close tab <kbd>⌘W</kbd></button>{/if}
         </div>
@@ -141,7 +176,10 @@
   .float.panel p { margin: 0; }
   label { display: flex; gap: 8px; align-items: center; }
   pre { margin: 0; max-height: 240px; overflow: auto; background: var(--bg); border-radius: 4px; padding: 8px 12px; font: 400 12px/18px var(--mono); color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
-  .fail { color: var(--err); }
+  .fail { color: var(--err) !important; } .good { color: var(--accent); }
+  .paste { all: unset; background: var(--bg); border-radius: 4px; padding: 8px 12px; font: 400 12px/18px var(--mono); color: var(--text); user-select: text; -webkit-user-select: text; }
+  .paste:focus { outline: 1px solid var(--accent); }
+  button:disabled { opacity: 0.5; }
   .above { position: absolute; top: 0; left: 64px; right: 24px; background: var(--bg); padding: 4px 0 12px; z-index: 1; font: 500 calc(13px * var(--k)) / calc(20px * var(--k)) var(--mono); color: var(--text); }
   .above > div { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .above .ui { font-family: var(--ui); font-weight: 400; display: flex; justify-content: space-between; margin-bottom: 4px; }

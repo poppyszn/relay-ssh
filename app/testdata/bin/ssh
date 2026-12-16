@@ -3,6 +3,22 @@
 name="${*: -1}"
 case $name in
   denied) echo "me@192.0.2.2: Permission denied (publickey)."; exit 255 ;;
+  unknown)
+    if [ ! -e "$RELAY_SSH_HOME/trusted" ]; then
+      echo "The authenticity of host '192.0.2.3 (192.0.2.3)' can't be established."
+      echo "ED25519 key fingerprint is SHA256:q8Tz4m1v0bXcW9pK2eR7nJ5yL3hA6dF0sG4uI8oP1kE."
+      echo "This key is not known by any other names."
+      read -r -p "Are you sure you want to continue connecting (yes/no/[fingerprint])? " answer
+      [ "$answer" = yes ] || { echo "Host key verification failed."; exit 255; }
+      touch "$RELAY_SSH_HOME/trusted"
+      read -r -p "(me@192.0.2.3) Verification code: " answer
+    fi ;;
+  changed)
+    echo "@    WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED!     @"
+    echo "The fingerprint for the ED25519 key sent by the remote host is"
+    echo "SHA256:m5Yx1Rc8Tq0vB3nZ7kW2pJ6hL9eA4sD1fG8uI3oP0yE."
+    echo "Host key for 192.0.2.4 has changed and you have requested strict checking."
+    echo "Host key verification failed."; exit 255 ;;
   relay.invalid) echo "ssh: Could not resolve hostname relay.invalid: not known"; exit 255 ;;
 esac
 [ -e "$RELAY_SSH_HOME/down" ] && { echo "ssh: connect to host 192.0.2.1 port 22: Operation timed out"; exit 255; }

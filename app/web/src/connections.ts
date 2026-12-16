@@ -1,0 +1,29 @@
+// How saved connections are listed, searched and named. No drawing and no state.
+import type { Connection } from "./session/session.svelte";
+import { program } from "./views/detect";
+
+export const kinds: Record<string, string> = { ssh: "SSH", ssm: "AWS SSM", command: "Command", rdp: "Remote Desktop" };
+
+export interface Group { name: string; folder: string; list: Connection[]; folded: boolean }
+
+/** By folder, the ones without a folder first. Searching looks everywhere and opens every folder. */
+export function groups(all: Connection[], text: string, folded: Record<string, boolean>): Group[] {
+  const q = text.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const hits = all.filter((c) => { const s = `${c.name} ${c.folder} ${kinds[c.protocol] ?? ""} ${c.host} ${c.user} ${c.run}`.toLowerCase(); return q.every((w) => s.includes(w)); });
+  const by = new Map<string, Connection[]>();
+  for (const c of hits) by.set(c.folder, [...(by.get(c.folder) ?? []), c]);
+  return [...by].sort(([a], [b]) => a.localeCompare(b, undefined, { numeric: true }))
+    .map(([folder, list]) => ({ folder, name: folder || "No folder", list: list.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true })), folded: !q.length && !!folded[folder] }));
+}
+
+/** The programs a connection needs, besides ssh, which every Mac has. */
+export function needs(c: Pick<Connection, "protocol" | "command">): string[] {
+  if (c.protocol === "ssm") return ["aws", "session-manager-plugin"];
+  const p = c.protocol === "command" ? program(c.command) : "";
+  return /^[\w.+-]+$/.test(p) ? [p] : [];
+}
+
+export const blank = (protocol = "ssh"): Connection => ({
+  id: "", name: "", alias: "", run: "", folder: "", protocol, host: "", user: "", port: 22, auth: "agent", key: "", jump: "", forwardAgent: false, tunnels: [],
+  instance: "", region: "", awsProfile: "", command: "", blocks: "",
+});

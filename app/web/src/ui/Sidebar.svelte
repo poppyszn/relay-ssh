@@ -1,0 +1,120 @@
+<script lang="ts">
+  import { app } from "../app.svelte";
+  import { groups, kinds, needs } from "../connections";
+  import { save, settings } from "../settings.svelte";
+  import type { Connection } from "../session/session.svelte";
+  import ConnectionForm from "./ConnectionForm.svelte";
+
+  let text = $state(""), picked = $state(""), search: HTMLInputElement | undefined = $state(), list: HTMLElement | undefined = $state();
+  const open = $derived(app.tabs.flatMap((t, i) => (t.conn ? [{ conn: app.connections.find((c) => c.id === t.conn!.id) ?? t.conn, tab: t, n: i + 1 }] : [])));
+  const shown = $derived(groups(app.connections, text, settings.folded));
+  // A connection can be listed twice, as an open tab and in its folder, so rows have their own names.
+  const rows = $derived([...(text.trim() ? [] : open.map((o) => ({ key: `tab-${o.tab.id}`, conn: o.conn }))), ...shown.flatMap((g) => (g.folded ? [] : g.list.map((conn) => ({ key: conn.id, conn }))))]);
+  const now = $derived(rows.find((r) => r.key === picked) ?? (text.trim() ? rows[0] : undefined));
+  const lacks = (c: Connection) => needs(c).filter((p) => app.missing.includes(p));
+
+  $effect(() => { if (app.sidebar && !app.editing) (app.connections.length ? search : list)?.focus(); });
+  $effect(() => { void app.checkTools(app.connections.flatMap(needs)); });
+  $effect(() => { if (now) list?.querySelector(`[data-key="${now.key}"]`)?.scrollIntoView({ block: "nearest" }); });
+
+  function go(c: Connection, fresh: boolean, key = "") {
+    if (c.protocol === "rdp") return;
+    const tab = key.startsWith("tab-") ? app.tabs.find((t) => `tab-${t.id}` === key) : app.tabs.find((t) => t.conn?.id === c.id);
+    if (tab && !fresh) { app.select(tab); tab.focus(); } else app.open({ kind: "saved", conn: c });
+  }
+  const fold = (f: string) => { settings.folded = { ...settings.folded, [f]: !settings.folded[f] }; save(); };
+  function onkeydown(e: KeyboardEvent) {
+    if (app.editing) return;
+    const typing = e.target === search, step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
+    if (step && !e.metaKey) { const i = now ? rows.indexOf(now) : step > 0 ? -1 : rows.length; if (rows.length) picked = rows[(i + step + rows.length) % rows.length].key; if (!typing || !text) list?.focus(); }
+    else if (e.key === "Escape") { if (text) text = ""; else app.current?.focus(); }
+    else if (e.key === "Enter" && now && (typing || e.target === list)) go(now.conn, e.metaKey, now.key);
+    else if (e.metaKey && e.key === "Backspace" && now && !typing) app.deleting = now.conn;
+    else if (typing || e.metaKey || e.ctrlKey || e.altKey) return;
+    else if (e.key === "/") search?.focus();
+    else if (e.key.toLowerCase() === "e" && now) app.edit(now.conn);
+    else if (e.key.toLowerCase() === "n") app.edit();
+    else return;
+    e.preventDefault();
+  }
+</script>
+
+<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+<aside class="side" aria-label="Connections" {onkeydown}>
+  <div class="top ui"><span class="on">Connections</span><button title="Hide the sidebar ⌘J" aria-label="Hide the sidebar" onclick={() => app.do("sidebar")}>⌘J</button></div>
+  {#if app.editing}
+    {#key app.editing}<ConnectionForm start={app.editing} />{/key}
+  {:else}
+    {#if app.connections.length}
+      <label class="search"><input bind:this={search} bind:value={text} aria-label="Search connections" placeholder="Search connections" spellcheck="false" autocomplete="off" /><span class="ui">/</span></label>
+    {/if}
+    <div class="list" role="listbox" tabindex="0" aria-label="Connections" bind:this={list}>
+      {#if app.problem}<p class="bad">Your connections couldn't be read. Nothing was changed.</p><p class="ui">{app.problem}</p>
+      {:else if !app.connections.length}
+        <p>No saved connections yet.</p>
+        <p class="ui">Save a server, an AWS instance or any command that opens a shell, and open it from here or with ⌘K.</p>
+      {:else if !shown.length}<p>Nothing matches “{text.trim()}”</p>{/if}
+      {#if open.length && !text.trim()}
+        <div class="ui group">Open</div>
+        {#each open as o (o.tab.id)}{@render row(o.conn, `tab-${o.tab.id}`, [o.conn.folder, `Tab ${o.n}`].filter(Boolean).join(" · "))}{/each}
+      {/if}
+      {#each shown as g (g.folder)}
+        {#if g.folder || shown.length > 1 || open.length}<button class="ui group" aria-expanded={!g.folded} onclick={() => fold(g.folder)}>{g.folded ? "▸ " : ""}{g.name}{g.folded ? ` · ${g.list.length}` : ""}</button>{/if}
+        {#if !g.folded}{#each g.list as c (c.id)}{@render row(c, c.id, kinds[c.protocol] ?? c.protocol)}{/each}{/if}
+      {/each}
+    </div>
+    <div class="row foot">
+      <button class="b" class:primary={!app.connections.length && !app.problem} onclick={() => app.edit()} disabled={!!app.problem}>New connection <kbd>⌘N</kbd></button>
+      <button class="b" onclick={() => app.do("import")} disabled={!!app.problem}>Import…</button>
+    </div>
+  {/if}
+</aside>
+
+{#snippet row(c: Connection, key: string, end: string)}
+  {@const on = now?.key === key}
+  <!-- svelte-ignore a11y_click_events_have_key_events -->
+  <div class="item" class:on role="option" tabindex="-1" aria-selected={on} data-key={key} onclick={() => { picked = key; }} ondblclick={(e) => go(c, e.metaKey, key)}>
+    <div class="line"><span class="name" class:off={c.protocol === "rdp"}>{c.name}</span><span class="ui">{end}</span></div>
+    {#if lacks(c).length}<div class="ui"><span class="bad">Not installed: {lacks(c).join(", ")}</span></div>{/if}
+    {#if on}
+      {#if c.protocol === "rdp"}<div class="ui">Remote Desktop isn't available in this version. The connection is kept.</div>
+      {:else}<code>{c.run}</code>{/if}
+      <div class="ui does">
+        {#if c.protocol !== "rdp"}
+          <button onclick={() => go(c, false, key)}>↵ {key.startsWith("tab-") ? "Go to tab" : "Open"}</button><button onclick={() => go(c, true)}>⌘↵ New tab</button><button onclick={() => app.edit(c)}>E Edit</button>
+        {/if}
+        <button onclick={() => (app.deleting = c)}>⌘⌫ Delete</button>
+      </div>
+    {/if}
+  </div>
+{/snippet}
+
+<style>
+  .side { width: 400px; flex: none; background: var(--l1); display: flex; flex-direction: column; min-height: 0; }
+  .top { display: flex; justify-content: space-between; padding: 12px 16px 4px; }
+  .top .on { color: var(--text); font-weight: 500; }
+  .top button:hover { color: var(--text); }
+  .search { display: flex; align-items: center; margin: 8px 16px 0; background: var(--bg); border-radius: 4px; padding: 6px 10px; }
+  .search:focus-within { outline: 1px solid var(--accent); }
+  .search input { all: unset; flex: 1; min-width: 0; color: var(--text); user-select: text; -webkit-user-select: text; }
+  .search input::placeholder { color: var(--muted); }
+  .list { flex: 1; min-height: 0; overflow-y: auto; padding: 4px 8px 12px; outline: none; }
+  .list p { margin: 12px 8px; color: var(--text); overflow-wrap: anywhere; }
+  .list p.ui { color: var(--muted); }
+  .group { display: block; padding: 14px 8px 6px; }
+  button.group:hover { color: var(--text); }
+  .item { padding: 5px 8px; border-radius: 4px; }
+  .item:hover, .item.on { background: var(--l2); }
+  .list:focus-visible .item.on { box-shadow: inset 2px 0 var(--accent); }
+  .line { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; }
+  .name { color: var(--text); font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .name.off { color: var(--muted); }
+  .line .ui { white-space: nowrap; }
+  code { display: block; margin: 4px 0; color: var(--sec); font-size: calc(12px * var(--k)); line-height: calc(18px * var(--k)); overflow-wrap: anywhere; white-space: pre-wrap; }
+  .does { display: flex; gap: 14px; padding: 2px 0; }
+  .does button:hover { color: var(--text); }
+  .bad { color: var(--err); }
+  .foot { padding: 12px 16px; }
+  .foot button:disabled { opacity: 0.5; }
+  @media (max-width: 900px) { .side { position: absolute; right: 0; top: 0; bottom: 0; z-index: 4; max-width: 100%; box-shadow: -12px 0 32px var(--shadow); } }
+</style>

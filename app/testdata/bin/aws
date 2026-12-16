@@ -1,0 +1,8 @@
+#!/bin/bash
+# Stands in for aws in `make checks`: it never opens a connection.
+case "$*" in
+  "sso login --profile expired") touch "$RELAY_SSH_HOME/signed-in"; echo "Successfully logged into Start URL"; exit ;;
+  *"--profile expired"*) [ -e "$RELAY_SSH_HOME/signed-in" ] || { echo; echo "Error loading SSO Token: Token for expired does not exist"; echo "To refresh this SSO session run aws sso login with the corresponding profile."; exit 255; } ;;
+esac
+printf '\nStarting session with SessionId: me-0123456789\n'
+cd /usr && PS1='$ ' HISTFILE='' BASH_SILENCE_DEPRECATION_WARNING=1 exec /bin/bash --norc -i

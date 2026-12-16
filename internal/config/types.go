@@ -24,6 +24,10 @@ const (
 const (
 	ProtocolSSH = "ssh"
 	ProtocolRDP = "rdp"
+	// ProtocolSSM opens a shell on an AWS instance through `aws ssm start-session`.
+	ProtocolSSM = "ssm"
+	// ProtocolCommand runs a command line of the user's own in their login shell.
+	ProtocolCommand = "command"
 )
 
 // TunnelType selects which port-forwarding directive gets generated.
@@ -61,16 +65,22 @@ type Profile struct {
 	ID           string   `toml:"id,omitempty"`
 	Protocol     string   `toml:"protocol,omitempty"`
 	Name         string   `toml:"name"`
-	Host         string   `toml:"host"`
-	User         string   `toml:"user"`
+	Host         string   `toml:"host,omitempty"`
+	User         string   `toml:"user,omitempty"`
 	Domain       string   `toml:"domain,omitempty"`
-	Port         int      `toml:"port"`
+	Port         int      `toml:"port,omitempty"`
 	Auth         AuthType `toml:"auth,omitempty"`
 	Key          string   `toml:"key,omitempty"`
 	Folder       string   `toml:"folder,omitempty"`
 	Tags         []string `toml:"tags,omitempty"`
 	Jump         string   `toml:"jump,omitempty"`
 	ForwardAgent bool     `toml:"forward_agent,omitempty"`
+	// An AWS instance. Region and AWSProfile are empty to use what `aws` itself would.
+	Instance   string `toml:"instance,omitempty"`
+	Region     string `toml:"region,omitempty"`
+	AWSProfile string `toml:"aws_profile,omitempty"`
+	// Command is a line for the login shell, exactly as it would be typed.
+	Command string `toml:"command,omitempty"`
 	// Blocks is the Relay desktop app's command-block mode for this host: "on",
 	// "off", or empty to follow the app setting. The CLI ignores it.
 	Blocks  string   `toml:"blocks,omitempty"`
@@ -80,6 +90,11 @@ type Profile struct {
 // IsRDP reports whether the profile is an RDP connection.
 func (p Profile) IsRDP() bool {
 	return p.Protocol == ProtocolRDP
+}
+
+// IsSSH reports whether ssh itself opens the profile, so it has a place in the ssh config.
+func (p Profile) IsSSH() bool {
+	return p.Protocol == "" || p.Protocol == ProtocolSSH
 }
 
 // Store is the whole of connections.toml.
