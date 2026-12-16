@@ -1,0 +1,286 @@
+# Relay: the terminal redesign
+
+Date: 2026-12-16. Status: draft for owner review.
+Screens: https://claude.ai/artifact/4fr1pzBi8NBAiFGXxBNkZd (style: "Overline")
+
+## 1. What we are building
+
+Relay becomes a terminal that shows command output in a readable form, the way a Markdown renderer
+shows Markdown. You type ordinary commands into your ordinary shell. Around that sit three things in
+one sidebar: an assistant, your connections, and a password vault.
+
+Relay starts, remembers and signs in to the tools you already use. It does not replace them.
+
+**The first usable version** is local and SSH sessions in tabs, with table, log and JSON/YAML views
+(steps 1 to 3 below). The owner should be able to use it for daily work.
+
+**Not in this redesign:** split panes, the file browser, the port-forward panel and Remote Desktop.
+Their Go code stays but nothing in the new interface opens it. Saved RDP connections stay in
+`connections.toml` untouched and are listed as "Not available in this version".
+
+## 2. Rules
+
+These replace the three invariants in `CLAUDE.md` for the app when step 2 starts. The CLI keeps its own.
+
+1. **Go never interprets terminal output.** Bytes go from the PTY to the page with flow control.
+   Go may look at the PTY's state (foreground process, echo setting), never at the text.
+2. **The terminal never waits for formatting.** A view is built from output that has already been shown.
+3. **The original text is always one key away,** and Copy never returns reformatted text by surprise.
+4. **Official tools do the work:** `ssh`, `aws`, `docker`, `claude`. No protocol is reimplemented.
+5. **No secret leaves the vault without a key press,** and the assistant can never see or request one.
+6. **`connections.toml` stays readable and repairable by hand.**
+
+Removed: the permanent ban on tabs and scrollback, which described the CLI. Kept: the reason v1
+failed. Go parsing a terminal stream is still forbidden and still checked by the guardrails.
+
+## 3. The session page
+
+### Structure
+
+A tab is a page of finished commands with one live xterm.js terminal at the bottom.
+
+- **Finished command:** page content, drawn from a stored record.
+- **Live terminal:** holds the prompt being typed and the running command. The shell still owns line
+  editing, completion and history. The PTY always has the full height of the tab, so programs see a
+  stable size; only the rows in use are visible.
+- **Full-screen program** (`vim`, `htop`, `less`): when the alternate screen is active, the live
+  terminal fills the tab. On exit the page returns as it was.
+- **No shell integration:** the tab is one plain xterm, exactly like an ordinary terminal.
+
+### Command record
+
+`id, command, cwd, branch, host, startedAt, duration, exitCode, lines, dropped, ranBy`
+
+`lines` are the rows the terminal ended up showing, with wrapped rows joined and colours kept as style
+runs. This is what "Raw" shows and what Copy uses. Progress bars therefore appear in their final state,
+as they do in any terminal.
+
+Limits: 50,000 lines for one command, and 200,000 for one tab. When the limit is reached the oldest
+lines go first and the page says how many were dropped. Nothing is written to disk.
+
+### Shell markers
+
+Today's markers are A (prompt start), B (prompt end) and D (finished, with exit code). We add
+C (command started), so timing and the start of output no longer depend on guessing from Enter:
+`preexec` in zsh, `PS0` in bash 4.4 and later, a DEBUG trap in the older bash that ships with macOS.
+
+Integration hides the user's own prompt, because the page shows directory and branch above the command.
+A setting, "Keep my prompt", turns that off.
+
+Any program can print these markers. They control display only. No security decision may use them.
+
+### Moving finished output into the page
+
+This is the riskiest part. The prototype compares two methods:
+
+- **Snapshot:** read the finished rows from xterm, add them to the page, clear xterm.
+- **Swap:** split the stream at the D marker, keep the finished terminal until it has been read in
+  small pieces, and send later bytes to a new terminal.
+
+## 4. Views
+
+A view is a separate unit: `detect(sample) -> confidence` and `render(record)`. It can't change the record.
+
+- Detection reads the command name and at most the first 200 lines.
+- High confidence shows the view. Medium confidence shows the original with a quiet offer. Low shows nothing.
+- ⌘R switches between view and original. Choosing "Always show original for this command" is remembered.
+- Only visible rows are drawn. Parsing runs in a web worker. Above 5 MB or 50,000 rows the original is
+  shown and the view is offered.
+- A parse that fails at any point returns to the original with no error dialog.
+
+| View | Recognises | Does |
+|---|---|---|
+| Table | Aligned headers and columns: `docker ps`, `kubectl get`, `ps`, `df`, `systemctl` | Sort, filter, copy a cell, row or column |
+| Log | Repeated timestamps or levels: `journalctl`, `docker logs`, `tail -f` | Highlight levels, filter, pause and follow, collapse repeats, keep stack traces together |
+| JSON/YAML | Output that parses completely | Collapse, search, copy a value or its path |
+
+YAML is only detected when the command or file name says so, because most plain text is valid YAML.
+The log view also works while a command is still running, reading completed lines from the live terminal.
+Pausing stops the view from scrolling. It doesn't stop the program.
+
+## 5. Connections
+
+A connection is a saved command with named fields. An adapter turns it into an argument list:
+`validate(profile)`, `argv(profile)`, `check()` (is the tool installed, is its sign-in valid).
+
+| Type | Runs | Fields |
+|---|---|---|
+| `ssh` | `ssh` through the generated config, as today | as today |
+| `ssm` | `aws ssm start-session` | instance, region, AWS profile |
+| `command` | the saved argument list | program, arguments |
+
+- Commands are stored as a list of arguments and never passed through a shell. Someone who wants shell
+  features saves `sh -c "…"` explicitly.
+- Values are refused if they start with `-` where a tool could read them as an option, or contain
+  control characters.
+- The form and the list both show the exact command Relay will run.
+- A `command` connection that came from a backup must be confirmed once before it runs, because a
+  backup could contain anything.
+- New optional fields: `production` (true or false) and `approvals` (`ask`, `read-only`, `all`).
+  `all` is refused when `production` is true.
+- AWS credentials are never read or copied. "Sign in again" runs `aws sso login` in a tab.
+
+The CLI opens all three types with the same adapters and the same single `exec`. This needs a line
+budget increase, to be justified in `CLAUDE.md` when the work is done.
+
+### Backup and restore
+
+One file encrypted with a **backup passphrase**: connections, SSH keys Relay manages, and optionally
+the vault. The vault inside stays encrypted with the master password as well.
+
+- Keys that are only linked are not included. The screen lists them by name.
+- Restore shows the contents first, then offers Keep both, Replace mine, or Skip for name clashes.
+  It validates everything before it writes anything.
+- Old backups still restore.
+
+**Change to the design:** the backup screen doesn't mention SSH keys, and asks for the master password
+to open a backup. It needs a backup passphrase field and a line listing the keys.
+
+## 6. Vault
+
+Entries today hold one password per connection. They become:
+`id, name, purpose, secret, uses[], lastUsed`, where a use is one of:
+
+- `prompt`: a program and a target, such as ssh on `admin@10.20.8.14:22`, or sudo on `db-prod-02`.
+- `env`: a variable name and the programs it may be given to, such as `PGPASSWORD` for `psql`.
+
+Existing entries are converted once, after a copy of the old file is kept. The encryption, idle lock and
+"re-enter the master password to reveal" stay as they are.
+
+### Fill prompts
+
+| | Verified | Not verified |
+|---|---|---|
+| Signal | The PTY has echo off and line mode on, and the foreground process is a known program | Text that looks like a password prompt, from a remote session |
+| Examples | ssh login, local sudo, psql | sudo on a server |
+| Main action | Fill (↵) | Type it myself (Esc); filling needs ⌘⇧↵ |
+
+- The target comes from the running process's arguments and `ssh -G`, not from the prompt text. A server
+  can choose the words of some ssh prompts.
+- "Known program" means the resolved path of the executable. If the path differs from the one seen when
+  the entry was saved, the prompt is treated as not verified.
+- If you start typing, the card closes and your keys go to the terminal. Enter is ignored for the first
+  400 ms, so a key already on its way can't fill a password.
+- Only entries whose use matches are offered. "Choose another" lists the rest and names the mismatch.
+- The secret is written once by Go, directly to the PTY. It never enters the page.
+- If the prompt has gone or the foreground process has changed when you press Fill, nothing is sent.
+- 2FA codes are never stored or offered.
+
+This replaces today's automatic fill.
+
+### Offer to save
+
+Go holds what was typed at a verified prompt in memory until the outcome is known, then offers to save
+it or wipes it. It is never offered for a prompt that wasn't verified. "Never for this host" is remembered.
+
+### Supplying a secret to one command
+
+Local shells with integration only. Go passes the value through a one-use private pipe; the shell hook
+exports it for the next command and unsets it afterwards. The value never appears in the command line,
+shell history or the page. The program it runs can read it, as with any environment variable.
+
+## 7. Agent view
+
+Typing `claude` or `codex` in a local tab opens a drawn conversation. Relay runs the installed,
+unmodified CLI in its structured mode and renders its events. ⌘R reopens the same session in the CLI's
+own interface.
+
+- An agent adapter provides: installed, signed in, start, send, answer permission, interrupt, resume.
+- Approvals in this view follow the CLI's own permission settings.
+- Commands the agent runs use the same table, log and JSON views.
+- If the structured mode fails or an event is unknown, Relay offers the original interface.
+- Relay never shows a login form for an agent, and never reads its credentials.
+
+**Open question, to settle before a public release:** Anthropic allows users to sign in to the
+unmodified Claude Code themselves, and forbids apps from offering Claude login or routing requests
+through a user's plan on their behalf. Whether a drawn interface over the CLI is acceptable needs an
+answer from Anthropic. Policy: https://code.claude.com/docs/en/legal-and-compliance
+
+## 8. Assistant sidebar
+
+The same agent adapters, with Relay's own tools: read this session, propose a command, list saved
+connections, open a connection. It works with one named tab at a time.
+
+- **Its own shell and file tools are turned off.** If a CLI can't guarantee that, it isn't offered in
+  the sidebar.
+- It acts by typing into the visible terminal, only when the shell is waiting at a prompt. The command
+  is marked "Run by Claude Code".
+- Before anything is sent, "Shares" lists what will go, and each item can be removed.
+- Vault values, typed passwords and fill cards are never included.
+- Terminal output is untrusted. Text in it can influence what the agent proposes, so approval rules are
+  enforced by Relay and not by instructions to the agent.
+
+### Approval
+
+| Where | Default |
+|---|---|
+| This machine | Read-only commands run. Everything else asks. |
+| Remote | Everything asks. Can be loosened per connection. |
+| Production | Everything asks, and running needs ⌘⇧↵. |
+| Unclear | Everything asks. |
+
+"Read-only" is a short list of programs with permitted arguments. A command qualifies only if it is a
+single program with plain arguments: no pipes, redirects, substitutions, variables or line breaks.
+Anything not on the list asks.
+
+- Paths likely to hold secrets ask: `.env*`, `~/.ssh`, `~/.aws`, key files. So do recursive content
+  searches, which could read them.
+- Aliases and functions are bypassed for commands that run without asking.
+- `git` runs with repository-configured programs disabled, since `git status` can otherwise run one.
+- A tab counts as remote when its foreground process is `ssh`, `aws`, `docker`, `kubectl` or a saved
+  connection. Anything that can't be determined is "unclear".
+
+## 9. Interface
+
+Overline is the source of truth for type, colour and spacing: Geist and Geist Mono, 12px minimum,
+one accent used only for focus and selection. Both fonts are bundled, since the app makes no network
+requests for its interface.
+
+Sidebar: 400px, closed by default. ⌘J toggles it; ⌥⌘1, ⌥⌘2 and ⌥⌘3 choose Assistant, Connections, Vault.
+Every control works from the keyboard, focus is always visible, and colour is never the only signal.
+
+**Designs still needed**
+- Before step 2: first launch, empty session, quick open, command palette, full-screen program,
+  SSH connecting and dropped, shell integration consent, background tabs, settings.
+- Before step 3: sorted, filtered and very wide tables; paused and filtered logs; large JSON;
+  correcting a wrong guess.
+
+## 10. Build order
+
+Each step gets its own plan and is usable or testable when it ends.
+
+1. **Prototype** (throwaway code)
+2. **Terminal, tabs and SSH**
+3. **Table, log and JSON views.** The owner can switch to the new app here.
+4. **Connections, vault and backup**
+5. **Agent view**
+6. **Assistant sidebar**
+
+Work happens on `feat/terminal-redesign`. `main` stays releasable. Until the switch, the new build uses
+its own data folder through `RELAY_SSH_HOME`, so it can't change the connections the current app uses.
+
+### What the prototype must show
+
+One local zsh tab, finished commands as plain page content, no views and no styling beyond the basics.
+
+| Test | Passes when |
+|---|---|
+| `cat` of a 200 MB file | At most 25% slower than the current app on the same machine, and no pause over 100 ms |
+| 500 quick commands in a row | No lost, repeated or misplaced lines |
+| A command finishing | No visible flicker or jump |
+| `vim`, `htop`, `less` | Open, resize and exit with the page intact |
+| Resizing during output | Finished commands rewrap and the live one stays correct |
+| `tail -f` for 10 minutes | Memory stays level, and scrolling up is not interrupted |
+| Selecting across several finished commands | Copies the exact text |
+| Typing during heavy output | Keys still reach the program |
+
+If neither method in section 3 passes, we stop and reconsider before any other work.
+
+## 11. Testing
+
+- Go: adapters, validation, vault, fill rules and approvals are tested as plain functions. Tests use
+  temporary folders, never the real home, and never open a network connection or run `ssh`.
+- Page: recorded terminal streams are replayed and the resulting records compared, including markers
+  split across chunks and forged markers.
+- Views: a folder of real command output, including text that looks like a table, log or JSON and isn't.
+- Approval rules: a list of commands that must ask, extended whenever someone finds a way around them.
