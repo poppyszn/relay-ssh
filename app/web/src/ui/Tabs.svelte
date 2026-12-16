@@ -19,9 +19,12 @@
   <div role="tablist">
     {#each shown as t (t.id)}
       {@const l = label(t, t.id === app.active)}
-      <button role="tab" aria-selected={t.id === app.active} title={t.remote ? t.heading : t.cwd} onclick={() => app.select(t)} onauxclick={(e) => { if (e.button === 1) app.close(t); }}>
-        <span class="name">{l.name}</span>{#if l.state}<span class:bad={l.bad}>· {l.state}</span>{/if}
-      </button>
+      <div class="tab">
+        <button role="tab" aria-selected={t.id === app.active} title={t.remote ? t.heading : t.cwd} onclick={() => app.select(t)} onauxclick={(e) => { if (e.button === 1) app.close(t); }}>
+          <span class="name">{l.name}</span>{#if l.state}<span class:bad={l.bad}>· {l.state}</span>{/if}
+        </button>
+        <button class="icon x" aria-label={`Close ${l.name}`} title="Close tab ⌘W" onclick={() => app.close(t)}>{@render cross()}</button>
+      </div>
     {/each}
     {#if rest.length}
       <div class="more">
@@ -38,15 +41,28 @@
         {/if}
       </div>
     {/if}
+    <button class="icon add" aria-label="New tab" title="New tab ⌘T" onclick={() => app.do("new-tab")}><svg viewBox="0 0 12 12"><path d="M6 2v8M2 6h8" /></svg></button>
   </div>
+  <button class="icon help" aria-label="Keyboard shortcuts" title="Keyboard shortcuts ⌘/" onclick={() => app.do("shortcuts")}>?</button>
 </header>
 
+{#snippet cross()}<svg viewBox="0 0 12 12"><path d="M3 3l6 6M9 3l-6 6" /></svg>{/snippet}
+
 <style>
-  header { height: 40px; flex: none; display: flex; align-items: center; padding: 0 92px; font-size: 12px; --wails-draggable: drag; }
-  [role="tablist"] { flex: 1; min-width: 0; display: flex; justify-content: center; gap: 12px; }
+  header { height: 40px; flex: none; display: flex; align-items: center; padding: 0 92px; position: relative; font-size: 12px; --wails-draggable: drag; }
+  [role="tablist"] { flex: 1; min-width: 0; display: flex; justify-content: center; align-items: center; gap: 4px; }
   [role="tab"], .more > button { color: var(--muted); padding: 4px 10px; border-radius: 4px; display: flex; gap: 4px; min-width: 0; white-space: nowrap; --wails-draggable: no-drag; transition: background 80ms; }
-  [role="tab"]:hover, .more > button:hover { background: var(--l1); }
+  .tab:hover, .more > button:hover { background: var(--l1); }
   [aria-selected="true"], .more .name { color: var(--text); }
+  .tab { display: flex; align-items: center; min-width: 0; border-radius: 4px; transition: background 80ms; }
+  .tab [role="tab"] { padding-right: 2px; }
+  .icon { width: 24px; height: 24px; flex: none; display: grid; place-items: center; border-radius: 4px; color: var(--muted); --wails-draggable: no-drag; transition: opacity 80ms; }
+  .icon:hover { background: var(--l2); color: var(--text); }
+  .icon svg { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 1.2; stroke-linecap: round; }
+  /* They take up their room while hidden, so nothing moves under the pointer. */
+  .x, .add { opacity: 0; }
+  .tab:hover .x, .x:focus-visible, header:hover .add, .add:focus-visible { opacity: 1; }
+  .help { position: absolute; right: 16px; font-size: 13px; }
   .name { overflow: hidden; text-overflow: ellipsis; max-width: 200px; }
   .bad { color: var(--err); }
   .more { position: relative; --wails-draggable: no-drag; }

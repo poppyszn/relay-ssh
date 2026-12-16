@@ -27,7 +27,7 @@ func develop(s *term.Server, c *core, dist fs.FS, page string) string {
 		_ = json.Unmarshal(body, &text)
 		fmt.Println(text)
 		if strings.HasPrefix(text, "DONE") {
-			go func() { close(done); c.quit() }()
+			close(done)
 		}
 		return nil, nil
 	}

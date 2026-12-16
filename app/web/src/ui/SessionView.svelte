@@ -3,7 +3,7 @@
   import { app } from "../app.svelte";
   import { ask, copyText } from "../control";
   import { count, elapsed, plural } from "../format";
-  import { isLight, settings } from "../settings.svelte";
+  import { isLight, save, settings } from "../settings.svelte";
   import type { Session } from "../session/session.svelte";
 
   let { session: s, active }: { session: Session; active: boolean } = $props();
@@ -38,6 +38,19 @@
   {/if}
 
   <div class="page" bind:this={page}>
+    {#if !settings.welcomed && s === app.tabs[0] && !s.remote && s.untouched}
+      <div class="welcome" role="note">
+        <div class="ui"><span>Welcome to Relay</span><button onclick={() => { settings.welcomed = true; save(); s.focus(); }}>Don't show again</button></div>
+        <p>This is your normal shell. Each command and its output form a block. Point at a block to copy it or run it again.</p>
+        <div class="keys">
+          <button onclick={() => app.do("shortcuts")}><kbd>⌘/</kbd> all shortcuts</button>
+          <button onclick={() => app.do("quick-open")}><kbd>⌘K</kbd> connections and tabs</button>
+          <button onclick={() => app.do("palette")}><kbd>⌘⇧P</kbd> every command</button>
+          <button onclick={() => app.do("new-tab")}><kbd>⌘T</kbd> new tab</button>
+        </div>
+        <div class="ui">This note hides after your first command.</div>
+      </div>
+    {/if}
     <div class="records"></div>
     <div class="live"><div class="host"></div></div>
 
@@ -95,6 +108,12 @@
 </div>
 
 <style>
+  .welcome { max-width: 640px; margin-bottom: 30px; display: flex; flex-direction: column; gap: 10px; font: 400 calc(13px * var(--k)) / calc(20px * var(--k)) var(--ui); letter-spacing: 0; color: var(--text); cursor: default; user-select: none; -webkit-user-select: none; }
+  .welcome p { margin: 0; }
+  .welcome > :first-child { display: flex; justify-content: space-between; }
+  .welcome > :first-child button { color: var(--text); }
+  .welcome .keys { display: flex; flex-wrap: wrap; gap: 6px 24px; }
+  .welcome button:hover { text-decoration: underline; text-underline-offset: 3px; }
   .plain { flex: none; padding: 4px 24px 8px 64px; display: flex; gap: 4px; }
   .plain b { font-weight: 400; color: var(--text); }
   .plain button { margin-left: auto; color: var(--text); }

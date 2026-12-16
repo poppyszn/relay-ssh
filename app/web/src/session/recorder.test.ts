@@ -186,6 +186,26 @@ describe("ssh typed at a prompt", () => {
     expect(t.rec.cur!.host).toBe("");
   });
 
+  test("and then another user keeps the server and gains a name", async () => {
+    const t = setup();
+    await t.write(at("me@mac/1") + typed);
+    t.rec.cutHere("web");
+    await t.write("eval junk\r\n" + at("me@box/2") + `sudo su\r\n${C("sudo su")}root@box:~# `);
+    t.rec.cutHere();
+    await t.write("eval junk\r\n" + at("root@box/3") + `id\r\n${C("id")}0\r\n` + at("root@box/3"));
+    await t.write(`exit\r\n${C("exit")}` + at("me@box/2") + `ls\r\n${C("ls")}` + at("me@box/2"));
+    expect(t.recs.map((r) => [r.command, r.host, r.user])).toEqual([["ssh web", "", ""], ["sudo su", "web", ""], ["id", "web", "root"], ["exit", "web", "root"], ["ls", "web", ""]]);
+    expect(t.recs.map(text)).toEqual(["Welcome", "", "0", "", ""]);
+  });
+
+  test("a shell inside a shell of the same user is its own", async () => {
+    const t = setup();
+    await t.write(at("me@mac/1") + `bash\r\n${C("bash")}bash$ `);
+    t.rec.cutHere();
+    await t.write("eval junk\r\n" + at("me@mac/2") + `ls\r\n${C("ls")}a\r\n` + at("me@mac/2"));
+    expect(t.recs.map((r) => [r.command, r.host, r.user, text(r)])).toEqual([["bash", "", "", ""], ["ls", "", "", "a"]]);
+  });
+
   test("to a shell that can't be marked stays one whole command", async () => {
     const t = setup();
     await t.write(at("me@mac") + typed);

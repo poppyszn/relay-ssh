@@ -1,0 +1,3 @@
+#!/bin/bash
+# Stands in for su in `make checks`: it only opens another shell.
+cd /usr && PS1='deploy@mac:\w$ ' HISTFILE='' BASH_SILENCE_DEPRECATION_WARNING=1 exec /bin/bash --norc -i

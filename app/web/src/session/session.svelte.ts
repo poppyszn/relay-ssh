@@ -4,7 +4,7 @@ import { Terminal } from "@xterm/xterm";
 import { ask, copyText, socketBase, token } from "../control";
 import { count, duration, elapsed } from "../format";
 import { isLight, save, settings } from "../settings.svelte";
-import { dials, prompts } from "./dial";
+import { dials, prompts, switches } from "./dial";
 import { pattern, rangeIn, search, type Match, type Query } from "./find";
 import { draw, rowsAt, type Piece } from "./harvest";
 import { Recorder, type Rec } from "./recorder";
@@ -41,6 +41,8 @@ export class Session {
   offer = $state(false); // ask to turn blocks on for this remote shell
   dialled = $state(""); // the host of an ssh command typed here, while it runs
   away = $state(""); // the server whose shell is answering, when it isn't the tab's own
+  user = $state(""); // who the shell runs as, after su or sudo
+  untouched = $state(true); // nothing has been run here yet
   plain = $state(false); // blocks are off, and the page says so
   scrolledUp = $state(false);
   fresh = $state(0); // lines printed since scrolling up
@@ -222,9 +224,11 @@ export class Session {
 
   /** An ssh command typed at a prompt: ssh doesn't say when it has logged in, so only a prompt will do. */
   private dial(r: Rec) {
+    this.quiet = performance.now();
+    // Another user's shell on a machine where blocks are on: they were asked for, so they stay on.
+    if (switches(r.command)) return this.whenPrompted(true, () => this.recorder.cur === r, false);
     this.dialled = dials(r.command);
     if (!this.dialled) return;
-    this.quiet = performance.now();
     this.whenPrompted(settings.blocks[this.consent], () => !!this.dialled && this.recorder.cur === r, false);
   }
 
@@ -259,7 +263,7 @@ export class Session {
     if (this.gone) return;
     const tail = this.liveText(4);
     await this.recorder.end(code);
-    this.command = this.away = this.dialled = "";
+    this.command = this.away = this.user = this.dialled = "";
     this.offer = this.plain = false;
     const was = this.phase, refused = /permission denied|too many authentication failures/i.test(tail);
     this.phase = "ended";
@@ -316,7 +320,7 @@ export class Session {
       el.addEventListener("mouseenter", () => { if (!this.focused) this.offerActions(r); });
       el.addEventListener("focusin", () => { if (this.focused !== r) this.focusRecord(r); });
     }
-    if (r.kind === "command") { this.cwd = r.cwd; this.away = r.host === this.name ? "" : r.host; v.el.classList.add("waiting"); }
+    if (r.kind === "command") { this.cwd = r.cwd; this.away = r.host === this.name ? "" : r.host; this.user = r.user; v.el.classList.add("waiting"); }
     this.caption(r);
     this.layout();
   }
@@ -333,7 +337,7 @@ export class Session {
     this.records.style.paddingBottom = "";
     this.command = r.command;
     this.since = r.startedAt;
-    if (r.kind === "command") this.dial(r);
+    if (r.kind === "command") { this.untouched = false; this.dial(r); }
     this.caption(r);
     this.layout();
   }
@@ -419,7 +423,7 @@ export class Session {
     } else {
       if (r.exitCode) fail = `Exited with code ${r.exitCode}`;
       if (r.kind === "background") parts.push("Printed by a background job");
-      if (r.host) parts.push(r.host);
+      if (r.host || r.user) parts.push([r.user, r.host].filter(Boolean).join("@"));
       parts.push(r.cwd);
       if (r.branch) parts.push(r.branch);
       if (going) parts.push(`running ${elapsed(for_)}`);

@@ -105,14 +105,29 @@ func (s *session) wake() {
 // it on to its own jobs; the program in front gets it from here.
 func (s *session) kill() {
 	pid := s.cmd.Process.Pid // also its process group: it was started as a session leader
+	groups := []int{pid}
 	if front, err := unix.IoctlGetInt(int(s.pty.Fd()), unix.TIOCGPGRP); err == nil && front > 1 && front != pid {
-		_ = unix.Kill(-front, unix.SIGHUP)
+		groups = append(groups, front)
 	}
-	_ = unix.Kill(-pid, unix.SIGHUP)
-	force := time.AfterFunc(2*time.Second, func() { _ = unix.Kill(-pid, unix.SIGKILL) })
+	signal := func(sig unix.Signal) {
+		for _, g := range groups {
+			_ = unix.Kill(-g, sig)
+		}
+	}
+	signal(unix.SIGHUP)
+	deadline := time.Now().Add(2 * time.Second)
+	force := time.AfterFunc(2*time.Second, func() { signal(unix.SIGKILL) })
 	_ = s.cmd.Wait()
-	force.Stop()
-	s.pty.Close()
+	// The shell is gone, but the program that was in front may still be saving its work.
+	for _, g := range groups[1:] {
+		for unix.Kill(-g, 0) == nil && time.Now().Before(deadline) {
+			time.Sleep(20 * time.Millisecond)
+		}
+	}
+	if force.Stop() && len(groups) > 1 {
+		_ = unix.Kill(-groups[1], unix.SIGKILL)
+	}
+	go s.pty.Close() // waits for the read in progress, which something left behind may keep going
 }
 
 func (s *session) receive(ctx context.Context, c *websocket.Conn) {

@@ -3,12 +3,13 @@ export interface Settings {
   theme: "system" | "dark" | "light";
   scale: number;
   keepPrompt: boolean;
+  welcomed: boolean; // the first-launch note was dismissed
   /** Connections whose sessions turn blocks on without asking, by id. */
   blocks: Record<string, boolean>;
 }
 
 const KEY = "relay.settings";
-const defaults: Settings = { theme: "system", scale: 1, keepPrompt: false, blocks: {} };
+const defaults: Settings = { theme: "system", scale: 1, keepPrompt: false, welcomed: false, blocks: {} };
 function load(): Settings {
   try { return { ...defaults, ...JSON.parse(localStorage.getItem(KEY) ?? "{}") }; } catch { return { ...defaults }; }
 }

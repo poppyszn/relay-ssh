@@ -255,15 +255,15 @@ func TestShellsMarkPromptsAndCommands(t *testing.T) {
 			}
 			p.until("\x1b]133;B\a")
 			p.send("echo mine=$MINE; false\r")
-			p.until("133;D;1;me@")
-			p.until("\x1b]133;A;;~;me@")
+			p.until("133;D;1;")
+			p.until("\x1b]133;A;;~;")
 			p.send("cd bad*\r")
-			p.until("~/bad]0name;me@")
+			p.until("~/bad]0name;")
 			p.send("exit 3\r")
 			if m := p.finish(); m.Code != 3 {
 				t.Errorf("exit code %d, want 3", m.Code)
 			}
-			inOrder(t, p.out.String(), "133;A;;~;", "133;B\a", "133;C;echo mine=$MINE; false\a", "mine=yes", "133;D;1;me@", "133;A;;~;", "133;B\a", "133;C", "133;D;0;me@")
+			inOrder(t, p.out.String(), "133;A;;~;", "133;B\a", "133;C;echo mine=$MINE; false\a", "mine=yes", "133;D;1;", "133;A;;~;", "133;B\a", "133;C", "133;D;0;")
 			if n := strings.Count(p.out.String(), "133;C"); n != 3 {
 				t.Errorf("%d commands marked, want 3: %q", n, p.out.String())
 			}
@@ -287,7 +287,7 @@ func TestZshStartupFilesMayMoveTheirFolder(t *testing.T) {
 	_ = os.Mkdir(filepath.Join(home, "conf"), 0o700)
 	p.until("133;B\a")
 	p.send("echo \"[$ZDOTDIR][$HISTFILE]\"\r")
-	p.until("133;D;0;me@")
+	p.until("133;D;0;")
 	p.until("[" + home + "/conf]")
 	if strings.Contains(p.out.String(), "/shell/.zsh_history") {
 		t.Error("history would be written to Relay's own folder")
@@ -324,5 +324,49 @@ func TestMarksScriptParses(t *testing.T) {
 		if out, err := cmd.CombinedOutput(); err != nil {
 			t.Errorf("%s: %v %s", sh, err, out)
 		}
+	}
+}
+
+func closes(t *testing.T, s *Server, within time.Duration) {
+	t.Helper()
+	done := make(chan struct{})
+	go func() { s.Close(); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(within):
+		t.Fatal("Close is still waiting")
+	}
+}
+
+// Quitting starts with a message from the page, so the code that closes the server can be running on
+// behalf of one of its own sockets.
+func TestCloseDoesNotWaitForTheRequestThatAskedForIt(t *testing.T) {
+	s, base := serve(t, nil)
+	closed := make(chan struct{})
+	s.Handle = func(string, json.RawMessage) (any, error) { s.Close(); close(closed); return nil, nil }
+	c, _ := dial(t, base, "/control?token="+s.Token(), origin)
+	if err := c.Write(t.Context(), websocket.MessageText, []byte(`{"id":1,"t":"quit"}`)); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-closed:
+	case <-time.After(5 * time.Second):
+		t.Fatal("Close waits for the handler that called it")
+	}
+}
+
+func TestCloseIsPromptWhateverProgramsDo(t *testing.T) {
+	for name, script := range map[string]string{
+		"ignores the hangup":                    `trap '' HUP TERM; echo up; while :; do sleep 1; done`,
+		"a program in front ignores it":         `set -m; sh -c "trap '' HUP TERM; echo up; while :; do sleep 1; done"`,
+		"something left behind holds the tty":   `set -m; (trap '' HUP; echo up; sleep 8) & sleep 0.3; exit 0`,
+		"is printing more than anyone can take": `trap '' HUP; echo up; yes`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, base := serve(t, func(url.Values) (Command, error) { return Command{Argv: []string{"sh", "-c", script}}, nil })
+			conn, _ := dial(t, base, "/pty?token="+s.Token(), origin)
+			(&page{t: t, c: conn}).until("up")
+			closes(t, s, 4*time.Second)
+		})
 	}
 }

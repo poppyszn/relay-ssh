@@ -44,7 +44,7 @@ func main() {
 	var app *application.App
 	var sure, answered atomic.Bool
 	c.quitting = func() { answered.Store(true) }
-	c.quit = func() { sure.Store(true); app.Quit() }
+	c.quit = func() { sure.Store(true); go app.Quit() } // not from the page's own request, which shutting down ends
 	ask := func() bool {
 		if sure.Load() {
 			return true

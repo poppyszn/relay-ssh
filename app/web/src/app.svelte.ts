@@ -103,7 +103,7 @@ export const app = new App();
 
 /** A tab's name and what it is doing, in words. */
 export function label(s: Session, active: boolean): { name: string; state: string; bad: boolean } {
-  const out = (state: string, bad = false) => ({ name: s.where || s.dialled || base(s.cwd), state, bad });
+  const out = (state: string, bad = false) => ({ name: s.user ? `${s.user}${s.where ? `@${s.where}` : ` · ${base(s.cwd)}`}` : s.where || s.dialled || base(s.cwd), state, bad });
   if (s.phase === "connecting") return out("connecting");
   if (s.phase === "ended") {
     const e = s.ending;

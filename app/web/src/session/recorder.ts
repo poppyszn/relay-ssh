@@ -11,6 +11,7 @@ export interface Rec {
   cwd: string;
   branch: string;
   host: string;
+  user: string; // who the shell runs as, once that isn't who the session began as
   startedAt: number; // Date.now()
   duration: number; // ms
   exitCode: number | null; // null: still running, or no code to report
@@ -45,7 +46,7 @@ export class Recorder {
   /** A marker has been seen, so this shell is integrated. */
   marked = false;
   host = "";
-  private names = new Map<string, string>(); // user@host in the markers → what Relay calls that machine
+  private shells = new Map<string, { host: string; user: string }>(); // the markers' name for a shell → where and who Relay says it is
   private who = ""; // the shell the current record belongs to
   private dialled = ""; // where the shell that is about to answer runs
   /** Rows of the running command that the terminal has already let go of. */
@@ -86,11 +87,13 @@ export class Recorder {
   private row(y: number) { return this.buf.getLine(y)?.translateToString(true) ?? ""; }
 
   private make(kind: Rec["kind"], command = ""): Rec {
-    return { id: ++ids, command, cwd: "", branch: "", host: this.host, startedAt: Date.now(), duration: 0, exitCode: null, pieces: [], lines: 0, dropped: 0, kind };
+    return { id: ++ids, command, cwd: "", branch: "", host: this.host, user: "", startedAt: Date.now(), duration: 0, exitCode: null, pieces: [], lines: 0, dropped: 0, kind };
   }
 
   /** Starts a record for something Relay itself ran, such as `ssh name`. */
   begin(command: string) {
+    this.who = "";
+    this.shells.clear();
     this.cur = this.make("login", command);
     this.on.prompt(this.cur);
     this.running = true;
@@ -109,16 +112,19 @@ export class Recorder {
 
   private prompt(branch: string, cwd: string, who: string) {
     if (this.running) return; // printed by a program
+    if (this.dialled) this.shells.set(who, { host: this.dialled, user: "" });
+    else if (!this.shells.has(who)) {
+      const from = this.shells.get(this.who), name = who.split("@")[0];
+      this.shells.set(who, from ? { host: from.host, user: name === this.who.split("@")[0] ? from.user : name } : { host: this.host, user: "" });
+    }
     this.who = who;
-    if (this.dialled) this.names.set(who, this.dialled);
-    else if (!this.names.has(who)) this.names.set(who, this.host);
     this.dialled = "";
     if (!this.cur) {
       this.cur = this.make("command");
       if (this.first && this.keep(this.cursor, "startup")) this.reset();
       this.first = false;
     }
-    Object.assign(this.cur, { branch, cwd, host: this.names.get(who) });
+    Object.assign(this.cur, { branch, cwd, ...this.shells.get(who) });
     this.on.prompt(this.cur);
   }
 
@@ -166,7 +172,7 @@ export class Recorder {
     for (let y = 0; y < end && !any; y++) any = !!this.row(y);
     if (!any) return false;
     const b = this.make(kind);
-    Object.assign(b, { host: this.cur!.host, cwd: this.cur!.cwd, branch: this.cur!.branch });
+    Object.assign(b, { host: this.cur!.host, user: this.cur!.user, cwd: this.cur!.cwd, branch: this.cur!.branch });
     const now = this.cur;
     void harvest(this.term, 0, end, (p) => { b.pieces.push(p); b.lines += p.lines; }, true);
     this.on.prompt(b);

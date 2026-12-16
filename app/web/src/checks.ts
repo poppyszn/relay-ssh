@@ -296,6 +296,33 @@ const all: Record<string, () => Promise<unknown>> = {
     must(!s.offer, "asked after a refused login");
   },
 
+  async switchUser() {
+    const ready = (s: Session) => new Promise<void>((r) => { s.onReady = r; });
+    const s = await fresh();
+    await exec(s, "PATH=$RELAY_SSH_HOME/../../app/testdata/bin:$PATH");
+    let there = ready(s);
+    s.send("su - deploy\r"); // a stand-in that opens a shell here
+    await there;
+    must(!s.offer, "it asked again");
+    same(text(await exec(s, "echo inside")), "inside", "a command as the other user");
+    must(!s.recs.some((r) => text(r).includes("base64")), "Relay's own typing is on the page");
+    await exec(s, "exit");
+    const r = await exec(s, "echo outside");
+    same([text(r), r.user], ["outside", ""], "a command afterwards");
+  },
+
+  async buttons() {
+    const n = app.tabs.length, press = (q: string) => document.querySelector<HTMLElement>(q)!.click();
+    press(".add");
+    await sleep(800);
+    same(app.tabs.length, n + 1, "tabs after +");
+    press("[role=tab][aria-selected=true] + .x");
+    same(app.tabs.length, n, "tabs after ×");
+    press(".help");
+    await sleep(50);
+    must(document.querySelector("[aria-label='Keyboard shortcuts'][role=dialog]"), "? doesn't list the shortcuts");
+  },
+
   async typing() {
     const s = await fresh(), stop = lag(), p = exec(s, "yes 'some heavy output that keeps going'");
     await sleep(1500);
@@ -337,4 +364,7 @@ export async function run(which: string) {
     for (const t of app.tabs.slice(1)) app.close(t, true);
   }
   await report(`DONE ${bad ? `${bad} failed` : "all passed"}`);
+  app.tabs[0].send("sleep 1000\r");
+  await sleep(300);
+  app.quit(true); // the way a person does it: make checks hangs here if quitting does
 }

@@ -330,14 +330,16 @@ Built: the session page, tabs, quick open, the command palette, find, shortcuts,
 both themes, and SSH to saved connections or any host with ssh's own prompts. Blocks on a server are offered
 per session; saying yes holds for that tab, so a reconnect doesn't ask again. An `ssh` command
 typed at a prompt gets the same question once the server shows its prompt; the markers carry `user@host`, so the
-page can tell the server's commands from this machine's. After a drop Relay tries five
+page can tell the server's commands from this machine's. `su`, `sudo -i` and a nested `bash` or `zsh` keep blocks
+without a question, because they were already on for that machine. A new tab button, a close button on each tab
+and a ? for the shortcuts were added to the title bar at the owner's request. After a drop Relay tries five
 times (1, 2, 4, 8 and 15 seconds) and only when the login needed nothing from you. It only reads
 `connections.toml` and the ssh config the current app generated.
 
 | Left out | Comes with |
 |---|---|
 | Opening links, "Original" on a command | Step 3 |
-| Welcome note and import (2a), styled host key and 2FA prompts (4b to 4d), settings window | Step 4; until then ssh asks in the terminal, and settings are in the command palette |
+| Import from the welcome note (2a), styled host key and 2FA prompts (4b to 4d), settings window | Step 4; until then ssh asks in the terminal, and settings are in the command palette |
 | "Ask Assistant" | Step 6 |
 | README, CONTRIBUTING, PRODUCT, release workflow and docs | The switch; they still describe the current app |
 

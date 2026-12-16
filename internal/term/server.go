@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"strconv"
 	"sync"
+	"time"
 
 	"github.com/coder/websocket"
 )
@@ -32,7 +33,7 @@ type Server struct {
 
 	live context.Context // ends when the app quits
 	quit context.CancelFunc
-	open sync.WaitGroup
+	open sync.WaitGroup // terminals
 }
 
 func NewServer(origins ...string) (*Server, error) {
@@ -65,11 +66,18 @@ func (s *Server) Handler() http.Handler {
 
 func (s *Server) Serve(h http.Handler) error { return http.Serve(s.ln, h) }
 
-// Close hangs up every program and waits for them to go, so quitting leaves nothing running.
+// Close hangs up every program and gives them a moment to go, so quitting leaves nothing running. It
+// waits only for terminals, since a page's request may be what called it, and never without end: the
+// app must always be able to quit.
 func (s *Server) Close() {
 	s.ln.Close()
 	s.quit()
-	s.open.Wait()
+	gone := make(chan struct{})
+	go func() { s.open.Wait(); close(gone) }()
+	select {
+	case <-gone:
+	case <-time.After(3 * time.Second):
+	}
 }
 
 // AllowOrigin is for the developer build, whose page comes from this server.
@@ -89,8 +97,6 @@ func (s *Server) guard(next func(context.Context, *websocket.Conn, url.Values)) 
 			return
 		}
 		defer c.CloseNow()
-		s.open.Add(1)
-		defer s.open.Done()
 		ctx, cancel := context.WithCancel(r.Context())
 		defer cancel()
 		defer context.AfterFunc(s.live, cancel)()
@@ -108,6 +114,8 @@ func (s *Server) terminal(ctx context.Context, c *websocket.Conn, q url.Values) 
 		fail(err)
 		return
 	}
+	s.open.Add(1)
+	defer s.open.Done()
 	sess, err := start(cmd, size(q.Get("cols"), 80, 20), size(q.Get("rows"), 24, 5))
 	if err != nil {
 		fail(err)
@@ -164,7 +172,10 @@ func (s *Server) Tell(event, value string) bool {
 	defer s.mu.Unlock()
 	heard := false
 	for c := range s.pages {
-		heard = write(context.Background(), c, map[string]string{"event": event, "value": value}) == nil || heard
+		// This can run on the app's main thread, so a page that has stopped reading can't hold it.
+		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+		heard = write(ctx, c, map[string]string{"event": event, "value": value}) == nil || heard
+		cancel()
 	}
 	return heard
 }
