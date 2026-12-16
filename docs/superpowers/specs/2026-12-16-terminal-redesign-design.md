@@ -15,7 +15,7 @@ Relay starts, remembers and signs in to the tools you already use. It does not r
 (steps 1 to 3 below). The owner should be able to use it for daily work.
 
 **Not in this redesign:** split panes, the file browser, the port-forward panel and Remote Desktop.
-Their Go code stays but nothing in the new interface opens it. Saved RDP connections stay in
+Their code stays on the `legacy` branch. Saved RDP connections stay in
 `connections.toml` untouched and are listed as "Not available in this version".
 
 ## 2. Rules
@@ -256,7 +256,13 @@ Each step gets its own plan and is usable or testable when it ends.
 5. **Agent view**
 6. **Assistant sidebar**
 
-Work happens on `feat/terminal-redesign`. `main` stays releasable. Until the switch, the new build uses
+**Starting afresh.** The current code is kept whole on the `legacy` branch. The first task of step 1
+removes it from `feat/terminal-redesign` and replaces `CLAUDE.md` with the rules in section 2. Code then
+comes back only when a step needs it, one piece at a time, with its tests and after a review. Expected to
+return: the PTY session with flow control, the guarded terminal socket, vault encryption, ssh config
+generation, connection storage, signed updates and the CLI. The old interface does not return.
+
+`main` is not changed until the new app replaces it, so the current app can still be released. Until the switch, the new build uses
 its own data folder through `RELAY_SSH_HOME`, so it can't change the connections the current app uses.
 
 ### What the prototype must show
@@ -265,7 +271,7 @@ One local zsh tab, finished commands as plain page content, no views and no styl
 
 | Test | Passes when |
 |---|---|
-| `cat` of a 200 MB file | At most 25% slower than the current app on the same machine, and no pause over 100 ms |
+| `cat` of a 200 MB file | At most 25% slower than the current app (built from `legacy`) on the same machine, and no pause over 100 ms |
 | 500 quick commands in a row | No lost, repeated or misplaced lines |
 | A command finishing | No visible flicker or jump |
 | `vim`, `htop`, `less` | Open, resize and exit with the page intact |
