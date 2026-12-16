@@ -315,8 +315,9 @@ export class Session {
     const ws = this.ws = new WebSocket(`${socketBase}/pty?${q}`);
     ws.binaryType = "arraybuffer";
     let unacked = 0, ended = false;
-    const ack = () => { if (unacked) { this.tell({ t: "ack", n: unacked }); unacked = 0; } };
-    const flush = setInterval(ack, 50);
+    // Timers run only while there is something to say: an idle window should cost nothing.
+    let flush = 0;
+    const ack = () => { clearTimeout(flush); flush = 0; if (unacked) { this.tell({ t: "ack", n: unacked }); unacked = 0; } };
     // The program's end is acted on only after everything it printed has been drawn.
     const end = (code: number, message = "") => { if (!ended) { ended = true; this.term.write("", () => void this.ended(code, message)); } };
     ws.onmessage = (e) => {
@@ -332,10 +333,10 @@ export class Session {
       const data = new Uint8Array(e.data as ArrayBuffer);
       for (let i = 0; i < data.length; i += WRITE_MAX) {
         const part = data.subarray(i, i + WRITE_MAX);
-        this.term.write(part, () => { unacked += part.length; if (unacked >= ACK_BATCH) ack(); });
+        this.term.write(part, () => { unacked += part.length; if (unacked >= ACK_BATCH) ack(); else flush ||= window.setTimeout(ack, 50); });
       }
     };
-    ws.onclose = () => { clearInterval(flush); if (this.ws === ws) end(-1, "Relay lost contact with this session."); };
+    ws.onclose = () => { clearTimeout(flush); if (this.ws === ws) end(-1, "Relay lost contact with this session."); };
   }
 
   dispose() {
@@ -482,7 +483,7 @@ export class Session {
   }
 
   private everySecond() {
-    this.now = Date.now();
+    if (this.running || this.phase === "connecting") this.now = Date.now();
     if (this.ending?.why === "dropped" && this.ending.left > 0 && --this.ending.left === 0) this.retry(true);
     this.lookAtLogin();
     const r = this.recorder.cur;
