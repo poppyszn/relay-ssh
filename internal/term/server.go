@@ -1,0 +1,170 @@
+package term
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/subtle"
+	"encoding/hex"
+	"encoding/json"
+	"net"
+	"net/http"
+	"net/url"
+	"strconv"
+	"sync"
+
+	"github.com/coder/websocket"
+)
+
+// Server is the only way the page reaches Go: /pty carries one terminal, /control everything else.
+// It listens on this machine only, and every request needs a token made at launch and a known Origin.
+type Server struct {
+	// Resolve turns what the page asked for into a command. It runs for every new terminal.
+	Resolve func(q url.Values) (Command, error)
+	// Handle answers a control message; the returned value is sent back with the same id.
+	Handle func(kind string, body json.RawMessage) (any, error)
+
+	ln      net.Listener
+	token   string
+	origins map[string]bool
+
+	mu    sync.Mutex
+	pages map[*websocket.Conn]bool
+
+	live context.Context // ends when the app quits
+	quit context.CancelFunc
+	open sync.WaitGroup
+}
+
+func NewServer(origins ...string) (*Server, error) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		return nil, err
+	}
+	raw := make([]byte, 24)
+	if _, err := rand.Read(raw); err != nil {
+		return nil, err
+	}
+	s := &Server{ln: ln, token: hex.EncodeToString(raw), origins: map[string]bool{}, pages: map[*websocket.Conn]bool{}}
+	s.live, s.quit = context.WithCancel(context.Background())
+	for _, o := range origins {
+		s.origins[o] = true
+	}
+	return s, nil
+}
+
+func (s *Server) Addr() string  { return s.ln.Addr().String() }
+func (s *Server) Token() string { return s.token }
+
+// Handler serves the two sockets. Serve uses it; tests and the developer build mount it themselves.
+func (s *Server) Handler() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/pty", s.guard(s.terminal))
+	mux.HandleFunc("/control", s.guard(s.control))
+	return mux
+}
+
+func (s *Server) Serve(h http.Handler) error { return http.Serve(s.ln, h) }
+
+// Close hangs up every program and waits for them to go, so quitting leaves nothing running.
+func (s *Server) Close() {
+	s.ln.Close()
+	s.quit()
+	s.open.Wait()
+}
+
+// AllowOrigin is for the developer build, whose page comes from this server.
+func (s *Server) AllowOrigin(o string) { s.origins[o] = true }
+
+func (s *Server) guard(next func(context.Context, *websocket.Conn, url.Values)) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		if subtle.ConstantTimeCompare([]byte(q.Get("token")), []byte(s.token)) != 1 || !s.origins[r.Header.Get("Origin")] {
+			http.Error(w, "forbidden", http.StatusForbidden)
+			return
+		}
+		// The library compares Origin with Host, which can't match the app's own scheme. The exact list
+		// above has already decided.
+		c, err := websocket.Accept(w, r, &websocket.AcceptOptions{InsecureSkipVerify: true})
+		if err != nil {
+			return
+		}
+		defer c.CloseNow()
+		s.open.Add(1)
+		defer s.open.Done()
+		ctx, cancel := context.WithCancel(r.Context())
+		defer cancel()
+		defer context.AfterFunc(s.live, cancel)()
+		next(ctx, c, q)
+	}
+}
+
+func (s *Server) terminal(ctx context.Context, c *websocket.Conn, q url.Values) {
+	fail := func(err error) {
+		_ = write(ctx, c, message{T: "failed", Error: err.Error()})
+		_ = c.Close(websocket.StatusNormalClosure, "")
+	}
+	cmd, err := s.Resolve(q)
+	if err != nil {
+		fail(err)
+		return
+	}
+	sess, err := start(cmd, size(q.Get("cols"), 80, 20), size(q.Get("rows"), 24, 5))
+	if err != nil {
+		fail(err)
+		return
+	}
+	_ = write(ctx, c, message{T: "hello", Integrated: cmd.Integrated})
+	sess.run(ctx, c)
+}
+
+func size(v string, fallback, least int) uint16 {
+	n, err := strconv.ParseUint(v, 10, 16)
+	if err != nil {
+		return uint16(fallback)
+	}
+	return uint16(max(int(n), least))
+}
+
+type request struct {
+	ID   int             `json:"id"`
+	T    string          `json:"t"`
+	Body json.RawMessage `json:"body"`
+}
+
+func (s *Server) control(ctx context.Context, c *websocket.Conn, _ url.Values) {
+	c.SetReadLimit(64 << 20) // copied output goes through here
+	s.mu.Lock()
+	s.pages[c] = true
+	s.mu.Unlock()
+	defer func() { s.mu.Lock(); delete(s.pages, c); s.mu.Unlock() }()
+	for {
+		_, data, err := c.Read(ctx)
+		if err != nil {
+			return
+		}
+		var r request
+		if json.Unmarshal(data, &r) != nil {
+			continue
+		}
+		reply := map[string]any{"id": r.ID}
+		if body, err := s.Handle(r.T, r.Body); err != nil {
+			reply["error"] = err.Error()
+		} else {
+			reply["body"] = body
+		}
+		if write(ctx, c, reply) != nil {
+			return
+		}
+	}
+}
+
+// Tell sends an event to the page. It reports whether a page was there to hear it.
+func (s *Server) Tell(event, value string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	heard := false
+	for c := range s.pages {
+		heard = write(context.Background(), c, map[string]string{"event": event, "value": value}) == nil || heard
+	}
+	return heard
+}

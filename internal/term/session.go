@@ -1,0 +1,204 @@
+// Package term runs programs in a PTY and carries their bytes to the page over a loopback
+// socket. It never looks at what the bytes say.
+package term
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"os"
+	"os/exec"
+	"sync"
+	"time"
+
+	"github.com/coder/websocket"
+	"github.com/creack/pty"
+	"golang.org/x/sys/unix"
+)
+
+const (
+	readChunk = 64 << 10
+	// highWater is how many bytes may be on their way to the page before the PTY read pauses, which
+	// in turn pauses the program. The page acknowledges bytes once the terminal has drawn them.
+	highWater = 1 << 20
+	// maxPending bounds what is buffered while the socket is busy.
+	maxPending = 256 << 10
+)
+
+// Command is a program to start in a PTY.
+type Command struct {
+	Argv []string
+	Env  []string // added to Relay's own environment
+	Dir  string
+	// Integrated says the shell will print prompt markers.
+	Integrated bool
+}
+
+// message is every control frame, both ways. Binary frames are terminal bytes.
+type message struct {
+	T          string `json:"t"`
+	N          int    `json:"n,omitempty"`
+	C          uint16 `json:"c,omitempty"`
+	R          uint16 `json:"r,omitempty"`
+	Code       int    `json:"code"`
+	Error      string `json:"error,omitempty"`
+	Integrated bool   `json:"integrated,omitempty"`
+}
+
+type session struct {
+	cmd *exec.Cmd
+	pty *os.File
+
+	mu       sync.Mutex
+	cond     *sync.Cond
+	inFlight int
+	pending  []byte
+	eof      bool
+}
+
+func start(c Command, cols, rows uint16) (*session, error) {
+	if len(c.Argv) == 0 {
+		return nil, errors.New("nothing to run")
+	}
+	cmd := exec.Command(c.Argv[0], c.Argv[1:]...)
+	cmd.Dir = c.Dir
+	cmd.Env = append(append(os.Environ(), "TERM=xterm-256color", "COLORTERM=truecolor", "TERM_PROGRAM=Relay"), c.Env...)
+	f, err := pty.StartWithSize(cmd, &pty.Winsize{Cols: cols, Rows: rows})
+	if err != nil {
+		return nil, err
+	}
+	s := &session{cmd: cmd, pty: f}
+	s.cond = sync.NewCond(&s.mu)
+	return s, nil
+}
+
+// run carries bytes both ways until the program ends or the page goes away. When the program ends
+// the page is told its exit code after the last of its output.
+func (s *session) run(ctx context.Context, c *websocket.Conn) {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	stop := context.AfterFunc(ctx, s.wake)
+	defer stop()
+	c.SetReadLimit(4 << 20)
+	go func() { defer cancel(); s.receive(ctx, c) }()
+	go s.fill(ctx)
+
+	if !s.send(ctx, c) {
+		s.kill()
+		return
+	}
+	s.pty.Close()
+	_ = s.cmd.Wait()
+	_ = write(ctx, c, message{T: "exit", Code: s.cmd.ProcessState.ExitCode()})
+	_ = c.Close(websocket.StatusNormalClosure, "")
+}
+
+// wake takes the lock so a waiter can't check its condition and sleep just as the news arrives.
+func (s *session) wake() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.cond.Broadcast()
+}
+
+// kill hangs up, as closing a terminal window does, and forces the matter after two seconds. The
+// signal is sent directly because closing the PTY waits for the read in progress. The shell passes
+// it on to its own jobs; the program in front gets it from here.
+func (s *session) kill() {
+	pid := s.cmd.Process.Pid // also its process group: it was started as a session leader
+	if front, err := unix.IoctlGetInt(int(s.pty.Fd()), unix.TIOCGPGRP); err == nil && front > 1 && front != pid {
+		_ = unix.Kill(-front, unix.SIGHUP)
+	}
+	_ = unix.Kill(-pid, unix.SIGHUP)
+	force := time.AfterFunc(2*time.Second, func() { _ = unix.Kill(-pid, unix.SIGKILL) })
+	_ = s.cmd.Wait()
+	force.Stop()
+	s.pty.Close()
+}
+
+func (s *session) receive(ctx context.Context, c *websocket.Conn) {
+	for {
+		typ, data, err := c.Read(ctx)
+		if err != nil {
+			return
+		}
+		if typ == websocket.MessageBinary {
+			if _, err := s.pty.Write(data); err != nil {
+				// The program has closed its side. Keep the socket: its last output and exit code are still to come.
+				continue
+			}
+			continue
+		}
+		var m message
+		if json.Unmarshal(data, &m) != nil {
+			continue
+		}
+		switch m.T {
+		case "ack":
+			s.mu.Lock()
+			s.inFlight = max(0, s.inFlight-m.N)
+			s.mu.Unlock()
+			s.cond.Broadcast()
+		case "resize":
+			if m.C > 0 && m.R > 0 {
+				_ = pty.Setsize(s.pty, &pty.Winsize{Cols: m.C, Rows: m.R})
+			}
+		}
+	}
+}
+
+// send ships whatever has gathered as one frame. It reports whether the program finished.
+func (s *session) send(ctx context.Context, c *websocket.Conn) bool {
+	var out []byte
+	for {
+		s.mu.Lock()
+		for (len(s.pending) == 0 && !s.eof || s.inFlight >= highWater) && ctx.Err() == nil {
+			s.cond.Wait()
+		}
+		if ctx.Err() != nil {
+			s.mu.Unlock()
+			return false
+		}
+		if len(s.pending) == 0 {
+			s.mu.Unlock()
+			return true
+		}
+		out, s.pending = s.pending, out[:0]
+		s.inFlight += len(out)
+		s.mu.Unlock()
+		s.cond.Broadcast()
+		if c.Write(ctx, websocket.MessageBinary, out) != nil {
+			return false
+		}
+	}
+}
+
+// fill reads the PTY on its own, because programs write a few bytes at a time and one frame per
+// read would be millions of frames. It reads to the end even when the page has gone: a program
+// can't finish exiting while the terminal still holds output nobody has read.
+func (s *session) fill(ctx context.Context) {
+	buf := make([]byte, readChunk)
+	for {
+		n, err := s.pty.Read(buf)
+		s.mu.Lock()
+		for len(s.pending) >= maxPending && ctx.Err() == nil {
+			s.cond.Wait()
+		}
+		if ctx.Err() == nil {
+			s.pending = append(s.pending, buf[:n]...)
+		}
+		s.eof = err != nil
+		s.mu.Unlock()
+		s.cond.Broadcast()
+		if err != nil {
+			return
+		}
+	}
+}
+
+func write(ctx context.Context, c *websocket.Conn, v any) error {
+	data, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	return c.Write(ctx, websocket.MessageText, data)
+}

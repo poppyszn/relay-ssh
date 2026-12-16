@@ -1,0 +1,44 @@
+# Relay shell integration. Prints: D;<exit> when a command has finished, A;<branch>;<folder>;<user@host>
+# before a prompt, B after it, and C;<command> when one starts. Control characters are removed from
+# every value, so no folder or branch name can smuggle in a sequence of its own.
+__relay_where() {
+  local e=$1 d=$PWD b
+  case $d in "$HOME") d='~';; "$HOME"/*) d="~/${d#"$HOME"/}";; esac
+  b=$(git symbolic-ref --short -q HEAD 2>/dev/null || git rev-parse --short HEAD 2>/dev/null)
+  printf '\033]133;D;%s\007\033[0m\r\033[J\033]133;A;%s;%s;%s\007' "$e" \
+    "${b//[[:cntrl:];]/}" "${d//[[:cntrl:];]/}" "${USER:-$(id -un)}@${HOSTNAME:-$HOST}"
+  return "$e" # the user's own prompt hooks still see the command's status
+}
+if [ -n "$ZSH_VERSION" ]; then
+  __relay_precmd() { __relay_where $?; }
+  # zsh's own mark for a missing final newline would end up inside the output.
+  unsetopt PROMPT_SP
+  __relay_ps1() {
+    if [ -n "$RELAY_KEEP_PROMPT" ]; then
+      case $PS1 in *133\;B*) ;; *) PS1="$PS1%{"$'\033]133;B\007'"%}";; esac
+    else PS1=$'%{\033]133;B\007%}'; RPS1=; fi
+  }
+  __relay_preexec() {
+    local c=${1[1,4096]}
+    c=${c//\%/%25}; c=${c//$'\n'/%0A}
+    print -rn -- $'\033]133;C;'"${c//[[:cntrl:]]/}"$'\007'
+  }
+  precmd_functions=(__relay_precmd $precmd_functions __relay_ps1)
+  preexec_functions=($preexec_functions __relay_preexec)
+elif [ -n "$BASH_VERSION" ]; then
+  __relay_ps1() {
+    if [ -n "$RELAY_KEEP_PROMPT" ]; then
+      case $PS1 in *133\;B*) ;; *) PS1="$PS1\[\033]133;B\007\]";; esac
+    else PS1='\[\033]133;B\007\]'; fi
+    __relay_idle=1
+  }
+  # The page reads the command from the screen: bash can't tell a hook what was typed.
+  __relay_start() { [ -n "$__relay_idle" ] && [ -z "$COMP_LINE" ] && { __relay_idle=; printf '\033]133;C\007'; }; }
+  if [ -n "${PROMPT_COMMAND[1]}" ]; then PROMPT_COMMAND=('__relay_where $?' "${PROMPT_COMMAND[@]}" __relay_ps1)
+  else PROMPT_COMMAND='__relay_where $?'"${PROMPT_COMMAND:+;${PROMPT_COMMAND%;}};__relay_ps1"; fi
+  if [ "${BASH_VERSINFO[0]}${BASH_VERSINFO[1]}" -ge 44 ]; then PS0=$'\033]133;C\007'"$PS0"
+  elif [ -n "$bash_preexec_imported$__bp_imported" ]; then preexec_functions+=(__relay_start)
+  elif [ -z "$(trap -p DEBUG)" ]; then trap __relay_start DEBUG; fi
+else
+  echo "Relay: blocks need bash or zsh"
+fi
