@@ -10,8 +10,8 @@
   const close = () => app.dismiss();
 
   // Newest first, each command once.
-  const recent = app.tabs.flatMap((t) => t.recs.filter((r) => r.kind === "command" && r.command).map((r) => ({ r, t })))
-    .sort((a, b) => b.r.startedAt - a.r.startedAt).filter((x, i, all) => all.findIndex((y) => y.r.command === x.r.command) === i).slice(0, 200);
+  const recent = app.tabs.flatMap((t) => t.recs.filter((r) => r.kind === "command" && r.command))
+    .sort((a, b) => b.startedAt - a.startedAt).filter((x, i, all) => all.findIndex((y) => y.command === x.command) === i).slice(0, 200);
 
   const all: Item[] = $derived(palette
     ? actions.map((a) => ({ group: a.group, title: a.title, note: a.note?.(), end: a.keys, run: () => app.do(a.id) }))
@@ -22,8 +22,8 @@
             end: rdp ? "Not available in this version" : open >= 0 ? `Open in tab ${open + 1}` : `${c.user}@${c.host}`,
             run: (fresh) => (open >= 0 && !fresh ? app.select(app.tabs[open]) : void app.open({ kind: "ssh", conn: c })) };
         }),
-        ...app.tabs.map((t, i): Item => ({ group: "Open tabs", title: label(t, true).name, note: t.remote ? t.heading : t.cwd, end: `Tab ${i + 1}`, run: () => app.select(t) })),
-        ...recent.map(({ r, t }): Item => ({ group: "Recent commands", title: r.command.replace(/\n/g, " ⏎ "), mono: true, end: t.remote ? t.name : r.cwd,
+        ...app.tabs.map((t, i): Item => ({ group: "Open tabs", title: label(t, true).name, note: t.remote ? t.heading : t.away ? `ssh ${t.away}` : t.cwd, end: `Tab ${i + 1}`, run: () => app.select(t) })),
+        ...recent.map((r): Item => ({ group: "Recent commands", title: r.command.replace(/\n/g, " ⏎ "), mono: true, end: r.host || r.cwd,
           run: () => app.current?.insert(r.command) })),
       ]);
 

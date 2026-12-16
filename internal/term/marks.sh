@@ -1,12 +1,12 @@
-# Relay shell integration. Prints: D;<exit> when a command has finished, A;<branch>;<folder>;<user@host>
+# Relay shell integration. Prints: D;<exit>;<user@host> when a command has finished, A;<branch>;<folder>;<user@host>
 # before a prompt, B after it, and C;<command> when one starts. Control characters are removed from
 # every value, so no folder or branch name can smuggle in a sequence of its own.
 __relay_where() {
-  local e=$1 d=$PWD b
+  local e=$1 d=$PWD b w="${USER:-$(id -un)}@${HOSTNAME:-$HOST}"
   case $d in "$HOME") d='~';; "$HOME"/*) d="~/${d#"$HOME"/}";; esac
   b=$(git symbolic-ref --short -q HEAD 2>/dev/null || git rev-parse --short HEAD 2>/dev/null)
-  printf '\033]133;D;%s\007\033[0m\r\033[J\033]133;A;%s;%s;%s\007' "$e" \
-    "${b//[[:cntrl:];]/}" "${d//[[:cntrl:];]/}" "${USER:-$(id -un)}@${HOSTNAME:-$HOST}"
+  printf '\033]133;D;%s;%s\007\033[0m\r\033[J\033]133;A;%s;%s;%s\007' "$e" "$w" \
+    "${b//[[:cntrl:];]/}" "${d//[[:cntrl:];]/}" "$w"
   return "$e" # the user's own prompt hooks still see the command's status
 }
 if [ -n "$ZSH_VERSION" ]; then

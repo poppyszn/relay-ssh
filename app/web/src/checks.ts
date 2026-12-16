@@ -260,6 +260,42 @@ const all: Record<string, () => Promise<unknown>> = {
     must(p.plain, "it doesn't say the terminal is plain");
   },
 
+  async typedSsh() {
+    const until = async (what: string, ok: () => unknown) => { for (const end = Date.now() + 8000; !ok(); await sleep(20)) must(Date.now() < end, `never: ${what}`); };
+    const ready = (s: Session) => new Promise<void>((r) => { s.onReady = r; });
+    const s = await fresh();
+    await exec(s, "PATH=$RELAY_SSH_HOME/../../app/testdata/bin:$PATH"); // login shells reorder it
+    must(/testdata/.test(text(await exec(s, "command -v ssh"))), "the stand-in isn't first");
+    s.send("ssh web\r");
+    await until("offer", () => s.offer);
+    same(s.server, "web", "the server asked about");
+    must(/Turn on blocks/.test($(".panel").textContent!), "no question on the page");
+    let there = ready(s);
+    await s.turnOnBlocks(false);
+    await there;
+    same([s.away, text(await exec(s, "echo over there"))], ["web", "over there"], "a remote command");
+    const big = await exec(s, "seq -f %.0f 1 200000");
+    same([big.lines + big.dropped, big.host, big.exitCode], [200000, "web", 0], "a long remote output");
+    await exec(s, "exit 3");
+    same([s.away, s.recs.at(-1)!.exitCode], ["", 3], "after leaving");
+    same((await exec(s, "echo home")).host, "", "a local command afterwards");
+    app.do("quick-open");
+    await sleep(100);
+    must(/echo home/.test(document.querySelector("#found")?.textContent ?? ""), "quick open doesn't list recent commands");
+    app.dismiss();
+
+    // Leaving without answering takes the question away; a refused login never asks.
+    s.send("ssh web\r");
+    await until("offer", () => s.offer);
+    there = ready(s);
+    s.send("\x04");
+    await there;
+    must(!s.offer && !s.plain && !s.dialled, "the question outlived ssh");
+    await exec(s, "ssh denied");
+    await sleep(900);
+    must(!s.offer, "asked after a refused login");
+  },
+
   async typing() {
     const s = await fresh(), stop = lag(), p = exec(s, "yes 'some heavy output that keeps going'");
     await sleep(1500);

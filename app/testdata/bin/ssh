@@ -7,4 +7,4 @@ case $name in
 esac
 [ -e "$RELAY_SSH_HOME/down" ] && { echo "ssh: connect to host 192.0.2.1 port 22: Operation timed out"; exit 255; }
 printf '\033]7771;auth\007Welcome to %s\n\n' "$name"
-cd /usr && PS1='me@web:\w$ ' HISTFILE='' BASH_SILENCE_DEPRECATION_WARNING=1 exec /bin/bash --norc -i
+cd /usr && USER=me PS1='me@web:\w$ ' HISTFILE='' BASH_SILENCE_DEPRECATION_WARNING=1 exec /bin/bash --norc -i

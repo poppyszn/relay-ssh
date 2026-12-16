@@ -160,6 +160,44 @@ test("a login is one record, ending where the server's markers begin", async () 
   expect(t.recs.map((r) => [r.kind, r.command, text(r), r.exitCode])).toEqual([["login", "ssh db", "Welcome", null], ["command", "ls", "a", 0]]);
 });
 
+describe("ssh typed at a prompt", () => {
+  const DW = (who: string, code: number | "" = 0) => `\x1b]133;D;${code};${who}\x07\x1b[0m\r\x1b[J`;
+  const at = (who: string, code: number | "" = 0) => DW(who, code) + `\x1b]133;A;;~;${who}\x07` + B;
+  const typed = `ssh web\r\n${C("ssh web")}Welcome\r\nme@web:~$ `;
+
+  test("becomes the server's own records, then the local shell's again", async () => {
+    const t = setup();
+    await t.write(at("me@mac") + typed);
+    t.rec.cutHere("web");
+    await t.write("eval junk\r\n" + at("me@web") + `false\r\n${C("false")}` + at("me@web", 1));
+    await t.write(`exit\r\n${C("exit")}logout\r\nConnection to web closed.\r\n` + at("me@mac") + `ls\r\n${C("ls")}a\r\n` + at("me@mac"));
+    expect(t.recs.map((r) => [r.command, r.host, r.exitCode])).toEqual([["ssh web", "", null], ["false", "web", 1], ["exit", "web", 0], ["ls", "", 0]]);
+    expect(text(t.recs[0])).toBe("Welcome");
+    expect(t.rec.cur!.host).toBe("");
+  });
+
+  test("that drops at the server's prompt leaves ssh's words, not a command", async () => {
+    const t = setup();
+    await t.write(at("me@mac") + typed);
+    t.rec.cutHere("web");
+    await t.write("eval junk\r\n" + at("me@web") + "client_loop: send disconnect: Broken pipe\r\n" + at("me@mac", 255));
+    expect(t.recs.map((r) => [r.kind, r.command])).toEqual([["command", "ssh web"], ["background", ""]]);
+    expect(text(t.recs[1]).replace(/\n/g, "")).toContain("client_loop");
+    expect(t.rec.cur!.host).toBe("");
+  });
+
+  test("to a shell that can't be marked stays one whole command", async () => {
+    const t = setup();
+    await t.write(at("me@mac") + typed);
+    t.rec.cutHere("web");
+    await t.write("eval: unknown\r\nme@web:~$ exit\r\n" + at("me@mac", 3));
+    expect(t.recs).toHaveLength(1);
+    expect(t.recs[0].exitCode).toBe(3);
+    expect(text(t.recs[0])).toContain("exit");
+    expect(t.rec.cur!.host).toBe("");
+  });
+});
+
 test("a login that fails keeps ssh's own words", async () => {
   const t = setup(80);
   t.rec.begin("ssh db");

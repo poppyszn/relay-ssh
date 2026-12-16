@@ -255,7 +255,7 @@ func TestShellsMarkPromptsAndCommands(t *testing.T) {
 			}
 			p.until("\x1b]133;B\a")
 			p.send("echo mine=$MINE; false\r")
-			p.until("133;D;1\a")
+			p.until("133;D;1;me@")
 			p.until("\x1b]133;A;;~;me@")
 			p.send("cd bad*\r")
 			p.until("~/bad]0name;me@")
@@ -263,7 +263,7 @@ func TestShellsMarkPromptsAndCommands(t *testing.T) {
 			if m := p.finish(); m.Code != 3 {
 				t.Errorf("exit code %d, want 3", m.Code)
 			}
-			inOrder(t, p.out.String(), "133;A;;~;", "133;B\a", "133;C;echo mine=$MINE; false\a", "mine=yes", "133;D;1\a", "133;A;;~;", "133;B\a", "133;C", "133;D;0\a")
+			inOrder(t, p.out.String(), "133;A;;~;", "133;B\a", "133;C;echo mine=$MINE; false\a", "mine=yes", "133;D;1;me@", "133;A;;~;", "133;B\a", "133;C", "133;D;0;me@")
 			if n := strings.Count(p.out.String(), "133;C"); n != 3 {
 				t.Errorf("%d commands marked, want 3: %q", n, p.out.String())
 			}
@@ -287,7 +287,7 @@ func TestZshStartupFilesMayMoveTheirFolder(t *testing.T) {
 	_ = os.Mkdir(filepath.Join(home, "conf"), 0o700)
 	p.until("133;B\a")
 	p.send("echo \"[$ZDOTDIR][$HISTFILE]\"\r")
-	p.until("133;D;0\a")
+	p.until("133;D;0;me@")
 	p.until("[" + home + "/conf]")
 	if strings.Contains(p.out.String(), "/shell/.zsh_history") {
 		t.Error("history would be written to Relay's own folder")

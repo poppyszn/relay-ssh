@@ -43,8 +43,8 @@ class App {
   }
 
   /** Tabs with something to lose. A remote shell counts as a session, its login is not "running". */
-  get busy() { return this.tabs.filter((t) => t.phase === "live" && t.running && !(t.remote && t.command === t.heading)); }
-  get remote() { return this.tabs.filter((t) => t.phase === "live" && t.remote); }
+  get busy() { return this.tabs.filter((t) => t.phase === "live" && t.running && !(t.remote && t.command === t.heading) && !t.dialled); }
+  get remote() { return this.tabs.filter((t) => t.phase === "live" && (t.remote || t.away || t.dialled)); }
 
   quit(sure = false) {
     void ask("quitting"); // tells Go the page is alive and deciding
@@ -103,14 +103,14 @@ export const app = new App();
 
 /** A tab's name and what it is doing, in words. */
 export function label(s: Session, active: boolean): { name: string; state: string; bad: boolean } {
-  const out = (state: string, bad = false) => ({ name: s.remote ? s.name : base(s.cwd), state, bad });
+  const out = (state: string, bad = false) => ({ name: s.where || s.dialled || base(s.cwd), state, bad });
   if (s.phase === "connecting") return out("connecting");
   if (s.phase === "ended") {
     const e = s.ending;
     return e?.why === "dropped" ? out(e.left ? "reconnecting" : "disconnected", !e.left) : e?.why === "failed" ? out(s.remote ? "not connected" : "didn't start", true) : out(s.remote ? "closed" : "exited");
   }
-  if (s.full && !s.remote) return { name: `${s.command.trim().split(/\s+/)[0]} · ${base(s.cwd)}`, state: "", bad: false };
-  if (s.running && !(s.remote && s.command === s.heading)) {
+  if (s.full && !s.where && !s.dialled) return { name: `${s.command.trim().split(/\s+/)[0]} · ${base(s.cwd)}`, state: "", bad: false };
+  if (s.running && !(s.remote && s.command === s.heading) && !s.dialled) {
     const ms = s.now - s.since;
     return out(ms < 2000 ? "" : active || ms < 60_000 ? "running" : `running ${elapsed(ms).split(" ")[0]}`);
   }

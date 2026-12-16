@@ -328,7 +328,9 @@ command starts, and must be kept.
 
 Built: the session page, tabs, quick open, the command palette, find, shortcuts, quit and close questions,
 both themes, and SSH to saved connections or any host with ssh's own prompts. Blocks on a server are offered
-per session; saying yes holds for that tab, so a reconnect doesn't ask again. After a drop Relay tries five
+per session; saying yes holds for that tab, so a reconnect doesn't ask again. An `ssh` command
+typed at a prompt gets the same question once the server shows its prompt; the markers carry `user@host`, so the
+page can tell the server's commands from this machine's. After a drop Relay tries five
 times (1, 2, 4, 8 and 15 seconds) and only when the login needed nothing from you. It only reads
 `connections.toml` and the ssh config the current app generated.
 

@@ -45,6 +45,9 @@ export class Recorder {
   /** A marker has been seen, so this shell is integrated. */
   marked = false;
   host = "";
+  private names = new Map<string, string>(); // user@host in the markers → what Relay calls that machine
+  private who = ""; // the shell the current record belongs to
+  private dialled = ""; // where the shell that is about to answer runs
   /** Rows of the running command that the terminal has already let go of. */
   trimmed = 0;
   private first = true;
@@ -58,12 +61,12 @@ export class Recorder {
     term.parser.registerOscHandler(133, (d) => {
       const [kind, ...f] = d.split(";");
       this.marked = true;
-      if (kind === "A") this.prompt(f[0] ?? "", f[1] ?? "");
+      if (kind === "A") this.prompt(f[0] ?? "", f[1] ?? "", f[2] ?? "");
       else if (kind === "B") this.ready();
       else if (kind === "C") this.start(f.join(";"));
       else if (kind === "D") {
         // While this promise is open the terminal's parser waits, so the next prompt can't mix in.
-        const wait = this.finish(f[0] ? Number(f[0]) || 0 : null);
+        const wait = this.finish(f[0] ? Number(f[0]) || 0 : null, f[1]);
         if (wait) return wait.then(() => true);
       }
       return true;
@@ -96,21 +99,26 @@ export class Recorder {
   }
 
   /** Output from the cursor's row on is Relay's own typing and stays out of the record. */
-  cutHere() { this.cut = this.term.registerMarker(0); }
+  cutHere(host = "") { this.cut = this.term.registerMarker(0); this.dialled = host; }
 
   /** The program behind the terminal has ended. */
   end(code: number): Promise<void> | undefined {
+    this.cut = undefined; // no marker came, so nothing was cut
     return this.running ? this.finish(code) : undefined;
   }
 
-  private prompt(branch: string, cwd: string) {
+  private prompt(branch: string, cwd: string, who: string) {
     if (this.running) return; // printed by a program
+    this.who = who;
+    if (this.dialled) this.names.set(who, this.dialled);
+    else if (!this.names.has(who)) this.names.set(who, this.host);
+    this.dialled = "";
     if (!this.cur) {
       this.cur = this.make("command");
       if (this.first && this.keep(this.cursor, "startup")) this.reset();
       this.first = false;
     }
-    Object.assign(this.cur, { branch, cwd });
+    Object.assign(this.cur, { branch, cwd, host: this.names.get(who) });
     this.on.prompt(this.cur);
   }
 
@@ -158,7 +166,7 @@ export class Recorder {
     for (let y = 0; y < end && !any; y++) any = !!this.row(y);
     if (!any) return false;
     const b = this.make(kind);
-    Object.assign(b, { cwd: this.cur!.cwd, branch: this.cur!.branch });
+    Object.assign(b, { host: this.cur!.host, cwd: this.cur!.cwd, branch: this.cur!.branch });
     const now = this.cur;
     void harvest(this.term, 0, end, (p) => { b.pieces.push(p); b.lines += p.lines; }, true);
     this.on.prompt(b);
@@ -168,9 +176,17 @@ export class Recorder {
     return true;
   }
 
-  private finish(exit: number | null): Promise<void> | undefined {
+  private finish(exit: number | null, who = ""): Promise<void> | undefined {
     if (this.reading) return;
     let from = 0;
+    if (!this.running && this.cur && who && this.who && who !== this.who) {
+      // The connection went away at the server's prompt, and this is the shell that ssh ran in.
+      this.keep(this.used(true));
+      this.reset();
+      return;
+    }
+    // The shell that ran ssh is back without the server's shell ever having answered.
+    if (this.running && who && who === this.who) { this.cut = undefined; this.dialled = ""; }
     if (!this.running) {
       // No C marker, as when bash runs a ( group ): the typed line is the command, the rest is output.
       const at = this.input?.line ?? -1;
@@ -182,7 +198,7 @@ export class Recorder {
       this.on.started(this.cur);
     }
     const r = this.cur!;
-    if (r.kind === "login" && exit !== null && this.cut) exit = null; // the first marker from the server, not the login's end
+    if (exit !== null && this.cut) exit = null; // the first marker from the server, not ssh's end
     r.exitCode = exit;
     r.duration = Date.now() - r.startedAt;
     const cut = this.cut?.line ?? -1;

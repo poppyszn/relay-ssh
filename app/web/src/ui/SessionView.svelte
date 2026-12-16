@@ -33,7 +33,7 @@
   {#if s.plain && !s.full}
     <div class="ui plain">
       <b>Plain terminal</b><span>· shell integration is off for this session, so there are no blocks or views</span>
-      {#if s.remote}<button onclick={() => s.turnOnBlocks(false)}>Turn on</button>{/if}
+      {#if s.server}<button onclick={() => s.turnOnBlocks(false)}>Turn on</button>{/if}
     </div>
   {/if}
 
@@ -44,9 +44,9 @@
     {#if s.offer}
       <div class="panel float" role="dialog" aria-label="Turn on blocks and views?">
         <h2>Turn on blocks and views for this session?</h2>
-        <p>Relay will type one line into the shell on {s.name}. It marks where each command starts and ends, for this session only. Nothing is installed or saved on the server.</p>
+        <p>Relay will type one line into the shell on {s.server}. It marks where each command starts and ends, for this session only. Nothing is installed or saved on the server.</p>
         {#if script}<pre>{script}</pre>{/if}
-        {#if s.target.kind === "ssh"}<label><input type="checkbox" bind:checked={always} /> Always turn on for {s.name}</label>{/if}
+        <label><input type="checkbox" bind:checked={always} /> Always turn on for {s.server}</label>
         <div class="row">
           <button class="b primary" onclick={() => s.turnOnBlocks(always)}>Turn on <kbd>⌘↵</kbd></button>
           {#if !script}<button class="b" onclick={async () => (script = (await ask<{ script: string }>("blocks")).script)}>Show what it runs</button>{/if}

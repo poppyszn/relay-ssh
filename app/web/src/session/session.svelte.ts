@@ -4,6 +4,7 @@ import { Terminal } from "@xterm/xterm";
 import { ask, copyText, socketBase, token } from "../control";
 import { count, duration, elapsed } from "../format";
 import { isLight, save, settings } from "../settings.svelte";
+import { dials, prompts } from "./dial";
 import { pattern, rangeIn, search, type Match, type Query } from "./find";
 import { draw, rowsAt, type Piece } from "./harvest";
 import { Recorder, type Rec } from "./recorder";
@@ -38,6 +39,8 @@ export class Session {
   phase: "starting" | "connecting" | "live" | "ended" = $state("starting");
   ending: End | undefined = $state();
   offer = $state(false); // ask to turn blocks on for this remote shell
+  dialled = $state(""); // the host of an ssh command typed here, while it runs
+  away = $state(""); // the server whose shell is answering, when it isn't the tab's own
   plain = $state(false); // blocks are off, and the page says so
   scrolledUp = $state(false);
   fresh = $state(0); // lines printed since scrolling up
@@ -87,6 +90,11 @@ export class Session {
 
   get remote() { return this.target.kind !== "local"; }
   get name() { return this.target.kind === "ssh" ? this.target.conn.name : this.target.kind === "host" ? this.target.host : ""; }
+  /** The machine the shell in front is on; empty for this one. */
+  get where() { return this.away || this.name; }
+  /** The server the question about blocks is about. */
+  get server() { return this.dialled || this.name; }
+  private get consent() { return this.dialled || this.target.kind === "host" ? `ssh:${this.server}` : this.target.kind === "ssh" ? this.target.conn.id : ""; }
   get running() { return !!this.command; }
   get heading() { return this.target.kind === "ssh" ? `ssh ${this.target.conn.alias}` : this.target.kind === "host" ? `ssh ${this.target.host}` : ""; }
 
@@ -208,25 +216,39 @@ export class Session {
     this.quiet = performance.now();
     const wanted = this.target.kind === "ssh" && this.target.conn.blocks !== "off";
     if (this.target.kind === "ssh" && this.target.conn.blocks === "off" && !this.agreed) { this.plain = true; return; }
-    const always = this.agreed || wanted && (settings.blocks[(this.target as { conn: Connection }).conn.id] || (this.target as { conn: Connection }).conn.blocks === "on");
-    // The server's greeting is done once the cursor rests after some text and nothing more arrives.
+    const always = this.agreed || settings.blocks[this.consent] || (wanted && (this.target as { conn: Connection }).conn.blocks === "on");
+    this.whenPrompted(always, () => this.phase === "live" && !this.recorder.marked, true);
+  }
+
+  /** An ssh command typed at a prompt: ssh doesn't say when it has logged in, so only a prompt will do. */
+  private dial(r: Rec) {
+    this.dialled = dials(r.command);
+    if (!this.dialled) return;
+    this.quiet = performance.now();
+    this.whenPrompted(settings.blocks[this.consent], () => !!this.dialled && this.recorder.cur === r, false);
+  }
+
+  /** The server's greeting is done once the cursor rests after some text and nothing more arrives. */
+  private whenPrompted(always: boolean, still: () => boolean, loggedIn: boolean) {
     const wait = setInterval(() => {
-      if (this.gone || this.phase !== "live" || this.recorder.marked) return clearInterval(wait);
+      if (this.gone || !still()) return clearInterval(wait);
       if (performance.now() - this.quiet < 700 || this.full) return;
       const b = this.term.buffer.active, line = b.getLine(b.baseY + b.cursorY)?.translateToString(true, 0, b.cursorX) ?? "";
-      if (!line.trim()) return;
+      if (!line.trim() || (!loggedIn && !prompts(line))) return;
       clearInterval(wait);
-      if (always && /[$#%>❯➜λ]$/.test(line.trim())) void this.turnOnBlocks(false);
+      if (always && prompts(line)) void this.turnOnBlocks(false);
       else { this.offer = true; this.layoutSoon(); }
     }, 100);
   }
 
   async turnOnBlocks(always: boolean) {
-    if (always && this.target.kind === "ssh") { settings.blocks[this.target.conn.id] = true; save(); }
+    if (always) { settings.blocks[this.consent] = true; save(); }
+    const r = this.recorder.cur, dialled = this.dialled;
     this.offer = this.plain = false;
-    this.agreed = true;
+    if (!dialled) this.agreed = true;
     const { line } = await ask<{ line: string }>("blocks");
-    this.recorder.cutHere();
+    if (this.recorder.cur !== r) return; // ssh ended meanwhile: this would reach another shell
+    this.recorder.cutHere(dialled);
     this.send(line + "\r");
     this.focus();
   }
@@ -237,7 +259,7 @@ export class Session {
     if (this.gone) return;
     const tail = this.liveText(4);
     await this.recorder.end(code);
-    this.command = "";
+    this.command = this.away = this.dialled = "";
     this.offer = this.plain = false;
     const was = this.phase, refused = /permission denied|too many authentication failures/i.test(tail);
     this.phase = "ended";
@@ -294,7 +316,7 @@ export class Session {
       el.addEventListener("mouseenter", () => { if (!this.focused) this.offerActions(r); });
       el.addEventListener("focusin", () => { if (this.focused !== r) this.focusRecord(r); });
     }
-    if (r.kind === "command") { this.cwd = r.cwd; v.el.classList.add("waiting"); }
+    if (r.kind === "command") { this.cwd = r.cwd; this.away = r.host === this.name ? "" : r.host; v.el.classList.add("waiting"); }
     this.caption(r);
     this.layout();
   }
@@ -311,6 +333,7 @@ export class Session {
     this.records.style.paddingBottom = "";
     this.command = r.command;
     this.since = r.startedAt;
+    if (r.kind === "command") this.dial(r);
     this.caption(r);
     this.layout();
   }
@@ -327,6 +350,7 @@ export class Session {
     const t0 = performance.now(), v = this.views.get(r)!;
     this.command = "";
     this.above = "";
+    if (this.dialled) { this.dialled = ""; this.offer = this.plain = false; }
     if (!r.command && !r.lines) { v.el.remove(); this.views.delete(r); } // `clear`
     else {
       this.caption(r);
