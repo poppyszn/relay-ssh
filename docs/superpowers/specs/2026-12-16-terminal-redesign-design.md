@@ -55,8 +55,9 @@ A tab is a page of finished commands with one live xterm.js terminal at the bott
 runs. This is what "Raw" shows and what Copy uses. Progress bars therefore appear in their final state,
 as they do in any terminal.
 
-Limits: 50,000 lines for one command, and 200,000 for one tab. When the limit is reached the oldest
-lines go first and the page says how many were dropped. Nothing is written to disk.
+Limit: 200,000 lines for one tab, adjustable in Settings. The oldest lines go first and the page says how
+many were dropped. Nothing is written to disk. The prototype measures the memory this takes; if it is too
+much, the default comes down.
 
 ### Shell markers
 
@@ -84,8 +85,8 @@ A view is a separate unit: `detect(sample) -> confidence` and `render(record)`. 
 - Detection reads the command name and at most the first 200 lines.
 - High confidence shows the view. Medium confidence shows the original with a quiet offer. Low shows nothing.
 - ⌘R switches between view and original. Choosing "Always show original for this command" is remembered.
-- Only visible rows are drawn. Parsing runs in a web worker. Above 5 MB or 50,000 rows the original is
-  shown and the view is offered.
+- Only visible rows are drawn. Parsing runs in a web worker. Above 20 MB (adjustable) the original
+  is shown and the view is offered.
 - A parse that fails at any point returns to the original with no error dialog.
 
 | View | Recognises | Does |
@@ -107,13 +108,17 @@ A connection is a saved command with named fields. An adapter turns it into an a
 |---|---|---|
 | `ssh` | `ssh` through the generated config, as today | as today |
 | `ssm` | `aws ssm start-session` | instance, region, AWS profile |
-| `command` | the saved argument list | program, arguments |
+| `command` | the saved command line, in your login shell | command |
 
-- Commands are stored as a list of arguments and never passed through a shell. Someone who wants shell
-  features saves `sh -c "…"` explicitly.
+- `ssh` and `ssm` are built as argument lists and never pass through a shell. A custom command is your own
+  command line, so it runs in your login shell, exactly as if you had typed it.
 - Values are refused if they start with `-` where a tool could read them as an option, or contain
   control characters.
-- The form and the list both show the exact command Relay will run.
+- The form and the list both show the exact command Relay will run. For SSH that is `ssh <name>`, using the
+  generated config, with "Show settings" listing host, user, key, jump host and forwards. Flags can't show
+  it truthfully: `-J` has no way to give a jump host its own key.
+- `~/.ssh/config` applies when connecting, unless turned off in Settings. Today the app ignores it.
+- Automatic reconnect only happens when the login needs nothing from you. Otherwise Relay waits for a key.
 - A `command` connection that came from a backup must be confirmed once before it runs, because a
   backup could contain anything.
 - New optional fields: `production` (true or false) and `approvals` (`ask`, `read-only`, `all`).
@@ -133,9 +138,6 @@ the vault. The vault inside stays encrypted with the master password as well.
   It validates everything before it writes anything.
 - Old backups still restore.
 
-**Change to the design:** the backup screen doesn't mention SSH keys, and asks for the master password
-to open a backup. It needs a backup passphrase field and a line listing the keys.
-
 ## 6. Vault
 
 Entries today hold one password per connection. They become:
@@ -143,6 +145,9 @@ Entries today hold one password per connection. They become:
 
 - `prompt`: a program and a target, such as ssh on `admin@10.20.8.14:22`, or sudo on `db-prod-02`.
 - `env`: a variable name and the programs it may be given to, such as `PGPASSWORD` for `psql`.
+
+A prompt entry may name several hosts or a range. It is offered on remote, unverifiable prompts only if
+"Allow on remote hosts" is on for that entry.
 
 Existing entries are converted once, after a copy of the old file is kept. The encryption, idle lock and
 "re-enter the master password to reveal" stay as they are.
@@ -239,11 +244,19 @@ requests for its interface.
 Sidebar: 400px, closed by default. ⌘J toggles it; ⌥⌘1, ⌥⌘2 and ⌥⌘3 choose Assistant, Connections, Vault.
 Every control works from the keyboard, focus is always visible, and colour is never the only signal.
 
-**Designs still needed**
-- Before step 2: first launch, empty session, quick open, command palette, full-screen program,
-  SSH connecting and dropped, shell integration consent, background tabs, settings.
-- Before step 3: sorted, filtered and very wide tables; paused and filtered logs; large JSON;
-  correcting a wrong guess.
+The design is complete. Groups 1 to 10 on the canvas cover every screen, the tokens, the components, the
+keyboard map and the wording. The build follows them, with these exceptions.
+
+| Screen | Change | Why |
+|---|---|---|
+| Connecting, login failed, unreachable (4a, 4f, 4g) | No step-by-step jump host progress, and no claim about which hop failed. Show "Connecting to db-prod-02 through prod-bastion", then ssh's own message | ssh doesn't report this without debug output mixed into the terminal |
+| SSH commands (4a to 4i) | Show `ssh <name>` with "Show settings" | Section 5 |
+| All connection forms | Include "Production" and "Agent approvals" | Only some forms have them |
+| Change master password (6c) | "Vaults inside older backups still open with the old master password" | Backups now have their own passphrase |
+| Touch ID (6a, 6b, 8e) | Left out for now, and its ⌘T with it | Needs a signed app to be safe; signing is not set up |
+| Weekly backup (8d) | Left out for now | It would have to store the backup passphrase |
+| New window, ⌘N | Left out for now | One window first |
+| Button outlines | Dark #707070, light #858585 | The current ones are too faint. The values proposed on the canvas fall just short of 3:1 on some backgrounds |
 
 ## 10. Build order
 
