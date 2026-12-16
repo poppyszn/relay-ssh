@@ -1,0 +1,18 @@
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: #181818; color: #cfcfcf; overflow: hidden; }
+#page { position: relative; height: 100%; overflow-y: scroll; padding: 24px 24px 12px 64px; overscroll-behavior: none; overflow-anchor: none;
+  font: 400 13px/20px "Geist Mono", monospace; font-variant-ligatures: none; letter-spacing: var(--track, 0); }
+.rec { margin-top: 28px; }
+.rec:first-child { margin-top: 0; }
+.cap { font-size: 12px; line-height: 16px; height: 16px; margin-bottom: 4px; color: #8e8e8e; user-select: none; -webkit-user-select: none; white-space: pre; overflow: hidden; }
+.cap .err { color: #f08c84; }
+.cmd { color: #e6e6e6; font-weight: 500; margin-bottom: 8px; }
+.cmd, .chunk { white-space: break-spaces; word-break: break-all; line-height: var(--row, 20px); }
+.chunk { overflow: hidden; contain: content; }
+#live { position: relative; }
+#host { position: sticky; top: 0; overflow: hidden; }
+#host .scrollbar { display: none !important; }
+#host .xterm-viewport { background: transparent !important; }
+/* A full-screen program covers the page; the page keeps its scroll position underneath. */
+#page.alt { overflow: hidden; }
+#page.alt #host { position: fixed; inset: 0; height: auto !important; padding: 24px 24px 12px 64px; background: #181818; z-index: 1; }

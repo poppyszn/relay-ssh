@@ -295,6 +295,34 @@ One local zsh tab, finished commands as plain page content, no views and no styl
 
 If neither method in section 3 passes, we stop and reconsider before any other work.
 
+### What the prototype showed (2026-12-16)
+
+It passes, using **Snapshot**. The parser pauses at the D marker while the finished rows are read, so the
+stream never has to be split, and Swap was not needed. The code and the checks are in `prototype/`.
+
+| Test | Result on the owner's Mac |
+|---|---|
+| `cat` of a 200 MB file | 2.4 to 3.3 s against 3.4 to 3.6 s for the current app; longest frame gap 25 to 63 ms |
+| 500 quick commands | Every record exact, 14 ms each |
+| A command finishing | Output redrawn in the same frame, in the same place; a full page moves up once to make room for the next prompt |
+| `vim`, `less`, `top` | Open, resize and exit with the page intact (`htop` is not installed) |
+| Resizing during output | No line lost; finished commands rewrap |
+| `tail -f` for 10 minutes | Level at about 268 MB from minute 3, after a peak of 748 MB |
+| Scrolling up during output | The view does not move, also when the command finishes |
+| Selecting across commands | Exact text |
+| Typing during heavy output | Ctrl-C stops a flood in 70 to 104 ms |
+
+What it changed in the design:
+
+- **One running command keeps its last 50,000 lines;** the tab still keeps 200,000. A live row costs 12 bytes
+  a column, so 200,000 live rows held close to 1 GB. A tab full of finished lines takes about 160 MB.
+- **Only blocks near the screen are in the page.** Copy and search must read the records, not the page.
+- **The command and its output share one font size (13 px),** because the terminal has one cell size.
+- Memory rises while output is heavy (1.6 GB peak over 800,000 lines in a few seconds) and falls afterwards.
+
+Still open for step 2: output from a background job that arrives at the prompt is cleared when the next
+command starts, and must be kept.
+
 ## 11. Testing
 
 - Go: adapters, validation, vault, fill rules and approvals are tested as plain functions. Tests use
