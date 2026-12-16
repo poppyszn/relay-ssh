@@ -69,7 +69,7 @@ func TestPreviewAndKeys(t *testing.T) {
 	write(t, filepath.Join(c.user, ".aws", "config"), "[default]\n[profile prod]\nregion = x\n[sso-session s]\n")
 	write(t, filepath.Join(c.user, ".aws", "credentials"), "[secret]\n")
 	got, err := request(t, c, "choices", nil)
-	if data, _ := json.Marshal(got); err != nil || string(data) != `{"keys":["old","~/.ssh/id_test"],"profiles":["default","prod"]}` {
+	if data, _ := json.Marshal(got); err != nil || string(data) != `{"keys":["old","~/.ssh/id_test"],"profiles":[{"keyless":"default","mfa":false,"name":"default"},{"keyless":"prod","mfa":false,"name":"prod"}]}` {
 		t.Errorf("choices %s, %v", data, err)
 	}
 
@@ -120,5 +120,32 @@ func TestMissingPrograms(t *testing.T) {
 	got := c.missing([]string{"ls", "relay-no-such-program", "cd", "x; touch y", "$(id)"})
 	if !slices.Equal(got, []string{"relay-no-such-program"}) {
 		t.Errorf("missing %q", got)
+	}
+}
+
+func TestWhichAWSProfilesSayWhereTheirKeysAre(t *testing.T) {
+	c := testCore(t)
+	write(t, filepath.Join(c.user, ".aws", "config"), `
+[profile vaulted]
+region = eu-west-1
+mfa_serial = arn:aws:iam::1:mfa/me
+# credential_process = old
+[profile role]
+role_arn = arn:aws:iam::2:role/x
+source_profile = vaulted
+[profile "two words"]
+credential_process = aws-vault export --format=json "two words"
+[sso-session s]
+sso_start_url = https://example.com
+[profile sso]
+sso_session = s
+[profile circle]
+source_profile = round
+[profile round]
+source_profile = circle
+`)
+	want := []awsProfile{{"vaulted", "vaulted", true}, {"role", "vaulted", true}, {"two words", "", false}, {"sso", "", false}, {"circle", "circle", false}, {"round", "round", false}}
+	if got := c.awsProfiles(); !slices.Equal(got, want) {
+		t.Errorf("got  %v\nwant %v", got, want)
 	}
 }

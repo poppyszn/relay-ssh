@@ -18,7 +18,7 @@ class App {
   deleting: Connection | undefined = $state.raw();
   importing = $state(false);
   missing: string[] = $state.raw([]); // programs a saved connection needs that aren't installed
-  private checked = new Set<string>();
+  private checked = new Map<string, Promise<void>>();
   problem = $state(""); // why the connections couldn't be read
 
   get current() { return this.tabs.find((t) => t.id === this.active); }
@@ -66,11 +66,12 @@ class App {
 
   /** Asks once for each program. The answer takes as long as opening a shell, so nothing waits for it. */
   async checkTools(programs: string[], again = false) {
-    const ask1 = [...new Set(programs)].filter((p) => again || !this.checked.has(p));
-    if (!ask1.length) return;
-    for (const p of ask1) this.checked.add(p);
-    const gone = await ask<string[]>("missing", ask1).catch(() => []);
-    this.missing = [...this.missing.filter((p) => !ask1.includes(p)), ...gone];
+    const all = [...new Set(programs)], unknown = all.filter((p) => again || !this.checked.has(p));
+    if (unknown.length) {
+      const answer = ask<string[]>("missing", unknown).catch(() => []).then((gone) => { this.missing = [...this.missing.filter((p) => !unknown.includes(p)), ...gone]; });
+      for (const p of unknown) this.checked.set(p, answer);
+    }
+    await Promise.all(all.map((p) => this.checked.get(p)));
   }
 
   edit(c: Connection = blank()) { this.overlay = ""; this.sidebar = true; this.editing = c; }

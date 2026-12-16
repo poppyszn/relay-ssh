@@ -318,25 +318,66 @@ func (c *core) short(path string) string {
 	return path
 }
 
-// awsProfiles lists the names in ~/.aws/config. Only the headings are used, and the credentials file is
-// never opened.
-func (c *core) awsProfiles() []string {
-	out := []string{}
+// awsProfile is one from ~/.aws/config. Keyless names the profile that says nothing about where its keys
+// are: itself, or the one it takes them from. Regular aws then only finds keys in its credentials file.
+type awsProfile struct {
+	Name    string `json:"name"`
+	Keyless string `json:"keyless"`
+	MFA     bool   `json:"mfa"` // that profile asks for a one-time code
+}
+
+// awsProfiles reads ~/.aws/config for names and which settings are there, never their values, except for
+// the name of another profile. The credentials file is never opened.
+func (c *core) awsProfiles() []awsProfile {
+	out := []awsProfile{}
 	f, err := os.Open(filepath.Join(c.user, ".aws", "config"))
 	if err != nil {
 		return out
 	}
 	defer f.Close()
+	has := map[string]map[string]string{} // by profile, then setting
+	var in map[string]string
 	for lines := bufio.NewScanner(f); lines.Scan(); {
-		line := strings.TrimSpace(lines.Text())
-		if !strings.HasPrefix(line, "[") || !strings.HasSuffix(line, "]") {
+		line := lines.Text()
+		if name, ok := strings.CutPrefix(strings.TrimSpace(line), "["); ok {
+			name, _, _ = strings.Cut(name, "]")
+			rest, named := strings.CutPrefix(strings.TrimSpace(name), "profile ")
+			if rest = strings.Trim(strings.TrimSpace(rest), `"'`); !named && rest != "default" {
+				in = nil // an sso-session or services section
+				continue
+			}
+			if in = has[rest]; in == nil {
+				in = map[string]string{}
+				has[rest] = in
+				out = append(out, awsProfile{Name: rest})
+			}
 			continue
 		}
-		name := strings.TrimSpace(line[1 : len(line)-1])
-		rest, ok := strings.CutPrefix(name, "profile ")
-		if ok || name == "default" {
-			out = append(out, strings.TrimSpace(rest))
+		key, value, ok := strings.Cut(line, "=")
+		if key = strings.TrimSpace(key); !ok || in == nil || strings.HasPrefix(key, "#") || strings.HasPrefix(key, ";") {
+			continue
 		}
+		in[key] = "set"
+		if key == "source_profile" {
+			in[key] = strings.TrimSpace(value)
+		}
+	}
+	for i, p := range out {
+		base := p.Name
+		for range 10 { // a chain of roles; a circle is for aws to complain about
+			next := has[base]["source_profile"]
+			if next == "" || next == base || has[next] == nil {
+				break
+			}
+			base = next
+		}
+		for _, from := range []string{"credential_process", "credential_source", "web_identity_token_file", "sso_session", "sso_start_url", "login_session", "aws_access_key_id"} {
+			if has[base][from] != "" {
+				base = ""
+				break
+			}
+		}
+		out[i].Keyless, out[i].MFA = base, has[base]["mfa_serial"] != ""
 	}
 	return out
 }

@@ -338,6 +338,23 @@ const all: Record<string, () => Promise<unknown>> = {
     let ready = new Promise<void>((r) => { s.onReady = r; });
     await s.turnOnBlocks(false); await ready;
     same(text(await exec(s, "echo in aws")), "in aws", "a command over ssm");
+    // aws-vault is installed and the profile has no keys: the guide shows, and goes once the line is there.
+    await add("AWS SSM", { Name: "vaulted", Instance: "i-0a1b2c3d4e5f67890", "AWS profile": "vaulted" });
+    app.edit(app.connections.find((c) => c.name === "vaulted"));
+    await until("the offer in the form", () => side(".guide"));
+    app.editing = undefined;
+    s = to("vaulted");
+    await until("the guide", () => $(".panel .guide"));
+    must(/credential_process = aws-vault export --format=json vaulted/.test($(".guide").textContent!), "the guide has no line to copy");
+    button("check again", ".session:not([hidden]) .guide").click();
+    await until("that it isn't there", () => /isn't under that profile yet/.test($(".guide").textContent!));
+    await exec(first, "echo 'credential_process = aws-vault export --format=json vaulted' >> $RELAY_SSH_HOME/.aws/config");
+    button("Copy", ".session:not([hidden]) .guide").click();
+    button("check again", ".session:not([hidden]) .guide").click();
+    await until("that it is set up", () => /Set up/.test($(".guide")?.textContent ?? ""));
+    s.retry();
+    await until("the shell", () => s.phase === "live" && s.offer);
+    s.declineBlocks();
     s = to("tool");
     await until("the command's prompt", () => s.offer);
     s.declineBlocks();
@@ -363,7 +380,7 @@ const all: Record<string, () => Promise<unknown>> = {
     app.do("sidebar"); await sleep(50);
     must(!document.querySelector(".side"), "the sidebar is still there");
     app.select(first);
-    same(first.recs.filter((r) => r.command).length, 0, "typing in the sidebar reached the shell");
+    same(first.recs.filter((r) => r.command).length, 1, "typing in the sidebar reached the shell");
   },
 
   async typedSsh() {

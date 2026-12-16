@@ -4,6 +4,7 @@
   import { ask, copyText } from "../control";
   import { names, noun, program, type ViewKind } from "../views/detect";
   import { count, elapsed, plural } from "../format";
+  import AwsVault from "./AwsVault.svelte";
   import { sameKey } from "../session/login";
   import { isLight, save, settings } from "../settings.svelte";
   import type { Session } from "../session/session.svelte";
@@ -102,13 +103,14 @@
           <p>The session above is kept until you close the tab.</p>
         {:else if e.why === "failed"}
           <h2 class="fail">
-            {#if !s.remote}The shell didn't start.{:else if e.message}{s.name} didn't start.{:else if e.refused?.why === "login"}Login failed for {s.name}.{:else if e.refused?.why === "signin"}Your AWS sign-in has expired.{:else if e.refused?.why === "changed"}Serious: the server's key has changed, so ssh refused to connect.{:else}Couldn't connect to {s.name}.{/if}
+            {#if !s.remote}The shell didn't start.{:else if e.message}{s.name} didn't start.{:else if e.refused?.why === "login"}Login failed for {s.name}.{:else if e.refused?.why === "signin"}Your AWS sign-in has expired.{:else if e.refused?.why === "keys"}aws found no keys for this profile.{:else if e.refused?.why === "changed"}Serious: the server's key has changed, so ssh refused to connect.{:else}Couldn't connect to {s.name}.{/if}
           </h2>
           {#if e.refused?.why === "changed" && !e.message}
             <p>Someone may be intercepting this connection. It can also happen when the server was rebuilt. Don't connect until someone who manages it confirms the new key.</p>
             {#if e.refused.print}<p>Key offered now: <code>{e.refused.print}</code></p>{/if}
             {#if e.refused.host}<p class="ui">Once it is confirmed, this makes ssh forget the old key: <code>{forget(e.refused.host)}</code></p>{/if}
           {:else}<p>{e.message || `The message above is from ${s.through}.`}</p>{/if}
+          {#if e.refused?.why === "keys" && s.conn}<div class="vault"><AwsVault profile={s.conn.awsProfile} open /></div>{/if}
         {:else if e.why === "closed"}
           <h2>The session on {s.name} ended{e.code ? ` (code ${e.code})` : ""}</h2>
           <p>Everything above is kept until you close the tab.</p>
@@ -177,6 +179,7 @@
   label { display: flex; gap: 8px; align-items: center; }
   pre { margin: 0; max-height: 240px; overflow: auto; background: var(--bg); border-radius: 4px; padding: 8px 12px; font: 400 12px/18px var(--mono); color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
   .fail { color: var(--err) !important; } .good { color: var(--accent); }
+  .vault { margin-bottom: 12px; }
   .paste { all: unset; background: var(--bg); border-radius: 4px; padding: 8px 12px; font: 400 12px/18px var(--mono); color: var(--text); user-select: text; -webkit-user-select: text; }
   .paste:focus { outline: 1px solid var(--accent); }
   button:disabled { opacity: 0.5; }

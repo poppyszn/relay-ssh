@@ -14,10 +14,10 @@ export function question(text: string): Question | undefined {
   if (/(verification|one-time|authenticat\w+|security|2fa|mfa|totp|otp|duo)\b.*(code|passcode|password|token)\b.*:$/i.test(last) || /^(\(\S+\) )?(passcode|otp|mfa code|token)( \S+)*:$/i.test(last) || /MFA code for /.test(last)) return { kind: "code" };
 }
 
-export type Refusal = { why: "changed"; host: string; print: string } | { why: "login" | "signin" | "reach" };
+export type Refusal = { why: "changed"; host: string; print: string } | { why: "login" | "signin" | "keys" | "reach" };
 /** Why a login ended, from its last lines. */
 export function refusal(text: string, aws: boolean): Refusal {
-  if (aws) return { why: /aws sso login|sso session|token has expired|expiredtoken/i.test(text) ? "signin" : "reach" };
+  if (aws) return { why: /aws sso login|sso session|token has expired|expiredtoken/i.test(text) ? "signin" : /unable to locate credentials/i.test(text) ? "keys" : "reach" };
   if (/REMOTE HOST IDENTIFICATION HAS CHANGED/.test(text)) {
     const host = /Host key for (\S+) has changed/.exec(text)?.[1] ?? "", print = /^((?:SHA256|MD5):\S+?)\.?$/m.exec(text)?.[1] ?? "";
     return { why: "changed", host: /^[\w.:[\]-]+$/.test(host) && !host.startsWith("-") ? host : "", print };

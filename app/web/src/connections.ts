@@ -23,6 +23,12 @@ export function needs(c: Pick<Connection, "protocol" | "command">): string[] {
   return /^[\w.+-]+$/.test(p) ? [p] : [];
 }
 
+/** A profile in ~/.aws/config. `keyless` is the one that doesn't say where its keys are, if any. */
+export interface AwsProfile { name: string; keyless: string; mfa: boolean }
+/** The setting that makes aws ask aws-vault. aws reads it without a terminal, so a code is asked for in a window. */
+export const vaultLine = (p: AwsProfile) =>
+  `credential_process = aws-vault ${p.mfa ? "--prompt=osascript " : ""}export --format=json ${/^[\w.@+-]+$/.test(p.keyless) ? p.keyless : `"${p.keyless.replace(/["\\]/g, "\\$&")}"`}`;
+
 export const blank = (protocol = "ssh"): Connection => ({
   id: "", name: "", alias: "", run: "", folder: "", protocol, host: "", user: "", port: 22, auth: "agent", key: "", jump: "", forwardAgent: false, tunnels: [],
   instance: "", region: "", awsProfile: "", command: "", blocks: "",

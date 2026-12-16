@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { blank, groups, needs } from "./connections";
+import { blank, groups, needs, vaultLine } from "./connections";
 
 const c = (name: string, folder: string, more = {}) => ({ ...blank(), id: name, name, folder, ...more });
 const all = [c("web-10", "Prod"), c("web-9", "Prod", { host: "10.0.0.9" }), c("home", ""), c("k8s", "Dev", { protocol: "command", command: "x" })];
@@ -16,4 +16,8 @@ test("what a connection needs installed", () => {
   expect(needs({ ...blank("command"), command: "FOO=1 tsh ssh x" })).toEqual(["tsh"]);
   expect(needs({ ...blank("command"), command: "$(x) y" })).toEqual([]);
   expect(needs(blank())).toEqual([]);
+});
+test("the aws-vault setting", () => {
+  expect(vaultLine({ name: "role", keyless: "base", mfa: false })).toBe("credential_process = aws-vault export --format=json base");
+  expect(vaultLine({ name: "a b", keyless: "a b", mfa: true })).toBe('credential_process = aws-vault --prompt=osascript export --format=json "a b"');
 });

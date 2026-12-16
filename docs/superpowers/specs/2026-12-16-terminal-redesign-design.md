@@ -368,8 +368,9 @@ Connections (part 1 of 4): the sidebar with search and folders, forms for SSH, A
 command preview, import from `~/.ssh/config`, the cards for an unknown host key, a changed one and one-time codes,
 AWS sign-in, and the note about programs that aren't installed.
 
-- SSM uses regular `aws` and its profiles. aws-vault has no field of its own, at the owner's choice; a saved command
-  can use it.
+- SSM uses regular `aws` and its profiles. When aws-vault is installed and a profile doesn't say where its keys are,
+  the form and the failed session explain the one `credential_process` line that connects them. Relay copies the
+  line and never edits `~/.aws/config`.
 - A changed host key shows the command that forgets the old one instead of running it.
 - The old key isn't shown next to the new one: ssh doesn't print it.
 - "Production" and "Agent approvals" wait for step 6, because until then they would do nothing.

@@ -1,7 +1,8 @@
 <script lang="ts">
   import { onMount, untrack } from "svelte";
   import { app } from "../app.svelte";
-  import { kinds, needs } from "../connections";
+  import AwsVault from "./AwsVault.svelte";
+  import { kinds, needs, type AwsProfile } from "../connections";
   import { ask } from "../control";
   import type { Connection } from "../session/session.svelte";
   let { start }: { start: Connection } = $props();
@@ -9,7 +10,7 @@
   const copyOf = (x: Connection): Connection => ({ ...x, tunnels: x.tunnels.map((t) => ({ ...t })) });
   const c = $state(copyOf(untrack(() => start)));
   const fresh = $derived(!start.id);
-  let choices = $state({ keys: [] as string[], profiles: [] as string[] });
+  let choices = $state({ keys: [] as string[], profiles: [] as AwsProfile[] });
   let says = $state({ run: "", settings: "", problem: "" }), refused = $state(""), tried = $state(false), open = $state(false), busy = $state(false);
   let form: HTMLElement;
 
@@ -92,7 +93,8 @@
     {:else if c.protocol === "ssm"}
       <label>Instance<input bind:value={c.instance} spellcheck="false" placeholder="i-0a1b2c3d4e5f67890" /></label>
       <label>AWS profile<input bind:value={c.awsProfile} list="aws-profiles" spellcheck="false" placeholder="default" /></label>
-      <datalist id="aws-profiles">{#each choices.profiles as p (p)}<option value={p}></option>{/each}</datalist>
+      <datalist id="aws-profiles">{#each choices.profiles as p (p.name)}<option value={p.name}></option>{/each}</datalist>
+      <AwsVault profile={c.awsProfile} />
       <label>Region<input bind:value={c.region} spellcheck="false" placeholder="the profile's own" /></label>
     {:else}
       <label>Command<textarea bind:value={c.command} rows="3" spellcheck="false" placeholder="tsh ssh ops@stg-control-1"></textarea></label>

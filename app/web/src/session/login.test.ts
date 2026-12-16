@@ -29,7 +29,8 @@ Host key verification failed.`;
   expect(refusal("me@x: Permission denied (publickey).", false)).toEqual({ why: "login" });
   expect(refusal("ssh: connect to host x port 22: Operation timed out", false)).toEqual({ why: "reach" });
   expect(refusal("Error loading SSO Token: Token for prod does not exist. Run aws sso login", true)).toEqual({ why: "signin" });
-  expect(refusal("Unable to locate credentials.", true)).toEqual({ why: "reach" });
+  expect(refusal("Unable to locate credentials. You can configure", true)).toEqual({ why: "keys" });
+  expect(refusal("An error occurred (TargetNotConnected)", true)).toEqual({ why: "reach" });
 });
 test("comparing fingerprints", () => {
   const k = "SHA256:q8Tz4m1v0bXcW9pK2eR7nJ5yL3hA6dF0sG4uI8oP1kE";
