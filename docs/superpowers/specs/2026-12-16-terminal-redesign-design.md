@@ -332,7 +332,9 @@ per session; saying yes holds for that tab, so a reconnect doesn't ask again. An
 typed at a prompt gets the same question once the server shows its prompt; the markers carry `user@host`, so the
 page can tell the server's commands from this machine's. `su`, `sudo -i` and a nested `bash` or `zsh` keep blocks
 without a question, because they were already on for that machine. A new tab button, a close button on each tab
-and a ? for the shortcuts were added to the title bar at the owner's request. After a drop Relay tries five
+and a ? for the shortcuts were added to the title bar at the owner's request.
+Overlays don't animate, the branch is read from `.git/HEAD` rather than by running git, and the last eight tabs
+keep their drawing: the owner noticed the delays. `make checks ONLY=latency` guards them. After a drop Relay tries five
 times (1, 2, 4, 8 and 15 seconds) and only when the login needed nothing from you. It only reads
 `connections.toml` and the ssh config the current app generated.
 

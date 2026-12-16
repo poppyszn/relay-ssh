@@ -323,6 +323,47 @@ const all: Record<string, () => Promise<unknown>> = {
     must(document.querySelector("[aria-label='Keyboard shortcuts'][role=dialog]"), "? doesn't list the shortcuts");
   },
 
+  // From a key to its character in the terminal, from there to the next frame, and Return to the next prompt.
+  async latency() {
+    const s = await fresh(), mid = (a: number[]) => +a.sort((x, y) => x - y)[a.length >> 1].toFixed(1), frames: number[] = [];
+    let last = await new Promise<number>(requestAnimationFrame);
+    for (let i = 0; i < 60; i++) { const n = await new Promise<number>(requestAnimationFrame); frames.push(n - last); last = n; }
+    const echo: number[] = [], drawn: number[] = [], prompt: number[] = [];
+    for (let i = 0; i < 40; i++) {
+      const t = performance.now();
+      const parsed = new Promise<number>((r) => { const d = s.term.onWriteParsed(() => { d.dispose(); r(performance.now()); }); });
+      const shown = new Promise<number>((r) => { const d = s.term.onRender(() => { d.dispose(); r(performance.now()); }); });
+      s.send("x");
+      echo.push(await parsed - t); drawn.push(await shown - t);
+      await sleep(23 + (i % 7));
+    }
+    s.send("\x15");
+    await sleep(50);
+    for (const dir of ["/", "~/code/personal/relay-ssh"]) {
+      await exec(s, `cd ${dir}`);
+      const a: number[] = [];
+      for (let i = 0; i < 20; i++) { const t = performance.now(); await exec(s, "true"); a.push(performance.now() - t); await sleep(30); }
+      prompt.push(mid(a));
+    }
+    const opened: number[] = [], switched: number[] = [], overlay: number[] = [], held: number[] = [];
+    const painted = () => new Promise<void>((r) => requestAnimationFrame(() => setTimeout(r)));
+    for (let i = 0; i < 5; i++) { const t = performance.now(), n = await fresh(); opened.push(performance.now() - t); await exec(n, "ls -la /usr/bin | head -60"); }
+    const two = app.tabs.slice(-2);
+    for (let i = 0; i < 12; i++) { const t = performance.now(); app.select(two[i % 2]); await Promise.resolve(); held.push(performance.now() - t); await painted(); switched.push(performance.now() - t); await sleep(60); }
+    for (let i = 0; i < 6; i++) {
+      const t = performance.now();
+      app.do("quick-open");
+      await painted();
+      const box = document.querySelector("#found")!.closest<HTMLElement>("[role=dialog], .box")!;
+      while (getComputedStyle(box).opacity !== "1") await painted();
+      overlay.push(performance.now() - t);
+      app.dismiss();
+      await sleep(40);
+    }
+    must(mid(drawn) < 17 && Math.max(...prompt) < 12 && mid(switched) < 34 && mid(overlay) < 34, `slower than two frames: ${JSON.stringify({ drawn: mid(drawn), prompt, switched: mid(switched), overlay: mid(overlay) })}`);
+    return { frame: mid(frames), echo: mid(echo), drawn: mid(drawn), drawnMax: +Math.max(...drawn).toFixed(1), prompt: prompt[0], promptInRepo: prompt[1], newTab: mid(opened), switchTab: mid(switched), held: mid(held), overlay: mid(overlay) };
+  },
+
   async typing() {
     const s = await fresh(), stop = lag(), p = exec(s, "yes 'some heavy output that keeps going'");
     await sleep(1500);

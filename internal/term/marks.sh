@@ -3,10 +3,34 @@
 # every value, so no folder or branch name can smuggle in a sequence of its own. <shell> is
 # user@host/pid, which tells a shell from the one that started it.
 __relay_shell="$(id -un)@${HOSTNAME:-$HOST}/$$"
+# Finds the branch by reading .git/HEAD: starting git before every prompt is slow enough to see. git is
+# asked only when the file doesn't say, as with the reftable format. Sets b.
+__relay_branch() {
+  local dir=$PWD g h
+  b=
+  while [ ! -e "$dir/.git" ]; do
+    [ -n "$dir" ] || return 0
+    dir=${dir%/*}
+  done
+  g=$dir/.git
+  if [ -f "$g" ]; then # a worktree or submodule: the file names the real folder
+    IFS= read -r h < "$g" || [ -n "$h" ] || return 0
+    g=${h#gitdir: }
+    case $g in /*) ;; *) g=$dir/$g;; esac
+  fi
+  [ -r "$g/HEAD" ] || return 0
+  IFS= read -r h < "$g/HEAD" || [ -n "$h" ] || return 0
+  case $h in
+    "ref: refs/heads/.invalid") b=$(git symbolic-ref --short -q HEAD 2>/dev/null || git rev-parse --short HEAD 2>/dev/null);;
+    "ref: refs/heads/"*) b=${h#ref: refs/heads/};;
+    "ref: "*) b=${h#ref: };;
+    *) b=${h%"${h#???????}"};; # no branch: the commit, short
+  esac
+}
 __relay_where() {
   local e=$1 d=$PWD b
   case $d in "$HOME") d='~';; "$HOME"/*) d="~/${d#"$HOME"/}";; esac
-  b=$(git symbolic-ref --short -q HEAD 2>/dev/null || git rev-parse --short HEAD 2>/dev/null)
+  __relay_branch
   printf '\033]133;D;%s;%s\007\033[0m\r\033[J\033]133;A;%s;%s;%s\007' "$e" "$__relay_shell" \
     "${b//[[:cntrl:];]/}" "${d//[[:cntrl:];]/}" "$__relay_shell"
   return "$e" # the user's own prompt hooks still see the command's status

@@ -20,7 +20,7 @@
 
 <style>
   .veil { position: fixed; inset: 0; z-index: 10; display: grid; place-items: center; padding: 24px; }
-  .box { width: 760px; max-width: 100%; max-height: 100%; overflow-y: auto; background: var(--l2); border-radius: 8px; box-shadow: 0 16px 48px var(--shadow); padding: 24px; outline: none; display: flex; flex-direction: column; gap: 16px; animation: rise 140ms ease-out; }
+  .box { width: 760px; max-width: 100%; max-height: 100%; overflow-y: auto; background: var(--l2); border-radius: 8px; box-shadow: 0 16px 48px var(--shadow); padding: 24px; outline: none; display: flex; flex-direction: column; gap: 16px; }
   h2 { margin: 0; font: 500 14px/20px var(--ui); color: var(--text); }
   .cols { columns: 2; column-gap: 48px; }
   section { break-inside: avoid; margin-bottom: 20px; }

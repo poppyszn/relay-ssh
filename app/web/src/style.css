@@ -33,9 +33,7 @@ code { font-family: var(--mono); font-size: 0.92em; color: var(--text); }
 .b.primary { background: var(--text); color: var(--bg); border-color: var(--text); }
 .b.primary:hover { background: var(--body); }
 .row { display: flex; gap: 8px; flex-wrap: wrap; }
-.float { background: var(--l2); border-radius: 6px; box-shadow: 0 12px 32px var(--shadow); padding: 8px 12px; animation: rise 120ms ease-out; }
-@keyframes rise { from { opacity: 0; transform: translateY(4px); } }
-@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+.float { background: var(--l2); border-radius: 6px; box-shadow: 0 12px 32px var(--shadow); padding: 8px 12px; }
 
 /* --- the session page ------------------------------------------------------------------------ */
 .session { position: relative; height: 100%; display: flex; flex-direction: column; min-height: 0; }
@@ -51,6 +49,7 @@ code { font-family: var(--mono); font-size: 0.92em; color: var(--text); }
 .cap { display: flex; gap: 8px; height: calc(16px * var(--k)); margin-bottom: 4px; font: 400 calc(12px * var(--k)) / calc(16px * var(--k)) var(--ui); letter-spacing: 0; color: var(--muted); white-space: nowrap; overflow: hidden; user-select: none; -webkit-user-select: none; cursor: default; }
 .cap:has(> span:only-child:empty) { display: none; }
 .cap .fail { color: var(--err); display: inline-flex; gap: 8px; align-items: center; }
+.cap .branch { vertical-align: -2px; margin-right: 3px; }
 .acts { margin-left: auto; display: none; gap: 20px; }
 .rec:hover > .cap .acts, .rec.focus > .cap .acts { display: flex; }
 .acts button:hover, .acts button:focus-visible { color: var(--text); }

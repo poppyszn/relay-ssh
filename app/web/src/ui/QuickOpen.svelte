@@ -82,7 +82,7 @@
 
 <style>
   .veil { position: fixed; inset: 0; z-index: 10; display: flex; justify-content: center; align-items: flex-start; padding: 72px 24px 24px; }
-  .box { width: 680px; max-width: 100%; max-height: 100%; background: var(--l2); border-radius: 8px; box-shadow: 0 16px 48px var(--shadow); display: flex; flex-direction: column; animation: rise 120ms ease-out; }
+  .box { width: 680px; max-width: 100%; max-height: 100%; background: var(--l2); border-radius: 8px; box-shadow: 0 16px 48px var(--shadow); display: flex; flex-direction: column; }
   input { all: unset; padding: 14px 16px; font-size: calc(15px * var(--k)); line-height: calc(22px * var(--k)); color: var(--text); border-bottom: 1px solid var(--line); user-select: text; -webkit-user-select: text; caret-color: var(--accent); }
   [role="listbox"] { padding: 8px; display: flex; flex-direction: column; gap: 4px; overflow-y: auto; min-height: 0; }
   .group { padding: 8px 8px 4px; }

@@ -51,12 +51,12 @@
 <style>
   header { height: 40px; flex: none; display: flex; align-items: center; padding: 0 92px; position: relative; font-size: 12px; --wails-draggable: drag; }
   [role="tablist"] { flex: 1; min-width: 0; display: flex; justify-content: center; align-items: center; gap: 4px; }
-  [role="tab"], .more > button { color: var(--muted); padding: 4px 10px; border-radius: 4px; display: flex; gap: 4px; min-width: 0; white-space: nowrap; --wails-draggable: no-drag; transition: background 80ms; }
+  [role="tab"], .more > button { color: var(--muted); padding: 4px 10px; border-radius: 4px; display: flex; gap: 4px; min-width: 0; white-space: nowrap; --wails-draggable: no-drag; }
   .tab:hover, .more > button:hover { background: var(--l1); }
   [aria-selected="true"], .more .name { color: var(--text); }
-  .tab { display: flex; align-items: center; min-width: 0; border-radius: 4px; transition: background 80ms; }
+  .tab { display: flex; align-items: center; min-width: 0; border-radius: 4px; }
   .tab [role="tab"] { padding-right: 2px; }
-  .icon { width: 24px; height: 24px; flex: none; display: grid; place-items: center; border-radius: 4px; color: var(--muted); --wails-draggable: no-drag; transition: opacity 80ms; }
+  .icon { width: 24px; height: 24px; flex: none; display: grid; place-items: center; border-radius: 4px; color: var(--muted); --wails-draggable: no-drag; }
   .icon:hover { background: var(--l2); color: var(--text); }
   .icon svg { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 1.2; stroke-linecap: round; }
   /* They take up their room while hidden, so nothing moves under the pointer. */

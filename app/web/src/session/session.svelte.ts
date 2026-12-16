@@ -26,6 +26,10 @@ export type End =
   | { why: "dropped"; at: number; attempt: number; left: number };
 
 let ids = 0;
+// Tabs that keep their GPU drawing while hidden, so going back to one is immediate. Browsers allow about 16.
+const KEEP_DRAWN = 8;
+let drawn: Session[] = [];
+const BRANCH = '<svg class="branch" width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linecap="round" role="img" aria-label="branch"><circle cx="3.2" cy="2.3" r="1.3"/><circle cx="3.2" cy="9.7" r="1.3"/><circle cx="8.8" cy="3.8" r="1.3"/><path d="M3.2 3.6v4.8M8.8 5.1c0 1.9-5.6 1.1-5.6 3.3"/></svg>';
 
 export class Session {
   id = ++ids;
@@ -69,6 +73,7 @@ export class Session {
   private busy = false;
   private total = 0;
   private liveRows = 0;
+  private looked = ""; // the theme and size it was last drawn in
   private queued = false;
   private following = true;
   private freshFrom = 0;
@@ -190,6 +195,7 @@ export class Session {
     this.ws = undefined;
     ws?.close();
     this.near?.disconnect();
+    drawn = drawn.filter((s) => s !== this);
     this.term?.dispose();
   }
 
@@ -425,13 +431,16 @@ export class Session {
       if (r.kind === "background") parts.push("Printed by a background job");
       if (r.host || r.user) parts.push([r.user, r.host].filter(Boolean).join("@"));
       parts.push(r.cwd);
-      if (r.branch) parts.push(r.branch);
-      if (going) parts.push(`running ${elapsed(for_)}`);
-      else if (r.kind === "command" && r.exitCode !== null) parts.push(duration(r.duration));
+      if (r.branch) parts.push(`\0${r.branch}`);
+      if (going && for_ >= 1000) parts.push(`running ${elapsed(for_)}`);
+      else if (!going && r.kind === "command" && r.exitCode !== null) parts.push(duration(r.duration));
     }
-    const text = parts.filter(Boolean).join(" · ");
     const span = document.createElement("span");
-    span.textContent = fail ? `· ${text}` : text;
+    for (const part of parts.filter(Boolean)) {
+      if (span.firstChild || fail) span.append(span.firstChild ? " · " : "· ");
+      if (part[0] === "\0") span.insertAdjacentHTML("beforeend", BRANCH);
+      span.append(part.replace("\0", ""));
+    }
     const keep = v.cap.contains(this.actions) ? [this.actions] : [];
     if (!fail) v.cap.replaceChildren(span, ...keep);
     else {
@@ -466,6 +475,7 @@ export class Session {
   /** Applies theme and text size, and gives the page's text the terminal's exact cell. */
   look() {
     if (!this.term || !this.visible) return;
+    this.looked = `${isLight()} ${settings.scale}`;
     const css = getComputedStyle(document.documentElement), v = (n: string) => css.getPropertyValue(n).trim();
     const names = ["black", "red", "green", "yellow", "blue", "magenta", "cyan", "white"];
     const theme: Record<string, string> = { background: v("--bg"), foreground: v("--body"), cursor: v("--text"), cursorAccent: v("--bg"), selectionBackground: v("--selbg") };
@@ -601,14 +611,15 @@ export class Session {
     if (on === this.visible || !this.term) return;
     this.visible = on;
     if (!on) {
-      // Browsers allow only a few GPU contexts at once, so hidden tabs give theirs up.
-      this.gl?.dispose();
-      this.gl = undefined;
+      drawn = [...drawn.filter((s) => s !== this), this];
+      for (const s of drawn.splice(0, Math.max(0, drawn.length - KEEP_DRAWN))) { s.gl?.dispose(); s.gl = undefined; }
       return;
     }
     this.unseen = "";
-    this.look();
-    this.layout();
+    drawn = drawn.filter((s) => s !== this);
+    // xterm stops drawing while hidden and notices a frame late that it is back.
+    (this.term as any)._core._renderService._handleIntersectionChange({ isIntersecting: true });
+    if (this.gl && this.looked === `${isLight()} ${settings.scale}`) this.fit(); else this.look();
     this.focus();
   }
 

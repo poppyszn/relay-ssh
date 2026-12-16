@@ -370,3 +370,43 @@ func TestCloseIsPromptWhateverProgramsDo(t *testing.T) {
 		})
 	}
 }
+
+func TestTheBranchIsReadWithoutRunningGit(t *testing.T) {
+	root := t.TempDir()
+	put := func(path, text string) {
+		t.Helper()
+		path = filepath.Join(root, path)
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	put("repo/.git/HEAD", "ref: refs/heads/feat/one\n")
+	put("repo/deep/er/x", "")
+	put("detached/.git/HEAD", "0123456789abcdef0123456789abcdef01234567\n")
+	put("tree/.git", "gitdir: ../repo/.git/worktrees/tree\n")
+	put("repo/.git/worktrees/tree/HEAD", "ref: refs/heads/two\n")
+	put("new/.git/HEAD", "ref: refs/heads/.invalid\n")
+	put("plain/x", "")
+	put("bin/git", "#!/bin/sh\necho asked\n")
+	if err := os.Chmod(filepath.Join(root, "bin/git"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"zsh", "bash"} {
+		sh, err := exec.LookPath(name)
+		if err != nil {
+			continue
+		}
+		for dir, want := range map[string]string{"repo": "feat/one", "repo/deep/er": "feat/one", "detached": "0123456", "tree": "two", "new": "asked", "plain": ""} {
+			cmd := exec.Command(sh, "-c", string(marks)+"\nprintf '\n'; __relay_branch; printf '[%s]' \"$b\"")
+			cmd.Dir = filepath.Join(root, dir)
+			cmd.Env = []string{"PATH=" + filepath.Join(root, "bin") + ":/usr/bin:/bin", "HOME=" + root}
+			out, err := cmd.Output()
+			if err != nil || !strings.HasSuffix(string(out), "["+want+"]") {
+				t.Errorf("%s in %s: got %q (%v), want %q", name, dir, out, err, want)
+			}
+		}
+	}
+}

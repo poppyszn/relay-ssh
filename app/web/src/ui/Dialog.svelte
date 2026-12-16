@@ -31,7 +31,7 @@
 
 <style>
   .veil { position: fixed; inset: 0; display: grid; place-items: center; z-index: 20; }
-  .dialog { width: 500px; max-width: calc(100% - 48px); background: var(--l2); border-radius: 8px; box-shadow: 0 16px 48px var(--shadow); padding: 24px; display: flex; flex-direction: column; gap: 8px; outline: none; animation: rise 140ms ease-out; }
+  .dialog { width: 500px; max-width: calc(100% - 48px); background: var(--l2); border-radius: 8px; box-shadow: 0 16px 48px var(--shadow); padding: 24px; display: flex; flex-direction: column; gap: 8px; outline: none; }
   h2 { font-weight: 500 !important; }
   .row { margin-top: 8px; }
 </style>

@@ -125,7 +125,7 @@
   .above { position: absolute; top: 0; left: 64px; right: 24px; background: var(--bg); padding: 4px 0 12px; z-index: 1; font: 500 calc(13px * var(--k)) / calc(20px * var(--k)) var(--mono); color: var(--text); }
   .above > div { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .above .ui { font-family: var(--ui); font-weight: 400; display: flex; justify-content: space-between; margin-bottom: 4px; }
-  .note { position: absolute; bottom: 24px; left: 50%; transform: translateX(-50%); display: flex; gap: 12px; align-items: center; color: var(--text); white-space: nowrap; z-index: 3; animation: none; }
+  .note { position: absolute; bottom: 24px; left: 50%; transform: translateX(-50%); display: flex; gap: 12px; align-items: center; color: var(--text); white-space: nowrap; z-index: 3; }
   .note button { color: var(--text); margin-left: 8px; }
   @media (max-width: 760px) { .plain { padding-left: 40px; } .above { left: 40px; } }
 </style>
