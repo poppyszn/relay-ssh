@@ -1,9 +1,9 @@
-/relay-ssh
-/dist/
+.DS_Store
+.claude/
 *.tmp-*
 *.relay-ssh
-.DS_Store
 *.tar.gz.age
-.claude/
-desktop/frontend/.svelte-check/
-desktop/frontend/src/node_modules/
+node_modules/
+dist/
+# Build leftovers of the old app (its code is on the `legacy` branch)
+/desktop/
