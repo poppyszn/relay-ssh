@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/poppyszn/relay-ssh/internal/term"
@@ -33,6 +34,18 @@ func develop(s *term.Server, c *core, dist fs.FS, page string) string {
 	}
 	if v := os.Getenv("RELAY_TOOLS_SHELL"); v != "" {
 		c.tools = v
+	}
+	// The stand-ins are scripts, so what runs is bash with the script's name as its argument.
+	c.standIn = func(p term.Proc) term.Proc {
+		if len(p.Args) > 1 && strings.HasSuffix(filepath.Dir(p.Args[1]), "testdata/bin") {
+			p.Path, p.Args = p.Args[1], p.Args[1:]
+		}
+		return p
+	}
+	if strings.Contains(os.Getenv("RELAY_TOOLS_SHELL"), "testdata") {
+		c.sshSettings = func(_ string, args []string) string {
+			return "hostname " + args[len(args)-1] + "\nuser me\nport 22\n"
+		}
 	}
 	if v := os.Getenv("RELAY_CHECKS"); v != "" {
 		page += "&checks=" + url.QueryEscape(v)

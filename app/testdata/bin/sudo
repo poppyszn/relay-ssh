@@ -1,0 +1,5 @@
+#!/bin/bash
+# Stands in for sudo in `make checks`: it asks for a password and then runs the command as yourself.
+read -r -s -p "Password:" answer; echo
+[ "$answer" = local-one ] || { echo "sudo: 1 incorrect password attempt"; exit 1; }
+"$@"

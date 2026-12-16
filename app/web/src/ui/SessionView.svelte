@@ -4,6 +4,7 @@
   import { ask, copyText } from "../control";
   import { names, noun, program, type ViewKind } from "../views/detect";
   import { count, elapsed, plural } from "../format";
+  import PromptCard from "./PromptCard.svelte";
   import AwsVault from "./AwsVault.svelte";
   import { sameKey } from "../session/login";
   import { isLight, save, settings } from "../settings.svelte";
@@ -76,6 +77,8 @@
       </div>
     {/if}
 
+    <PromptCard session={s} {active} />
+
     {#if q?.kind === "host"}
       <div class="panel float" role="dialog" aria-label={`First connection to ${q.host}`}>
         <h2>First connection to {q.host}</h2>
@@ -146,6 +149,8 @@
     </div>
   {/if}
   {#if s.notice}<div class="note float" role="status">{s.notice}</div>{/if}
+
+  {#if s.gift && !s.notice}<div class="note float" role="status"><span>{s.gift.name} goes to your next command, if it runs {s.gift.programs.join(" or ")}</span><button onclick={() => app.takeBack(s)}>Cancel</button></div>{/if}
 
   {#if s.above && !s.full}
     <div class="above"><div class="ui"><span>{s.cwd} · running {elapsed(s.now - s.since)}</span><span>Scrolled up · still printing</span></div><div>{s.above}</div></div>

@@ -19,6 +19,13 @@ case $name in
     echo "SHA256:m5Yx1Rc8Tq0vB3nZ7kW2pJ6hL9eA4sD1fG8uI3oP0yE."
     echo "Host key for 192.0.2.4 has changed and you have requested strict checking."
     echo "Host key verification failed."; exit 255 ;;
+  locked)
+    for try in 1 2 3; do
+      read -r -s -p "me@locked's password: " answer; echo
+      [ "$answer" = open-sesame ] && break
+      sleep 0.2; echo "Permission denied, please try again."; answer=
+    done
+    [ "$answer" ] || { echo "me@locked: Permission denied (publickey,password)."; exit 255; } ;;
   relay.invalid) echo "ssh: Could not resolve hostname relay.invalid: not known"; exit 255 ;;
 esac
 [ -e "$RELAY_SSH_HOME/down" ] && { echo "ssh: connect to host 192.0.2.1 port 22: Operation timed out"; exit 255; }

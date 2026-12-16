@@ -32,6 +32,8 @@ type Command struct {
 	Dir  string
 	// Integrated says the shell will print prompt markers.
 	Integrated bool
+	// Gifts says the shell can be handed a variable for one command.
+	Gifts bool
 }
 
 // message is every control frame, both ways. Binary frames are terminal bytes.
@@ -43,6 +45,7 @@ type message struct {
 	Code       int    `json:"code"`
 	Error      string `json:"error,omitempty"`
 	Integrated bool   `json:"integrated,omitempty"`
+	Worked     bool   `json:"worked,omitempty"`
 }
 
 type session struct {
@@ -54,6 +57,10 @@ type session struct {
 	inFlight int
 	pending  []byte
 	eof      bool
+
+	ask    sync.Mutex
+	asking asking
+	gifts  gifts
 }
 
 func start(c Command, cols, rows uint16) (*session, error) {
@@ -63,11 +70,16 @@ func start(c Command, cols, rows uint16) (*session, error) {
 	cmd := exec.Command(c.Argv[0], c.Argv[1:]...)
 	cmd.Dir = c.Dir
 	cmd.Env = append(append(os.Environ(), "TERM=xterm-256color", "COLORTERM=truecolor", "TERM_PROGRAM=Relay"), c.Env...)
+	s := &session{cmd: cmd}
+	if c.Gifts && s.gifts.open() == nil {
+		cmd.Env = append(cmd.Env, "RELAY_PIPE="+s.gifts.path)
+	}
 	f, err := pty.StartWithSize(cmd, &pty.Winsize{Cols: cols, Rows: rows})
 	if err != nil {
+		s.gifts.close()
 		return nil, err
 	}
-	s := &session{cmd: cmd, pty: f}
+	s.pty = f
 	s.cond = sync.NewCond(&s.mu)
 	return s, nil
 }
@@ -77,17 +89,19 @@ func start(c Command, cols, rows uint16) (*session, error) {
 func (s *session) run(ctx context.Context, c *websocket.Conn) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
+	defer s.gifts.close()
+	defer func() { s.ask.Lock(); s.asking.held.drop(); s.ask.Unlock() }()
 	stop := context.AfterFunc(ctx, s.wake)
 	defer stop()
 	c.SetReadLimit(4 << 20)
 	go func() { defer cancel(); s.receive(ctx, c) }()
-	go s.fill(ctx)
+	go s.read(ctx, c)
 
 	if !s.send(ctx, c) {
 		s.kill()
 		return
 	}
-	s.pty.Close()
+	s.shut()
 	_ = s.cmd.Wait()
 	_ = write(ctx, c, message{T: "exit", Code: s.cmd.ProcessState.ExitCode()})
 	_ = c.Close(websocket.StatusNormalClosure, "")
@@ -127,7 +141,15 @@ func (s *session) kill() {
 	if force.Stop() && len(groups) > 1 {
 		_ = unix.Kill(-groups[1], unix.SIGKILL)
 	}
-	go s.pty.Close() // waits for the read in progress, which something left behind may keep going
+	go s.shut() // waits for the read in progress, which something left behind may keep going
+}
+
+// shut closes the PTY. Its number may then belong to another terminal, so nothing may look at it again.
+func (s *session) shut() {
+	s.ask.Lock()
+	s.asking.closed = true
+	s.ask.Unlock()
+	s.pty.Close()
 }
 
 func (s *session) receive(ctx context.Context, c *websocket.Conn) {
@@ -137,6 +159,7 @@ func (s *session) receive(ctx context.Context, c *websocket.Conn) {
 			return
 		}
 		if typ == websocket.MessageBinary {
+			s.typing(ctx, c, data)
 			if _, err := s.pty.Write(data); err != nil {
 				// The program has closed its side. Keep the socket: its last output and exit code are still to come.
 				continue
@@ -187,10 +210,10 @@ func (s *session) send(ctx context.Context, c *websocket.Conn) bool {
 	}
 }
 
-// fill reads the PTY on its own, because programs write a few bytes at a time and one frame per
+// read reads the PTY on its own, because programs write a few bytes at a time and one frame per
 // read would be millions of frames. It reads to the end even when the page has gone: a program
 // can't finish exiting while the terminal still holds output nobody has read.
-func (s *session) fill(ctx context.Context) {
+func (s *session) read(ctx context.Context, c *websocket.Conn) {
 	buf := make([]byte, readChunk)
 	for {
 		n, err := s.pty.Read(buf)
@@ -207,6 +230,7 @@ func (s *session) fill(ctx context.Context) {
 		if err != nil {
 			return
 		}
+		s.printed(ctx, c)
 	}
 }
 

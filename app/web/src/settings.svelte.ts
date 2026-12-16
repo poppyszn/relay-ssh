@@ -8,11 +8,14 @@ export interface Settings {
   original: Record<string, boolean>; // programs whose output always stays as printed
   /** Connections whose sessions turn blocks on without asking, by id. */
   blocks: Record<string, boolean>;
+  offerFill: boolean; // show vault entries at password prompts
+  offerSave: boolean; // offer to keep a password that was typed and worked
+  neverSave: Record<string, boolean>; // "ssh me@host": not to be asked about again
   folded: Record<string, boolean>; // folders closed in the sidebar
 }
 
 const KEY = "relay.settings";
-const defaults: Settings = { theme: "system", scale: 1, keepPrompt: false, welcomed: false, views: true, original: {}, blocks: {}, folded: {} };
+const defaults: Settings = { theme: "system", scale: 1, keepPrompt: false, welcomed: false, views: true, original: {}, blocks: {}, folded: {}, offerFill: true, offerSave: true, neverSave: {} };
 function load(): Settings {
   try { return { ...defaults, ...JSON.parse(localStorage.getItem(KEY) ?? "{}") }; } catch { return { ...defaults }; }
 }

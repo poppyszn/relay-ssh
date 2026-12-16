@@ -15,6 +15,11 @@ import (
 //go:embed marks.sh
 var marks []byte
 
+// gift.zsh lets a local zsh take a variable for one command.
+//
+//go:embed gift.zsh
+var gift string
+
 // zsh reads its startup files from ZDOTDIR, so Relay points that at its own folder and sources the
 // user's files from there. The user's .zshenv may move ZDOTDIR; .zshrc puts it back before anything
 // else runs, including the history file that macOS has by then placed in Relay's folder.
@@ -48,7 +53,8 @@ func Shell(shell, dir string, keepPrompt bool) Command {
 	var files map[string]string
 	switch filepath.Base(shell) {
 	case "zsh":
-		files = map[string]string{".zshenv": zshenv, ".zprofile": zprofile, ".zshrc": zshrc + string(marks)}
+		files = map[string]string{".zshenv": zshenv, ".zprofile": zprofile, ".zshrc": zshrc + string(marks) + gift}
+		c.Gifts = true
 		c.Env = []string{"ZDOTDIR=" + dir, "RELAY_ORIG_ZDOTDIR=" + os.Getenv("ZDOTDIR")}
 	case "bash":
 		files = map[string]string{"bashrc": bashLogin + string(marks)}

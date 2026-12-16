@@ -379,7 +379,29 @@ AWS sign-in, and the note about programs that aren't installed.
 - The preview app can't add `~/.ssh/config` settings to its own connections until the switch: that file includes the
   installed app's, and port forwards would be opened twice.
 
-Next: the vault, then backup and restore (with the question before a restored command runs, 4k), then settings.
+The vault (part 2 of 4): the Vault tab, create, unlock, change and reset, entries for prompts and for commands, the card
+at a prompt, saving what was typed, and a secret for one command.
+
+- The screen's words only ever keep the card away (key passphrases, one-time codes). Who asks and for what comes from
+  the PTY's state, the foreground processes, their arguments and `ssh -G`.
+- A prompt counts as checked only when the program is alone in front, or was started by `scp`, `sftp`, `rsync` or `git`.
+  With a jump host either ssh may be asking, so it isn't checked and needs ⌘⇧↵.
+- `mysql` without `-h` and `psql` with a service file aren't checked either: their settings files may name any server.
+- Go reads a typed password from the keys on their way to the program, and only at a checked prompt. It is wiped
+  when the program asks again, fails, or after five minutes.
+- A password that was filled and refused isn't offered with Return again, so it can't lock an account by accident.
+- The secret for one command works in zsh. bash has no hook that can set a variable for the next command safely.
+- The preview can start with a copy of the installed app's vault. Old passwords become ssh entries for the host, user
+  and port they were saved for, and the old file is kept beside the new one.
+- Left for the settings window (part 4): how long before it locks. It is 15 minutes, and when the Mac sleeps or its
+  screen locks. No Touch ID.
+
+Next: backup and restore (with the question before a restored command runs, 4k), then settings.
+
+### Asked for since
+
+Suggestions while typing, as Warp and fish do: the rest of a likely command in grey after the cursor, accepted with →.
+It would come from commands run before, in this folder first, with no network. It needs its own design before it is built.
 
 ## 11. Testing
 

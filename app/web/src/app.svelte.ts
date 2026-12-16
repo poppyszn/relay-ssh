@@ -4,6 +4,8 @@ import { blank } from "./connections";
 import { base, elapsed } from "./format";
 import { Session, type Connection, type Target } from "./session/session.svelte";
 import { save, settings, zoom } from "./settings.svelte";
+import { blankEntry, type Entry } from "./vault";
+import { vault } from "./vault.svelte";
 
 class App {
   tabs: Session[] = $state.raw([]);
@@ -14,6 +16,7 @@ class App {
   quitting = $state(false);
   connections: Connection[] = $state.raw([]);
   sidebar = $state(false);
+  side: "connections" | "vault" = $state("connections");
   editing: Connection | undefined = $state.raw(); // in the sidebar's form; without an id it is new
   deleting: Connection | undefined = $state.raw();
   importing = $state(false);
@@ -25,6 +28,8 @@ class App {
 
   open(target: Target = { kind: "local" }) {
     const s = new Session(target);
+    s.needVault = () => this.do("vault");
+    s.saved = () => void vault.load();
     const at = this.tabs.findIndex((t) => t.id === this.active);
     this.tabs = [...this.tabs.slice(0, at + 1), s, ...this.tabs.slice(at + 1)];
     this.select(s);
@@ -74,7 +79,30 @@ class App {
     await Promise.all(all.map((p) => this.checked.get(p)));
   }
 
-  edit(c: Connection = blank()) { this.overlay = ""; this.sidebar = true; this.editing = c; }
+  constructor() { vault.changed = () => { for (const t of this.tabs) t.vaultChanged(); }; }
+
+  /** Offers a secret to the next command of the tab in front. */
+  async give(e: Entry) {
+    const s = this.current;
+    if (!s) return;
+    if (s.remote || s.away || s.dialled || s.running || s.phase !== "live") return s.say("Go to a prompt on this Mac first");
+    try { s.gift = await ask<{ name: string; programs: string[] }>("give", { tab: s.tab, id: e.id }); s.notice = ""; s.focus(); void vault.load(); }
+    catch (err) { s.say((err as Error).message); }
+  }
+  given(tab: string) { for (const t of this.tabs) if (t.tab === tab) t.gift = undefined; }
+  takeBack(s: Session) { s.gift = undefined; void ask("give-back", { tab: s.tab }); s.focus(); }
+
+  async removeEntry(e: Entry) {
+    try { await vault.run("vault-delete", { id: e.id }); if (vault.editing?.id === e.id) vault.editing = undefined; }
+    catch (err) { this.current?.say(`${e.name} wasn't deleted: ${(err as Error).message}`); }
+    vault.deleting = undefined;
+  }
+  async resetVault(text: string) {
+    try { await vault.run("vault-reset", { text }); } catch (err) { this.current?.say((err as Error).message); }
+    vault.resetting = false;
+  }
+
+  edit(c: Connection = blank()) { this.overlay = ""; this.sidebar = true; this.side = "connections"; this.editing = c; }
 
   async remove(c: Connection) {
     try { await ask("remove", c.id); if (this.editing?.id === c.id) this.editing = undefined; }
@@ -84,14 +112,14 @@ class App {
   }
 
   /** Something in front is waiting for an answer, so keys aren't for the session. */
-  get covered() { return !!(this.overlay || this.closing || this.quitting || this.finding || this.deleting || this.importing); }
+  get covered() { return !!(this.overlay || this.closing || this.quitting || this.finding || this.deleting || this.importing || vault.deleting || vault.resetting); }
 
   show(o: typeof this.overlay) {
     if (o === "open") void this.load();
     this.overlay = this.overlay === o ? "" : o;
     if (!this.overlay) this.current?.focus();
   }
-  dismiss() { const side = !!this.deleting; this.overlay = ""; this.closing = this.deleting = undefined; this.quitting = this.importing = false; if (!side) this.current?.focus(); }
+  dismiss() { const side = !!(this.deleting || vault.deleting || vault.resetting); vault.deleting = undefined; vault.resetting = false; this.overlay = ""; this.closing = this.deleting = undefined; this.quitting = this.importing = false; if (!side) this.current?.focus(); }
   stopFinding() { this.finding = false; this.current?.endFind(); }
 
   do(id: string) {
@@ -100,15 +128,23 @@ class App {
     const at = this.tabs.findIndex((t) => t.id === this.active);
     const tab = /^tab-(\d)$/.exec(id);
     if (tab) return this.select(tab[1] === "9" ? this.tabs.at(-1) : this.tabs[+tab[1] - 1]);
+    const leave = () => (document.activeElement as HTMLElement | null)?.blur(); // the sidebar takes the keyboard
     switch (id) {
       case "new-tab": this.overlay = ""; this.open(); break;
       case "close-tab": if (this.closing) this.close(this.closing, true); else this.close(); break;
       case "next-tab": go(at + 1); break;
       case "prev-tab": go(at - 1); break;
       case "quick-open": this.show("open"); break;
-      case "sidebar": this.sidebar = !this.sidebar; if (this.sidebar) void this.load(); else s?.focus(); break;
-      case "connections": this.editing = undefined; this.sidebar = true; void this.load(); break;
-      case "new-connection": if (!this.editing) this.edit(); break;
+      case "sidebar": this.sidebar = !this.sidebar; if (this.sidebar) { leave(); void this.load(); void vault.load(); } else s?.focus(); break;
+      case "connections": this.editing = undefined; this.sidebar = true; this.side = "connections"; void this.load(); break;
+      case "vault": leave(); this.overlay = ""; vault.editing = undefined; this.sidebar = true; this.side = "vault"; void vault.load(); break;
+      case "vault-lock": void vault.run("vault-lock"); break;
+      case "new-entry": if (!vault.editing) { this.overlay = ""; this.sidebar = true; this.side = "vault"; vault.editing = blankEntry(); void vault.load(); } break;
+      case "fill": this.overlay = ""; s?.choosePassword(); break;
+      case "offer-fill": settings.offerFill = !settings.offerFill; save(); break;
+      case "offer-save": settings.offerSave = !settings.offerSave; save(); break;
+      case "offer-save-reset": settings.neverSave = {}; save(); break;
+      case "new-connection": if (this.sidebar && this.side === "vault" && vault.state.unlocked) this.do("new-entry"); else if (!this.editing) this.edit(); break;
       case "import": this.overlay = ""; this.importing = true; break;
       case "palette": this.show("palette"); break;
       case "shortcuts": this.show("shortcuts"); break;
@@ -119,7 +155,7 @@ class App {
       case "zoom-out": zoom(-1); break;
       case "zoom-reset": zoom(0); break;
       case "prev-command": s?.move(-1); break;
-      case "next-command": s?.move(1); break;
+      case "next-command": if (s?.card?.open && !s.card.locked) s.card = { ...s.card, choosing: true, at: performance.now() }; else s?.move(1); break;
       case "latest": s?.focus(); s?.follow(); break;
       case "copy-command": s?.copyCommand(); break;
       case "copy-output": s?.copyOutput(); break;
@@ -169,17 +205,24 @@ export const actions: { id: string; title: string; keys: string; group: string; 
   { group: "Session", id: "copy-output", title: "Copy output", keys: "⌥⌘C" },
   { group: "Session", id: "run-again", title: "Run the last command again", keys: "" },
   { group: "Session", id: "clear", title: "Clear session", keys: "⌘⇧K" },
+  { group: "Session", id: "fill", title: "Choose a password from the vault", keys: "⌘⇧L" },
   { group: "Session", id: "blocks-on", title: "Turn on blocks for this session", keys: "" },
   { group: "Window", id: "quick-open", title: "Quick open", keys: "⌘K" },
   { group: "Window", id: "sidebar", title: "Show or hide the sidebar", keys: "⌘J" },
   { group: "Window", id: "connections", title: "Connections", keys: "⌥⌘2" },
-  { group: "Window", id: "new-connection", title: "New connection", keys: "⌘N" },
+  { group: "Window", id: "vault", title: "Vault", keys: "⌥⌘3" },
+  { group: "Window", id: "new-connection", title: "New connection, or vault entry", keys: "⌘N" },
   { group: "Window", id: "import", title: "Import from ~/.ssh/config", keys: "" },
   { group: "Window", id: "palette", title: "Command palette", keys: "⌘⇧P" },
   { group: "Window", id: "shortcuts", title: "Keyboard shortcuts", keys: "⌘/" },
   { group: "Window", id: "zoom-in", title: "Larger text", keys: "⌘+" },
   { group: "Window", id: "zoom-out", title: "Smaller text", keys: "⌘−" },
   { group: "Window", id: "zoom-reset", title: "Normal text size", keys: "⌘0" },
+  { group: "Window", id: "vault-lock", title: "Lock the vault", keys: "⌘L" },
+  { group: "Window", id: "new-entry", title: "New vault entry", keys: "" },
+  { group: "Settings", id: "offer-fill", title: "Offer vault entries at password prompts", keys: "", note: () => (settings.offerFill ? "on" : "off") },
+  { group: "Settings", id: "offer-save", title: "Offer to save passwords that worked", keys: "", note: () => (settings.offerSave ? "on" : "off") },
+  { group: "Settings", id: "offer-save-reset", title: "Forget where never to offer saving", keys: "", note: () => Object.keys(settings.neverSave).join(", ") },
   { group: "Settings", id: "theme-system", title: "Theme: follow the system", keys: "", note: () => (settings.theme === "system" ? "in use" : "") },
   { group: "Settings", id: "theme-dark", title: "Theme: dark", keys: "", note: () => (settings.theme === "dark" ? "in use" : "") },
   { group: "Settings", id: "theme-light", title: "Theme: light", keys: "", note: () => (settings.theme === "light" ? "in use" : "") },

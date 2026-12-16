@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"os/user"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -16,6 +17,7 @@ import (
 	"github.com/poppyszn/relay-ssh/internal/paths"
 	"github.com/poppyszn/relay-ssh/internal/sshconfig"
 	"github.com/poppyszn/relay-ssh/internal/term"
+	"github.com/poppyszn/relay-ssh/internal/vault"
 )
 
 // loginMark makes ssh itself say when it has logged in: it runs this on this machine, before the
@@ -35,6 +37,15 @@ type core struct {
 	copy     func(string)
 	open     func(string) error // a web page or mail address, in its own program
 	pickKey  func(dir string) (string, error)
+
+	vault       *vault.Vault
+	terms       terminals
+	cards       map[string]seen // by tab
+	me          string          // the user's login name
+	sshSettings func(path string, args []string) string
+	standIn     func(term.Proc) term.Proc // the checks' own programs, read as what they stand in for
+	later       func(func())              // saving that nobody waits for
+
 	quitting func() // the page is alive and deciding
 	quit     func()
 }
@@ -43,6 +54,10 @@ func (c *core) handle(kind string, body json.RawMessage) (any, error) {
 	switch kind {
 	case "connections", "save", "remove", "preview", "choices", "import-list", "import":
 		return c.saved(kind, body)
+	case "vault", "vault-create", "vault-adopt", "vault-unlock", "vault-lock", "vault-change", "vault-reset", "vault-save", "vault-delete", "vault-reveal":
+		return c.secrets(kind, body)
+	case "prompt", "prompt-fill", "prompt-typed", "prompt-save", "prompt-drop", "give", "give-back":
+		return c.prompts(kind, body)
 	case "missing":
 		var programs []string
 		if err := json.Unmarshal(body, &programs); err != nil {
@@ -161,5 +176,10 @@ func newCore() (*core, error) {
 		c.book = connections.Book{Paths: paths.New(filepath.Join(home, preview)), From: paths.New(home).StoreFile}
 	}
 	c.book.Include = c.book.Paths.Root == home
+	c.sshSettings = askSSH(home)
+	c.later = func(f func()) { go f() }
+	if u, err := user.Current(); err == nil {
+		c.me = u.Username
+	}
 	return c, nil
 }

@@ -8,6 +8,7 @@ dependencies carry their own licenses, which their packages include.
 
 | Module | License |
 | --- | --- |
+| [filippo.io/age](https://github.com/FiloSottile/age) | BSD-3-Clause |
 | [github.com/BurntSushi/toml](https://github.com/BurntSushi/toml) | MIT |
 | [github.com/coder/websocket](https://github.com/coder/websocket) | ISC |
 | [github.com/creack/pty](https://github.com/creack/pty) | MIT |

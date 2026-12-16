@@ -6,6 +6,7 @@ import (
 	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"net"
 	"net/http"
 	"net/url"
@@ -30,6 +31,7 @@ type Server struct {
 
 	mu    sync.Mutex
 	pages map[*websocket.Conn]bool
+	tabs  map[string]*session // the running terminals, by the name the page gave them
 
 	live context.Context // ends when the app quits
 	quit context.CancelFunc
@@ -45,7 +47,7 @@ func NewServer(origins ...string) (*Server, error) {
 	if _, err := rand.Read(raw); err != nil {
 		return nil, err
 	}
-	s := &Server{ln: ln, token: hex.EncodeToString(raw), origins: map[string]bool{}, pages: map[*websocket.Conn]bool{}}
+	s := &Server{ln: ln, token: hex.EncodeToString(raw), origins: map[string]bool{}, pages: map[*websocket.Conn]bool{}, tabs: map[string]*session{}}
 	s.live, s.quit = context.WithCancel(context.Background())
 	for _, o := range origins {
 		s.origins[o] = true
@@ -122,7 +124,91 @@ func (s *Server) terminal(ctx context.Context, c *websocket.Conn, q url.Values) 
 		return
 	}
 	_ = write(ctx, c, message{T: "hello", Integrated: cmd.Integrated})
+	tab := q.Get("tab")
+	s.mu.Lock()
+	s.tabs[tab] = sess
+	s.mu.Unlock()
+	defer func() {
+		s.mu.Lock()
+		if s.tabs[tab] == sess {
+			delete(s.tabs, tab)
+		}
+		s.mu.Unlock()
+	}()
 	sess.run(ctx, c)
+}
+
+func (s *Server) tab(name string) (*session, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if sess := s.tabs[name]; sess != nil {
+		return sess, nil
+	}
+	return nil, errors.New("that terminal has ended")
+}
+
+// Front says who has a terminal now, or who had it when the open password prompt appeared.
+func (s *Server) Front(tab string) (Front, error) {
+	sess, err := s.tab(tab)
+	if err != nil {
+		return Front{}, err
+	}
+	return sess.inFront(), nil
+}
+
+// Fill types a secret and Return, unless anything about the terminal has changed since f.
+func (s *Server) Fill(tab string, f Front, secret string) error {
+	sess, err := s.tab(tab)
+	if err != nil {
+		return err
+	}
+	return sess.fill(f, secret)
+}
+
+// Hold remembers what is typed at an open prompt, in case the user wants to save it.
+func (s *Server) Hold(tab string, prompt int) {
+	if sess, err := s.tab(tab); err == nil {
+		sess.hold(prompt)
+	}
+}
+
+// Held returns what was typed at a prompt, and Drop forgets it.
+func (s *Server) Held(tab string, prompt int) (string, error) {
+	sess, err := s.tab(tab)
+	if err != nil {
+		return "", err
+	}
+	sess.ask.Lock()
+	defer sess.ask.Unlock()
+	if h := sess.asking.held; h.ready && h.prompt == prompt {
+		return string(h.secret), nil
+	}
+	return "", errors.New("Relay no longer has that password. Add it in the vault instead")
+}
+
+func (s *Server) Drop(tab string) {
+	if sess, err := s.tab(tab); err == nil {
+		sess.ask.Lock()
+		defer sess.ask.Unlock()
+		sess.asking.held.drop()
+	}
+}
+
+// Give hands a variable to the next command of a local shell, if that command runs one of the programs.
+// The page hears "given" once the shell has taken it.
+func (s *Server) Give(tab, name string, programs []string, value string) error {
+	sess, err := s.tab(tab)
+	if err != nil {
+		return err
+	}
+	return sess.gifts.give(name, programs, value, func() { s.Tell("given", tab) })
+}
+
+// TakeBack withdraws what Give offered.
+func (s *Server) TakeBack(tab string) {
+	if sess, err := s.tab(tab); err == nil {
+		sess.gifts.takeBack()
+	}
 }
 
 func size(v string, fallback, least int) uint16 {

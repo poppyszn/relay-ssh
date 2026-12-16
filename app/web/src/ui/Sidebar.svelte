@@ -3,6 +3,8 @@
   import { groups, kinds, needs } from "../connections";
   import { save, settings } from "../settings.svelte";
   import type { Connection } from "../session/session.svelte";
+  import { vault } from "../vault.svelte";
+  import Vault from "./Vault.svelte";
   import ConnectionForm from "./ConnectionForm.svelte";
 
   let text = $state(""), picked = $state(""), search: HTMLInputElement | undefined = $state(), list: HTMLElement | undefined = $state();
@@ -13,7 +15,7 @@
   const now = $derived(rows.find((r) => r.key === picked) ?? (text.trim() ? rows[0] : undefined));
   const lacks = (c: Connection) => needs(c).filter((p) => app.missing.includes(p));
 
-  $effect(() => { if (app.sidebar && !app.editing) (app.connections.length ? search : list)?.focus(); });
+  $effect(() => { if (app.sidebar && app.side === "connections" && !app.editing) (app.connections.length ? search : list)?.focus(); });
   $effect(() => { void app.checkTools(app.connections.flatMap(needs)); });
   $effect(() => { if (now) list?.querySelector(`[data-key="${now.key}"]`)?.scrollIntoView({ block: "nearest" }); });
 
@@ -24,7 +26,7 @@
   }
   const fold = (f: string) => { settings.folded = { ...settings.folded, [f]: !settings.folded[f] }; save(); };
   function onkeydown(e: KeyboardEvent) {
-    if (app.editing) return;
+    if (app.editing || app.side === "vault") return;
     const typing = e.target === search, step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
     if (step && !e.metaKey) { const i = now ? rows.indexOf(now) : step > 0 ? -1 : rows.length; if (rows.length) picked = rows[(i + step + rows.length) % rows.length].key; if (!typing || !text) list?.focus(); }
     else if (e.key === "Escape") { if (text) text = ""; else app.current?.focus(); }
@@ -40,9 +42,10 @@
 </script>
 
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-<aside class="side" aria-label="Connections" {onkeydown}>
-  <div class="top ui"><span class="on">Connections</span><button title="Hide the sidebar ⌘J" aria-label="Hide the sidebar" onclick={() => app.do("sidebar")}>⌘J</button></div>
-  {#if app.editing}
+<aside class="side" aria-label={app.side === "vault" ? "Vault" : "Connections"} {onkeydown}>
+  <div class="top ui"><span class="tabs"><button class:on={app.side === "connections"} aria-pressed={app.side === "connections"} onclick={() => app.do("connections")}>Connections <kbd>⌥⌘2</kbd></button><button class:on={app.side === "vault"} aria-pressed={app.side === "vault"} onclick={() => app.do("vault")}>Vault{vault.known && vault.state.exists ? (vault.state.unlocked ? "" : " · locked") : ""} <kbd>⌥⌘3</kbd></button></span><button title="Hide the sidebar ⌘J" aria-label="Hide the sidebar" onclick={() => app.do("sidebar")}>⌘J</button></div>
+  {#if app.side === "vault"}<Vault />
+  {:else if app.editing}
     {#key app.editing}<ConnectionForm start={app.editing} />{/key}
   {:else}
     {#if app.connections.length}
@@ -92,29 +95,30 @@
 <style>
   .side { width: 400px; flex: none; background: var(--l1); display: flex; flex-direction: column; min-height: 0; }
   .top { display: flex; justify-content: space-between; padding: 12px 16px 4px; }
+  .tabs { display: flex; gap: 16px; }
   .top .on { color: var(--text); font-weight: 500; }
   .top button:hover { color: var(--text); }
-  .search { display: flex; align-items: center; margin: 8px 16px 0; background: var(--bg); border-radius: 4px; padding: 6px 10px; }
-  .search:focus-within { outline: 1px solid var(--accent); }
-  .search input { all: unset; flex: 1; min-width: 0; color: var(--text); user-select: text; -webkit-user-select: text; }
-  .search input::placeholder { color: var(--muted); }
-  .list { flex: 1; min-height: 0; overflow-y: auto; padding: 4px 8px 12px; outline: none; }
+  .side :global(.search) { display: flex; align-items: center; margin: 8px 16px 0; background: var(--bg); border-radius: 4px; padding: 6px 10px; }
+  .side :global(.search:focus-within) { outline: 1px solid var(--accent); }
+  .side :global(.search input) { all: unset; flex: 1; min-width: 0; color: var(--text); user-select: text; -webkit-user-select: text; }
+  .side :global(.search input::placeholder) { color: var(--muted); }
+  .side :global(.list) { flex: 1; min-height: 0; overflow-y: auto; padding: 4px 8px 12px; outline: none; }
   .list p { margin: 12px 8px; color: var(--text); overflow-wrap: anywhere; }
   .list p.ui { color: var(--muted); }
   .group { display: block; padding: 14px 8px 6px; }
   button.group:hover { color: var(--text); }
-  .item { padding: 5px 8px; border-radius: 4px; }
-  .item:hover, .item.on { background: var(--l2); }
-  .list:focus-visible .item.on { box-shadow: inset 2px 0 var(--accent); }
-  .line { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; }
-  .name { color: var(--text); font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .side :global(.item) { padding: 5px 8px; border-radius: 4px; }
+  .side :global(.item:hover), .side :global(.item.on) { background: var(--l2); }
+  .side :global(.list:focus-visible .item.on) { box-shadow: inset 2px 0 var(--accent); }
+  .side :global(.line) { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; }
+  .side :global(.name) { color: var(--text); font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .name.off { color: var(--muted); }
-  .line .ui { white-space: nowrap; }
+  .side :global(.item .line .ui) { white-space: nowrap; }
   code { display: block; margin: 4px 0; color: var(--sec); font-size: calc(12px * var(--k)); line-height: calc(18px * var(--k)); overflow-wrap: anywhere; white-space: pre-wrap; }
-  .does { display: flex; gap: 14px; padding: 2px 0; }
-  .does button:hover { color: var(--text); }
+  .side :global(.does) { display: flex; gap: 14px; padding: 2px 0; }
+  .side :global(.does button:hover) { color: var(--text); }
   .bad { color: var(--err); }
-  .foot { padding: 12px 16px; }
+  .side :global(.foot) { padding: 12px 16px; }
   .foot button:disabled { opacity: 0.5; }
   @media (max-width: 900px) { .side { position: absolute; right: 0; top: 0; bottom: 0; z-index: 4; max-width: 100%; box-shadow: -12px 0 32px var(--shadow); } }
 </style>

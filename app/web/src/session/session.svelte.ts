@@ -10,6 +10,7 @@ import { pattern, rangeIn, search, type Match, type Query } from "./find";
 import { draw, rowsAt, type Piece } from "./harvest";
 import { Recorder, type Rec } from "./recorder";
 import { flushSync, untrack } from "svelte";
+import { asksPassword, asksRemotely, type Offer } from "../vault";
 import { detect, names, noun, program, type ViewKind } from "../views/detect";
 import { LiveLog } from "../views/live.svelte";
 import { guess, show as showView, showLive, type Guess, type Shown } from "../views/show.svelte";
@@ -36,7 +37,15 @@ export type End =
   | { why: "closed"; code: number }
   | { why: "dropped"; at: number; attempt: number; left: number };
 
-let ids = 0;
+/** A password prompt, as Go sees it, with the vault entries for it. */
+export interface Card {
+  prompt: number; // 0: inside a remote session
+  program: string; target: string; checked: boolean; why: string; locked: boolean; fits: Offer[]; others: Offer[];
+  open: boolean; choosing: boolean; pick?: Offer; refused: boolean; at: number;
+}
+export interface Typed { prompt: number; exists: boolean; program: string; target: string; id: string; name: string }
+
+let ids = 0, dialsMade = 0;
 // Tabs that keep their GPU drawing while hidden, so going back to one is immediate. Browsers allow about 16.
 const KEEP_DRAWN = 8;
 let drawn: Session[] = [];
@@ -109,6 +118,119 @@ export class Session {
     if (this.through) this.phase = "connecting";
   }
 
+  // --- passwords: what the vault can do at a prompt ----------------------------------------------------
+
+  card: Card | undefined = $state.raw();
+  saving: Typed | undefined = $state.raw(); // a password that was typed and worked
+  gift: { name: string; programs: string[] } | undefined = $state.raw(); // goes to the next command
+  tab = ""; // what Go calls this terminal
+  private prompt = 0; // the open one, as Go counts them
+  private held = 0;
+  private lookups = 0; // only the last answer counts, and none after typing has begun
+  private lastFill = "";
+  private remoteAt = ""; // the line on a server that was looked at already
+  private remoteWait = 0;
+
+  private get lastLine() {
+    const b = this.term.buffer.active, y = b.baseY + b.cursorY;
+    return b.getLine(y)?.translateToString(true, 0, b.cursorX) ?? "";
+  }
+
+  /** Go says the program in front has turned the echo off to ask for something. */
+  private async prompted(n: number) {
+    this.prompt = n;
+    if (this.card?.prompt || n) this.card = undefined;
+    if (!n || !settings.offerFill) return;
+    const drawn = () => new Promise<void>((r) => this.term.write("", r));
+    await drawn();
+    if (!this.lastLine.trim()) { await new Promise((r) => setTimeout(r, 100)); await drawn(); }
+    if (asksPassword(this.lastLine)) await this.lookUp(n);
+  }
+
+  private async lookUp(n: number, open = false, program = "", hosts: string[] = []) {
+    const turn = ++this.lookups;
+    const r = await ask<Card | null>("prompt", { tab: this.tab, prompt: n, program, hosts }).catch(() => null);
+    if (!r || this.prompt !== n || this.gone || turn !== this.lookups) return;
+    const refused = !!r.fits[0] && this.lastFill === `${r.fits[0].id} ${r.program} ${r.target}`;
+    this.card = { ...r, prompt: n, refused, choosing: open && !r.fits.length && !!r.others.length, open: open ? r.locked || r.fits.length + r.others.length > 0 : r.fits.length > 0 || r.locked && r.checked, at: performance.now() };
+    if (this.card.open) this.layoutSoon();
+  }
+
+  /** The same for a prompt on a server, where only its words are there to go by. */
+  private lookRemotely() {
+    clearTimeout(this.remoteWait);
+    if (this.prompt || !settings.offerFill || this.full || this.phase !== "live" || !(this.remote || this.away || this.dialled)) return;
+    const line = this.lastLine, b = this.term.buffer.active, where = `${this.recorder.cur?.id} ${b.baseY + b.cursorY} ${line}`;
+    if (!asksRemotely(line)) { this.remoteAt = ""; if (this.card?.prompt === 0) this.card = undefined; return; }
+    if (where === this.remoteAt) return;
+    this.remoteWait = window.setTimeout(() => {
+      if (this.prompt || !asksRemotely(this.lastLine)) return;
+      this.remoteAt = where;
+      void this.lookUp(0, false, ...this.remoteAsker(line));
+    }, 250);
+  }
+  private remoteAsker(line: string): [string, string[]] {
+    const c = this.conn, cmd = this.recorder.cur;
+    const running = cmd && this.integrated && cmd.kind === "command" && cmd.command !== this.heading && !this.dialled ? program(cmd.command) : "";
+    return [/^\[sudo\]/.test(line) ? "sudo" : running, [this.away, this.dialled, ...(this.away && this.away !== this.name ? [] : [this.name, c?.host ?? "", c?.alias ?? "", c?.instance ?? ""])].filter(Boolean)];
+  }
+
+  /** Opens the vault's list at the prompt that is there now, or looks again once the vault is open. */
+  choosePassword() {
+    if (this.prompt) void this.lookUp(this.prompt, true);
+    else if (asksRemotely(this.lastLine) && this.phase === "live") void this.lookUp(0, true, ...this.remoteAsker(this.lastLine));
+    else this.say("Nothing here is asking for a password");
+  }
+  vaultChanged() {
+    if (this.card?.locked) void this.lookUp(this.prompt);
+    if (this.saving) void this.offerToSave(this.saving.prompt);
+  }
+
+  async fill(o: Offer, sure = false, allow = false) {
+    const c = this.card;
+    if (!c) return;
+    this.card = undefined;
+    this.focus();
+    this.lastFill = `${o.id} ${c.program} ${c.target}`;
+    if (this.phase === "connecting") this.needed = true;
+    try { await ask("prompt-fill", { tab: this.tab, prompt: c.prompt, id: o.id, sure, allow }); }
+    catch (e) { this.lastFill = ""; this.say((e as Error).message); }
+  }
+  closeCard() { this.card = undefined; this.focus(); }
+
+  private heard(n: number, worked: boolean) {
+    this.held = n;
+    if (!n) this.saving = undefined;
+    else if (!settings.offerSave) this.dropTyped();
+    else if (worked) void this.offerToSave(n);
+  }
+  /** The program that asked is done. Only success says the password was right. */
+  private judged(ok: boolean) {
+    this.lastFill = "";
+    if (!this.held || this.saving) return;
+    if (ok) void this.offerToSave(this.held); else this.dropTyped();
+  }
+  private async offerToSave(n: number) {
+    const r = await ask<Omit<Typed, "prompt"> | null>("prompt-typed", { tab: this.tab, prompt: n }).catch(() => null);
+    this.held = 0;
+    if (!r || this.gone) { this.saving = undefined; return; }
+    if (settings.neverSave[`${r.program} ${r.target}`]) return this.dropTyped();
+    this.saving = { ...r, prompt: n };
+    this.layoutSoon();
+  }
+  async saveTyped() {
+    const k = this.saving;
+    if (!k) return;
+    if (!k.exists) { this.needVault?.(); return; } // the card stays, and knows once there is one
+    this.saving = undefined;
+    const name = this.conn && k.program === "ssh" ? this.conn.name : k.target === "localhost" ? `${k.program} on this Mac` : k.target;
+    try { await ask("prompt-save", { tab: this.tab, prompt: k.prompt, id: k.id, name }); this.say(k.id ? `Updated “${k.name}” in the vault` : `Saved in the vault as “${name}”`); this.saved?.(); }
+    catch (e) { this.say((e as Error).message); }
+    this.focus();
+  }
+  dropTyped() { this.held = 0; this.saving = undefined; void ask("prompt-drop", { tab: this.tab }); if (this.visible) this.focus(); }
+  needVault?: () => void; saved?: () => void;
+
   get remote() { return this.target.kind !== "local"; }
   get conn() { return this.target.kind === "saved" ? this.target.conn : undefined; }
   /** The program that signs in. A saved command has no sign-in Relay can recognise. */
@@ -177,7 +299,10 @@ export class Session {
     this.recorder.marked = false;
     this.asking = undefined;
     this.phase = this.through ? "connecting" : this.remote ? "live" : "starting";
-    const q = new URLSearchParams({ token, kind: this.target.kind, cols: String(this.term.cols), rows: String(this.term.rows) });
+    this.tab = `${this.id}.${++dialsMade}`;
+    this.card = this.saving = this.gift = undefined;
+    this.prompt = this.held = 0; this.lastFill = this.remoteAt = "";
+    const q = new URLSearchParams({ token, tab: this.tab, kind: this.target.kind, cols: String(this.term.cols), rows: String(this.term.rows) });
     if (this.target.kind === "saved" || this.target.kind === "signin") q.set("id", this.target.conn.id);
     if (this.target.kind === "host") q.set("host", this.target.host);
     if (settings.keepPrompt) q.set("keep", "1");
@@ -198,6 +323,8 @@ export class Session {
       if (typeof e.data === "string") {
         const m = JSON.parse(e.data);
         if (m.t === "hello") { if (!this.remote) { this.phase = "live"; this.plain = !m.integrated; } }
+        else if (m.t === "prompt") void this.prompted(m.n ?? 0);
+        else if (m.t === "held") this.heard(m.n ?? 0, !!m.worked);
         else if (m.t === "exit") end(m.code);
         else if (m.t === "failed") end(-1, m.error);
         return;
@@ -231,6 +358,8 @@ export class Session {
     if (!/^\x1b\[[?>\d;]*[Rcn]$/.test(d) && !d.startsWith("\x1b]")) {
       if (this.phase === "connecting") this.needed = true;
       if (this.offer && d.includes("\r")) this.declineBlocks();
+      this.card = undefined;
+      this.lookups++;
       this.follow();
     }
     this.send(d);
@@ -242,6 +371,7 @@ export class Session {
     if (this.authed) return;
     this.authed = true;
     this.asking = undefined;
+    this.judged(true);
     this.attempt = 0;
     this.phase = "live";
     if (this.recorder.cur) this.recorder.cur.startedAt = this.since = Date.now();
@@ -320,7 +450,7 @@ export class Session {
     await this.recorder.end(code);
     this.command = this.away = this.user = this.dialled = "";
     this.offer = this.plain = false;
-    this.asking = undefined;
+    this.asking = this.card = this.saving = this.gift = undefined;
     const was = this.phase;
     this.phase = "ended";
     if (this.authed) this.droppedAt = Date.now();
@@ -412,6 +542,7 @@ export class Session {
     const t0 = performance.now(), v = this.views.get(r)!;
     this.command = "";
     this.above = "";
+    this.judged(r.exitCode === 0);
     if (this.dialled) { this.dialled = ""; this.offer = this.plain = false; }
     if (!r.command && !r.lines) { v.el.remove(); this.views.delete(r); } // `clear`
     else {
@@ -696,7 +827,7 @@ export class Session {
     this.quiet = performance.now();
     if (this.queued || !this.visible) return;
     this.queued = true;
-    requestAnimationFrame(() => { this.queued = false; this.followLog(); this.lookAtLogin(); this.layout(); });
+    requestAnimationFrame(() => { this.queued = false; this.followLog(); this.lookAtLogin(); this.lookRemotely(); this.layout(); });
   }
   private lookAtLogin() {
     if (this.phase !== "connecting" || this.through !== "ssh") return;

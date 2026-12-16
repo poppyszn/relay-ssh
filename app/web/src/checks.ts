@@ -2,6 +2,7 @@
 // rules; this covers what only a running web view can show, such as speed, scrolling and drawing.
 import { app } from "./app.svelte";
 import { ask } from "./control";
+import { vault } from "./vault.svelte";
 import type { Rec } from "./session/recorder";
 import type { Session } from "./session/session.svelte";
 
@@ -381,6 +382,132 @@ const all: Record<string, () => Promise<unknown>> = {
     must(!document.querySelector(".side"), "the sidebar is still there");
     app.select(first);
     same(first.recs.filter((r) => r.command).length, 1, "typing in the sidebar reached the shell");
+  },
+
+  async vault() {
+    const until = async (what: string, ok: () => unknown) => { for (const end = Date.now() + 10000; !ok(); await sleep(20)) must(Date.now() < end, `never: ${what}`); };
+    const side = <T extends HTMLElement>(q: string) => document.querySelector<T>(`.side ${q}`)!;
+    const set = (i: HTMLInputElement, v: string) => { must(i, "no field"); i.value = v; i.dispatchEvent(new Event("input", { bubbles: true })); };
+    const field = (label: string) => [...document.querySelectorAll(".side label, .side .label")].find((x) => x.textContent!.trim().startsWith(label))!.querySelector("input")!;
+    const press = (key: string, mod: KeyboardEventInit = {}, at: Element = document.activeElement!) => at.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...mod }));
+    const passwords = (...values: string[]) => document.querySelectorAll<HTMLInputElement>(".side input[type=password]").forEach((i, n) => set(i, values[n]));
+    const live = (s: Session, rows: number) => (s.term ? s.liveText(rows) : "");
+    const card = () => $(".card"), says = () => card()?.textContent ?? "";
+    const master = "correct horse battery";
+
+    const s = await fresh();
+    await exec(s, "PATH=$RELAY_SSH_HOME/../../app/testdata/bin:$PATH");
+    app.do("vault");
+    await until("the form", () => /Create your vault/.test(side("h2")?.textContent ?? ""));
+    passwords("short", "short"); press("Enter", { metaKey: true }, side("form")); await sleep(50);
+    must(/at least 12/.test(side("[role=alert]").textContent!), "a short master password was accepted");
+    passwords(master, master); press("Enter", { metaKey: true }, side("form"));
+    await until("an empty vault", () => /No entries yet/.test(side(".list")?.textContent ?? ""));
+
+    // A password that is typed and works is offered for saving; a wrong one isn't.
+    let t = app.open({ kind: "host", host: "locked" });
+    await until("the prompt", () => /password: $/.test(live(t, 3)));
+    await sleep(400);
+    t.term.input("wrong\r");
+    await until("a second prompt", () => /try again/.test(live(t, 5)) && /password:\s*$/.test(live(t, 1)));
+    await sleep(300);
+    must(!t.saving && !card(), "a wrong password was offered");
+    t.term.input("open-sesame\r");
+    await until("the offer to save", () => /Save this password/.test(says()));
+    must(!t.term.buffer.active.getLine(0)?.translateToString().includes("sesame"), "the password is on the page");
+    press("Enter", { metaKey: true });
+    await until("the entry", () => vault.state.entries.length === 1);
+    same(vault.state.entries[0].uses.map((u) => [u.program, u.targets]), [["ssh", ["me@locked"]]], "what it is for");
+    app.close(t, true);
+
+    // The next time it is offered, and only Return, after a moment, fills it.
+    t = app.open({ kind: "host", host: "locked" });
+    await until("the card", () => t.card?.open);
+    press("Enter"); await sleep(50);
+    must(t.card?.open && !t.phase.includes("live"), "a key already on its way filled it");
+    must(/checked: the prompt comes from ssh/.test(says()) && !says().includes("sesame"), says());
+    await sleep(450);
+    press("Enter");
+    await until("the login", () => t.phase === "live");
+    must(!t.saving, "it offered to save what it filled");
+
+    // On the server only the words are there: nothing is offered until the entry allows it, and then ⌘⇧↵ is needed.
+    await until("the prompt there", () => t.offer);
+    t.declineBlocks();
+    const ask = "printf '[sudo] password for me: '; read x; echo \"got ${#x}\"\r";
+    t.focus();
+    t.send(ask); await sleep(900);
+    must(!t.card?.open, "offered on a server without leave");
+    t.send("\r"); await until("its end", () => /got 0/.test(live(t, 5)));
+    const e = vault.state.entries[0];
+    await vault.run("vault-save", { entry: { ...e, remote: true, uses: [...e.uses, { program: "sudo", targets: ["locked"] }] }, secret: "" });
+    t.send(ask);
+    await until("the card for sudo", () => t.card?.open);
+    must(/can't check this prompt/.test(says()), says());
+    await sleep(450); press("Enter"); await sleep(200);
+    must(t.card?.open, "Return filled a prompt on a server");
+    press("Enter", { metaKey: true, shiftKey: true });
+    await until("the answer", () => /got 11/.test(live(t, 5)));
+    app.close(t, true); app.select(s);
+
+    // A program on this Mac. Typing puts the card away, and the keys go to the program.
+    s.send("sudo echo it ran\r");
+    await until("a prompt without a card", () => /Password:\s*$/.test(live(s, 1)));
+    await sleep(300);
+    must(!s.card?.open, "an entry for something else was offered");
+    app.do("fill");
+    await until("the list", () => s.card?.choosing);
+    await sleep(450); press("Enter"); await sleep(50);
+    must(/can't|another host|something else|doesn't/.test(says()), `no warning: ${says()}`);
+    s.term.input("local-one\r");
+    await until("the offer", () => s.saving);
+    must(/sudo on this Mac/.test(says()), says());
+    press("Enter", { metaKey: true });
+    await until("two entries", () => vault.state.entries.length === 2);
+    s.send("sudo echo it ran\r");
+    await until("its card", () => s.card?.open);
+    s.term.input("x");
+    await sleep(50);
+    must(!s.card, "typing left the card there");
+    s.term.input("\x7flocal-one\r");
+    await until("that it ran", () => s.recs.at(-1)?.command === "sudo echo it ran" && s.recs.at(-1)?.exitCode === 0 && !s.running);
+    await sleep(300);
+    must(!s.saving, "it offered to save what is saved already");
+
+    // A secret for one command.
+    app.do("new-entry"); await sleep(60);
+    [...document.querySelectorAll<HTMLButtonElement>(".side [role=radio]")][1].click(); await sleep(30);
+    set(field("Name"), "app role"); set(field("Variable name"), "PGPASSWORD"); set(field("Value"), "s3cret"); set(field("May be used with"), "printenv");
+    press("Enter", { metaKey: true }, side("form"));
+    await until("three entries", () => vault.state.entries.length === 3 && !vault.editing);
+    await app.give(vault.state.entries.find((x) => x.name === "app role")!);
+    await sleep(30);
+    must(/PGPASSWORD goes to your next command/.test($(".note")?.textContent ?? ""), `it doesn't say what will happen: ${s.notice}`);
+    same(text(await exec(s, "printenv PGPASSWORD | wc -c")).trim(), "7", "the variable's length");
+    await until("the note to go", () => !s.gift);
+    same((await exec(s, "printenv PGPASSWORD")).exitCode, 1, "a second command's exit code");
+
+    // Locked, it says so; opened, it carries on.
+    app.do("vault-lock");
+    await until("the lock", () => !vault.state.unlocked);
+    t = app.open({ kind: "host", host: "locked" });
+    await until("the locked card", () => /vault is locked/.test(says()));
+    app.do("vault");
+    await until("the question", () => side("input[type=password]"));
+    passwords("not the right one"); press("Enter", {}, side("form"));
+    await until("the refusal", () => /That isn't the master password/.test(side("[role=alert]")?.textContent ?? ""));
+    passwords(master); press("Enter", {}, side("form"));
+    await until("the entry", () => t.card?.open && !t.card.locked);
+    t.term.focus(); press("Escape"); await sleep(50);
+    must(!t.card, "Escape left the card there");
+    app.close(t, true);
+    vault.resetting = true; await sleep(50);
+    press("Backspace", { metaKey: true }); await sleep(50);
+    must(vault.state.exists, "reset without the words");
+    set(document.querySelector<HTMLInputElement>(".dialog input")!, "reset vault"); await sleep(30);
+    press("Backspace", { metaKey: true });
+    await until("the reset", () => !vault.state.exists);
+    app.do("sidebar");
   },
 
   async typedSsh() {

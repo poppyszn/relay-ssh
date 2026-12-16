@@ -28,7 +28,8 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	server.Resolve, server.Handle = c.resolve, c.handle
+	server.Resolve, server.Handle, c.terms = c.resolve, c.handle, server
+	c.openVault(func() { server.Tell("vault", "locked") })
 	dist, err := fs.Sub(assets, "web/dist")
 	if err != nil {
 		log.Fatal(err)
@@ -74,6 +75,9 @@ func main() {
 	c.pickKey = func(dir string) (string, error) {
 		return app.Dialog.OpenFile().SetTitle("Choose a private key").SetDirectory(dir).CanChooseFiles(true).ShowHiddenFiles(true).PromptForSingleSelection()
 	}
+	for _, away := range []events.ApplicationEventType{events.Common.SystemWillSleep, events.Common.ScreenLocked} {
+		app.Event.OnApplicationEvent(away, func(*application.ApplicationEvent) { go c.vault.Lock() })
+	}
 	app.Menu.Set(menu(app, func(id string) { server.Tell("menu", id) }))
 	w := app.Window.NewWithOptions(application.WebviewWindowOptions{
 		Title: "Relay", URL: page,
@@ -111,6 +115,7 @@ func menu(app *application.App, do func(id string)) *application.Menu {
 	add(shell, "Copy Command", "copy-command", "Cmd+Shift+C")
 	add(shell, "Copy Output", "copy-output", "Cmd+Alt+C")
 	add(shell, "Run Again", "run-again", "")
+	add(shell, "Password from the Vault…", "fill", "Cmd+Shift+L")
 	add(shell, "Clear Session", "clear", "Cmd+Shift+K")
 	shell.AddSeparator()
 	add(shell, "Close Tab", "close-tab", "Cmd+W")
@@ -126,6 +131,8 @@ func menu(app *application.App, do func(id string)) *application.Menu {
 	add(view, "Keyboard Shortcuts", "shortcuts", "Cmd+/")
 	add(view, "Show or Hide Sidebar", "sidebar", "Cmd+J")
 	add(view, "Connections", "connections", "Cmd+Alt+2")
+	add(view, "Vault", "vault", "Cmd+Alt+3")
+	add(view, "Lock Vault", "vault-lock", "Cmd+L")
 	view.AddSeparator()
 	add(view, "Switch View and Original", "view", "Cmd+R")
 	add(view, "Previous Command", "prev-command", "Cmd+Up")

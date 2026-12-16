@@ -44,8 +44,9 @@ Also:
 
 - `internal/term`: PTY sessions, the guarded loopback socket, the shell markers. `internal/config`, `paths`,
   `sshconfig`: saved connections and the ssh config generated from them. `internal/connections`: changing and
-  importing them.
-- `app/`: the window, the menu, and what the page may ask Go for (`core.go`, `connections.go`). `app/web/src/session`: one tab;
+  importing them. `internal/vault`: the encrypted file and what each entry may be used for.
+- `app/`: the window, the menu, and what the page may ask Go for (`core.go`, `connections.go`,
+  `vault.go`; `prompt.go` works out which program is asking for a password). `app/web/src/session`: one tab;
   `recorder.ts` and `harvest.ts` turn finished output into page records. `app/web/src/views`: tables, logs, JSON,
   YAML and Markdown (`detect.ts` decides, `show.svelte.ts` swaps them in). `app/web/src/ui`: everything around it.
 - `make run` builds and opens "Relay Preview", separate from the installed app.

@@ -9,6 +9,7 @@
   import QuickOpen from "./QuickOpen.svelte";
   import SessionView from "./SessionView.svelte";
   import Shortcuts from "./Shortcuts.svelte";
+  import { vault } from "../vault.svelte";
   import Tabs from "./Tabs.svelte";
 
   $effect.pre(() => {
@@ -25,6 +26,9 @@
   }
   app.open();
   void app.load();
+  void vault.load();
+  let reset = $state("");
+  $effect(() => { if (!vault.resetting) reset = ""; });
 </script>
 
 <svelte:document {oncopycapture} />
@@ -53,6 +57,16 @@
   <Dialog title={`Delete ${c.name}?`} action="Delete" keys="⌘⌫" confirm={() => app.remove(c)}>
     <p>This removes the saved connection. Open tabs stay open, and no key or known host is touched.</p>
   </Dialog>
+{:else if vault.deleting}
+  {@const e = vault.deleting}
+  <Dialog title={`Delete ${e.name}?`} action="Delete" keys="⌘⌫" confirm={() => app.removeEntry(e)}>
+    <p>Relay won't offer it at prompts or pass it to commands again. The password itself still works wherever it is used.</p>
+  </Dialog>
+{:else if vault.resetting}
+  <Dialog title="Reset the vault?" action="Reset vault" keys="⌘⌫" off={reset !== "reset vault"} confirm={() => { if (reset === "reset vault") void app.resetVault(reset); }}>
+    <p>This deletes every entry on this Mac and the master password. It can't be undone. Saved connections and keys aren't touched.</p>
+    <label class="ui">Type “reset vault” to confirm<input bind:value={reset} spellcheck="false" autocomplete="off" {@attach (i) => { setTimeout(() => i.focus()); }} /></label>
+  </Dialog>
 {:else if app.importing}
   <Import />
 {/if}
@@ -77,6 +91,9 @@
   .window { height: 100%; display: flex; flex-direction: column; }
   .body { position: relative; flex: 1; min-height: 0; display: flex; }
   main { position: relative; flex: 1; min-width: 0; }
+  label { display: flex; flex-direction: column; gap: 4px; }
+  label input { all: unset; background: var(--bg); border-radius: 4px; padding: 6px 10px; font: 400 13px/20px var(--mono); color: var(--text); user-select: text; -webkit-user-select: text; }
+  label input:focus { outline: 1px solid var(--accent); }
   .busy { display: flex; gap: 12px; color: var(--text); }
   .busy code { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .busy .name { flex: none; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
