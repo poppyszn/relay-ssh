@@ -76,7 +76,9 @@ export class Session {
   private needed = false; // the login needed something typed
   private quiet = 0;
   private tick = 0;
-  private attempt = 0;
+  private attempt = 0; // automatic reconnects since the last login
+  private droppedAt = 0;
+  private agreed = false; // blocks were turned on in this tab, so a reconnect doesn't ask again
   private gone = false;
 
   constructor(public target: Target) {
@@ -205,8 +207,8 @@ export class Session {
     if (this.recorder.cur) this.recorder.cur.startedAt = this.since = Date.now();
     this.quiet = performance.now();
     const wanted = this.target.kind === "ssh" && this.target.conn.blocks !== "off";
-    if (this.target.kind === "ssh" && this.target.conn.blocks === "off") { this.plain = true; return; }
-    const always = wanted && (settings.blocks[(this.target as { conn: Connection }).conn.id] || (this.target as { conn: Connection }).conn.blocks === "on");
+    if (this.target.kind === "ssh" && this.target.conn.blocks === "off" && !this.agreed) { this.plain = true; return; }
+    const always = this.agreed || wanted && (settings.blocks[(this.target as { conn: Connection }).conn.id] || (this.target as { conn: Connection }).conn.blocks === "on");
     // The server's greeting is done once the cursor rests after some text and nothing more arrives.
     const wait = setInterval(() => {
       if (this.gone || this.phase !== "live" || this.recorder.marked) return clearInterval(wait);
@@ -222,6 +224,7 @@ export class Session {
   async turnOnBlocks(always: boolean) {
     if (always && this.target.kind === "ssh") { settings.blocks[this.target.conn.id] = true; save(); }
     this.offer = this.plain = false;
+    this.agreed = true;
     const { line } = await ask<{ line: string }>("blocks");
     this.recorder.cutHere();
     this.send(line + "\r");
@@ -236,10 +239,12 @@ export class Session {
     await this.recorder.end(code);
     this.command = "";
     this.offer = this.plain = false;
-    const was = this.phase;
+    const was = this.phase, refused = /permission denied|too many authentication failures/i.test(tail);
     this.phase = "ended";
+    if (this.authed) this.droppedAt = Date.now();
     if (!this.remote) this.ending = message ? { why: "failed", code, message } : { why: "exited", code };
-    else if (!this.authed) this.ending = { why: "failed", code, message: message || (/permission denied|too many authentication failures/i.test(tail) ? "login" : "reach") };
+    else if (!this.authed && this.attempt && !message && !this.needed && !refused) this.drop(); // still unreachable: the next try waits longer
+    else if (!this.authed) this.ending = { why: "failed", code, message: message || (refused ? "login" : "reach") };
     else if (code === 255 && was === "live") this.drop();
     else this.ending = { why: "closed", code };
     if (!this.visible) this.unseen = code ? "failed" : "done";
@@ -249,18 +254,24 @@ export class Session {
   /** Tries again by itself only when the login asked for nothing. */
   private drop() {
     const left = this.needed || this.attempt >= RETRIES.length ? 0 : RETRIES[this.attempt];
-    this.ending = { why: "dropped", at: Date.now(), attempt: this.attempt + 1, left };
+    this.ending = { why: "dropped", at: this.droppedAt, attempt: this.attempt + 1, left };
   }
 
-  stopRetrying() { if (this.ending?.why === "dropped") this.ending.left = 0; }
-  retry() { if (this.phase === "ended") { this.term.reset(); this.connect(); this.follow(); this.focus(); } }
+  stopRetrying() { if (this.ending?.why === "dropped") { this.ending.left = 0; this.attempt = 0; } }
+  retry(byItself = false) {
+    if (this.phase !== "ended") return;
+    const typing = /^(INPUT|BUTTON)$/.test(document.activeElement?.tagName ?? "");
+    const counting = this.ending?.why === "dropped" && this.ending.left > 0;
+    this.attempt = byItself || counting ? this.attempt + 1 : 0;
+    this.term.reset();
+    this.connect();
+    this.follow();
+    if (!byItself || (this.visible && !typing)) this.focus(); // a reconnect must not take the keyboard from a dialog
+  }
 
   private everySecond() {
     this.now = Date.now();
-    if (this.ending?.why === "dropped" && this.ending.left > 0 && --this.ending.left === 0) {
-      this.attempt++;
-      this.retry();
-    }
+    if (this.ending?.why === "dropped" && this.ending.left > 0 && --this.ending.left === 0) this.retry(true);
     const r = this.recorder.cur;
     if (r && this.recorder.running) this.caption(r);
     this.onTick?.();
@@ -670,7 +681,7 @@ export class Session {
 
   // --- find ------------------------------------------------------------------------------------
 
-  private liveText(rows: number) {
+  liveText(rows: number) {
     const b = this.term.buffer.normal, end = this.recorder.used();
     return Array.from({ length: Math.min(rows, end) }, (_, i) => b.getLine(end - 1 - i)?.translateToString(true) ?? "").reverse().join("\n");
   }

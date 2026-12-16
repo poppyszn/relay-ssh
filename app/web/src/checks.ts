@@ -219,6 +219,47 @@ const all: Record<string, () => Promise<unknown>> = {
     app.close(h);
   },
 
+  // The ssh here is app/testdata/bin/ssh, a stand-in that opens a shell on this machine.
+  async ssh() {
+    await app.load();
+    const to = (name: string) => app.open({ kind: "ssh", conn: app.connections.find((c) => c.name === name)! });
+    const until = async (what: string, ok: () => unknown, ms = 8000) => { for (const end = Date.now() + ms; !ok(); await sleep(20)) must(Date.now() < end, `never: ${what}`); };
+    const s = to("web");
+    same(s.phase, "connecting", "phase");
+    await until("offer", () => s.offer).catch((e) => { throw new Error(`${e.message} ${s.phase} ${JSON.stringify(s.ending)} ${JSON.stringify(s.liveText(10))}`); });
+    must(/Welcome/.test(s.liveText(10)), "the greeting is missing");
+    const ready = new Promise<void>((r) => { s.onReady = r; });
+    await s.turnOnBlocks(false);
+    await ready;
+    same(text(await exec(s, "echo over there")), "over there", "a remote command");
+    same((await exec(s, "false")).exitCode, 1, "a remote exit code");
+
+    // The server stays away for longer than the first try, so the second has to follow by itself.
+    s.send("touch $RELAY_SSH_HOME/down; exit 255\r");
+    await until("the drop", () => s.ending?.why === "dropped");
+    const at = (s.ending as { at: number }).at;
+    await until("a second try", () => s.ending?.why === "dropped" && s.ending.attempt === 2);
+    same((s.ending as { at: number }).at, at, "when it dropped");
+    const back = new Promise<void>((r) => { s.onReady = r; });
+    await exec(app.tabs[0], "rm $RELAY_SSH_HOME/down");
+    await back;
+    must(!s.offer && s.integrated, "it asked about blocks again");
+    must(s.recs.some((r) => r.kind === "command" && text(r) === "over there"), "the earlier output is gone");
+    s.send("exit\r");
+    await until("the end", () => s.ending?.why === "closed");
+
+    const d = to("denied");
+    await until("the refusal", () => d.phase === "ended");
+    must(d.ending?.why === "failed" && d.ending.message === "login", `ending ${JSON.stringify(d.ending)}`);
+
+    const p = to("web");
+    await until("offer", () => p.offer);
+    p.declineBlocks();
+    p.send("echo plain\r");
+    await until("plain output", () => /^plain$/m.test(p.liveText(20)));
+    must(p.plain, "it doesn't say the terminal is plain");
+  },
+
   async typing() {
     const s = await fresh(), stop = lag(), p = exec(s, "yes 'some heavy output that keeps going'");
     await sleep(1500);

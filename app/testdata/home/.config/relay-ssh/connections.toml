@@ -1,0 +1,15 @@
+version = 1
+
+[[profile]]
+name = "web"
+host = "192.0.2.1"
+user = "me"
+port = 22
+auth = "agent"
+
+[[profile]]
+name = "denied"
+host = "192.0.2.2"
+user = "me"
+port = 22
+auth = "agent"

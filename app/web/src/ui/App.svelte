@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { app } from "../app.svelte";
+  import { app, label } from "../app.svelte";
   import { elapsed, plural } from "../format";
   import { isLight, settings } from "../settings.svelte";
   import Dialog from "./Dialog.svelte";
@@ -45,7 +45,7 @@
 
 {#if app.closing}
   {@const s = app.closing}
-  <Dialog title={`Close the tab “${s.remote ? s.name : s.cwd}”?`} action="Close and stop" keys="⌘⌫" confirm={() => app.close(s, true)}>
+  <Dialog title={`Close the tab “${label(s, true).name}”?`} action="Close and stop" keys="⌘⌫" confirm={() => app.close(s, true)}>
     <p><code>{s.command}</code> is still running ({elapsed(s.now - s.since)}). Closing the tab stops it.</p>
   </Dialog>
 {:else if app.quitting}
@@ -55,7 +55,7 @@
       {:else}Quitting closes {plural(app.remote.length, "SSH session")}.{/if}
     </p>
     {#each app.busy as s (s.id)}
-      <div class="busy"><span>{s.remote ? s.name : s.cwd}</span><code>{s.command}</code><span class="ui">{elapsed(s.now - s.since)}</span></div>
+      <div class="busy"><span class="name">{label(s, true).name}</span><code>{s.command}</code><span class="ui">{elapsed(s.now - s.since)}</span></div>
     {/each}
   </Dialog>
 {/if}
@@ -65,5 +65,6 @@
   main { position: relative; flex: 1; min-height: 0; }
   .busy { display: flex; gap: 12px; color: var(--text); }
   .busy code { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .busy .name { flex: none; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .busy .ui { margin-left: auto; white-space: nowrap; }
 </style>

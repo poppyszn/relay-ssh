@@ -298,7 +298,8 @@ If neither method in section 3 passes, we stop and reconsider before any other w
 ### What the prototype showed (2026-12-16)
 
 It passes, using **Snapshot**. The parser pauses at the D marker while the finished rows are read, so the
-stream never has to be split, and Swap was not needed. The code and the checks are in `prototype/`.
+stream never has to be split, and Swap was not needed. The prototype is gone; its checks live on in
+`app/web/src/checks.ts` (`make checks`).
 
 | Test | Result on the owner's Mac |
 |---|---|
@@ -322,6 +323,21 @@ What it changed in the design:
 
 Still open for step 2: output from a background job that arrives at the prompt is cleared when the next
 command starts, and must be kept.
+
+### What step 2 built, and what it left
+
+Built: the session page, tabs, quick open, the command palette, find, shortcuts, quit and close questions,
+both themes, and SSH to saved connections or any host with ssh's own prompts. Blocks on a server are offered
+per session; saying yes holds for that tab, so a reconnect doesn't ask again. After a drop Relay tries five
+times (1, 2, 4, 8 and 15 seconds) and only when the login needed nothing from you. It only reads
+`connections.toml` and the ssh config the current app generated.
+
+| Left out | Comes with |
+|---|---|
+| Opening links, "Original" on a command | Step 3 |
+| Welcome note and import (2a), styled host key and 2FA prompts (4b to 4d), settings window | Step 4; until then ssh asks in the terminal, and settings are in the command palette |
+| "Ask Assistant" | Step 6 |
+| README, CONTRIBUTING, PRODUCT, release workflow and docs | The switch; they still describe the current app |
 
 ## 11. Testing
 

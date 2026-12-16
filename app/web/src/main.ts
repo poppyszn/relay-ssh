@@ -15,4 +15,5 @@ declare const __CHECKS__: boolean;
 
 await connectControl((event, value) => { if (event === "menu") app.do(value); });
 mount(App, { target: document.body });
+if (__CHECKS__) (globalThis as any).app = app;
 if (__CHECKS__ && checks) void import("./checks").then((m) => m.run(checks!));

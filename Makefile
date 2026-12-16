@@ -1,4 +1,8 @@
 APP := build/Relay-Preview.app
+ifeq ($(shell uname),Darwin)
+export CGO_CFLAGS := -O2 -g -mmacosx-version-min=14.0
+export CGO_LDFLAGS := -O2 -g -mmacosx-version-min=14.0
+endif
 
 .PHONY: help web run app test check checks clean
 
@@ -35,7 +39,8 @@ check: web ## The gate before any "done": format, vet, types, rules, tests
 checks: app/web/node_modules ## Drive the real window and shell; make checks ONLY=find,tabs
 	cd app/web && npx vite build --mode dev --logLevel warn
 	go build -tags production,dev -o build/relay-dev ./app
-	RELAY_CHECKS=$(or $(ONLY),all) ./build/relay-dev | tee build/checks.txt; grep -q "DONE all passed" build/checks.txt
+	@rm -rf build/home && cp -R app/testdata/home build/home
+	PATH="$(CURDIR)/app/testdata/bin:$$PATH" RELAY_SSH_HOME=$(CURDIR)/build/home RELAY_CHECKS=$(or $(ONLY),all) ./build/relay-dev | tee build/checks.txt; grep -q "DONE all passed" build/checks.txt
 
 clean: ## Remove build output
 	rm -rf build app/web/dist/*

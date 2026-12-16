@@ -7,7 +7,7 @@ export function duration(ms: number): string {
 
 /** Whole seconds, for something still going. */
 export function elapsed(ms: number): string {
-  const s = Math.floor(ms / 1000), m = Math.floor(s / 60), h = Math.floor(m / 60);
+  const s = Math.max(0, Math.floor(ms / 1000)), m = Math.floor(s / 60), h = Math.floor(m / 60);
   if (h) return `${h}h ${m % 60}m`;
   if (m) return `${m}m ${s % 60}s`;
   return `${s}s`;

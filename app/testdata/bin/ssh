@@ -1,0 +1,10 @@
+#!/bin/bash
+# Stands in for ssh in `make checks`: it never opens a connection, only a shell on this machine.
+name="${*: -1}"
+case $name in
+  denied) echo "me@192.0.2.2: Permission denied (publickey)."; exit 255 ;;
+  relay.invalid) echo "ssh: Could not resolve hostname relay.invalid: not known"; exit 255 ;;
+esac
+[ -e "$RELAY_SSH_HOME/down" ] && { echo "ssh: connect to host 192.0.2.1 port 22: Operation timed out"; exit 255; }
+printf '\033]7771;auth\007Welcome to %s\n\n' "$name"
+cd /usr && PS1='me@web:\w$ ' HISTFILE='' BASH_SILENCE_DEPRECATION_WARNING=1 exec /bin/bash --norc -i

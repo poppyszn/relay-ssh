@@ -31,9 +31,18 @@ Also:
 
 ## How to work
 
-- **Test first** for anything that will be kept. `prototype/` is throwaway and exempt.
+- **Test first** for anything that will be kept.
 - **Hermetic tests.** Use temporary folders, never the real home. Never open a network connection or run `ssh`.
 - **Atomic writes** for anything that could lock the user out of their hosts: temp file, then rename.
 - **Conventional commits**, one per task.
 - Until the switch, the new app uses its own data folder through `RELAY_SSH_HOME`.
-- Run the checks and read their output before saying something is done.
+- Run the checks and read their output before saying something is done: `make check` is the gate, and
+  `make checks` drives the real window (`ONLY=ssh,find` for some). Its `ssh` is a stand-in.
+
+## Where things are
+
+- `internal/term`: PTY sessions, the guarded loopback socket, the shell markers. `internal/config`, `paths`,
+  `sshconfig`: reading saved connections.
+- `app/`: the window, the menu, and what the page may ask Go for (`core.go`). `app/web/src/session`: one tab;
+  `recorder.ts` and `harvest.ts` turn finished output into page records. `app/web/src/ui`: everything around it.
+- `make run` builds and opens "Relay Preview", separate from the installed app.
