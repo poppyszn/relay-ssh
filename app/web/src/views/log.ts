@@ -8,7 +8,9 @@ export interface Entry {
   level: Level;
   word: string; // the level as printed
   from: number; // where the message starts in the line
-  message?: string; // for JSON, put together from its fields
+  message?: string; // for JSON
+  fields?: string; // and the rest of it
+  source?: string; // which process or container said it, as pm2 and docker compose print
   more: number; // lines after it that belong to it, such as a stack trace
   times: number; // how often it was printed in a row, when only the time differs
 }
@@ -26,8 +28,21 @@ const level = (w: string): Level => {
   return c === "t" ? "trace" : c === "d" ? "debug" : c === "i" || c === "n" ? "info" : c === "w" ? "warn" : "error";
 };
 
-/** The time and level a line starts with, if it has any. */
-export function head(line: string): Omit<Entry, "line" | "more" | "times"> | undefined {
+type Head = Omit<Entry, "line" | "more" | "times">;
+// "6|api  | ", as pm2 prints, and "web-1  | ", as docker compose does. A name without a number could be anything,
+// so it counts only before something that starts an entry by itself.
+const TAG = /^(\d+\|[^|]{1,64}?|[\w.-]{1,64}[-_]\d+)\s*\| ?/, NAME = /^([A-Za-z][\w.-]{0,63})\s+\| /;
+
+/** The source, time and level a line starts with, if it has any. */
+export function head(line: string): Head | undefined {
+  const t = TAG.exec(line), tag = t ?? NAME.exec(line);
+  if (!tag) return untagged(line);
+  const rest = line.slice(tag[0].length), h = untagged(rest);
+  if (h) return { ...h, from: h.from + tag[0].length, source: tag[1] };
+  if (t && rest.trim() && !/^(\s|at |Caused by|[}\])])/.test(rest)) return { time: "", level: "", word: "", from: tag[0].length, source: tag[1] };
+}
+
+function untagged(line: string): Head | undefined {
   if (line.charCodeAt(0) === 123) return json(line);
   const k = KLOG.exec(line);
   if (k) return { time: k[2], level: level(k[1] === "F" ? "e" : k[1]), word: { I: "INFO", W: "WARN", E: "ERROR", F: "FATAL" }[k[1]]!, from: k[0].length };
@@ -43,7 +58,7 @@ export function head(line: string): Omit<Entry, "line" | "more" | "times"> | und
 }
 
 const pick = (o: Record<string, unknown>, names: string[]) => names.find((n) => o[n] !== undefined && o[n] !== null);
-function json(line: string): ReturnType<typeof head> {
+function json(line: string): Head | undefined {
   let o: Record<string, unknown>;
   try { o = JSON.parse(line); } catch { return; }
   const t = pick(o, ["time", "ts", "timestamp", "@timestamp", "datetime", "date"]), l = pick(o, ["level", "severity", "lvl", "levelname", "log.level"]), m = pick(o, ["msg", "message", "event", "error"]);
@@ -55,7 +70,7 @@ function json(line: string): ReturnType<typeof head> {
   }
   if (l) { const v = o[l]; word = (typeof v === "number" ? ["TRACE", "TRACE", "DEBUG", "INFO", "WARN", "ERROR", "FATAL"][Math.min(6, Math.floor(v / 10))] : String(v)).toUpperCase(); }
   const rest = Object.entries(o).filter(([k]) => k !== t && k !== l && k !== m).map(([k, v]) => `${k}=${typeof v === "object" ? JSON.stringify(v) : v}`);
-  return { time, level: new RegExp(`^(${WORDS})$`).test(word) ? level(word) : "", word, from: 0, message: [m ? String(o[m]) : "", ...rest].filter(Boolean).join("  ") };
+  return { time, level: new RegExp(`^(${WORDS})$`).test(word) ? level(word) : "", word, from: 0, message: m ? String(o[m]) : "", fields: rest.join("  ") };
 }
 
 /** An entry on screen, and how many like it are folded into it. */
@@ -64,6 +79,8 @@ export interface Row { at: number; times: number; until: number; more: number }
 export class Log {
   entries: Entry[] = [];
   levels = false;
+  /** Everyone who said something. One alone isn't worth a column. */
+  sources = new Set<string>();
   /** Every time is on the same day, so only the clock is shown. */
   day: string | undefined;
   private at = 0;
@@ -71,13 +88,14 @@ export class Log {
   /** Reads the lines that are new since the last call. */
   *read(lines: string[], end = lines.length): Work<this> {
     for (; this.at < end; this.at++) {
-      const i = this.at, h = head(lines[i]), last = this.entries.at(-1);
+      const i = this.at, h = head(lines[i]) ?? (/^\S+\.log last \d+ lines:$/.test(lines[i]) ? { time: "", level: "" as Level, word: "", from: 0 } : undefined), last = this.entries.at(-1);
       if (!h) {
-        if (last) last.more = i - last.line;
+        if (last) { if (lines[i].trim()) last.more = i - last.line; }
         else if (lines[i].trim()) this.entries.push({ line: i, time: "", level: "", word: "", from: 0, more: 0, times: 1 });
         continue;
       }
       if (h.word) this.levels = true;
+      if (h.source) this.sources.add(h.source);
       const day = /^\d{4}.\d\d.\d\d/.exec(h.time)?.[0] ?? "";
       if (h.time) this.day = this.day === undefined || this.day === day ? day : "";
       this.entries.push({ line: i, ...h, more: 0, times: 1 });
@@ -91,7 +109,7 @@ export class Log {
   /** Entries to show: those the filter lets through, with repeats folded onto the first unless opened. */
   shown(lines: string[], filter: string, open: Set<number>): Row[] {
     const f = words(filter), out: Row[] = [];
-    const said = (e: Entry) => e.message ?? lines[e.line].slice(e.from);
+    const said = (e: Entry) => `${e.source ?? ""} ${e.message === undefined ? lines[e.line].slice(e.from) : `${e.message}  ${e.fields}`}`;
     let held = "", first = -1;
     this.entries.forEach((e, i) => {
       if (filter && !matches(e, lines, f)) { return; }

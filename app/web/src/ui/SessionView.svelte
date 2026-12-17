@@ -43,7 +43,7 @@
 <div class="session" hidden={!active}>
   {#if s.plain && !s.full}
     <div class="ui plain">
-      <b>Plain terminal</b><span>· shell integration is off for this session, so there are no blocks or views</span>
+      <b>Plain terminal</b><span>· blocks are off in this session, so tables and logs stay as they are printed</span>
       {#if s.server}<button onclick={() => s.turnOnBlocks(false)}>Turn on</button>{/if}
     </div>
   {/if}

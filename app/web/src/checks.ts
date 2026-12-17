@@ -696,6 +696,9 @@ const all: Record<string, () => Promise<unknown>> = {
     await until("offer", () => s.offer);
     same(s.server, "web", "the server asked about");
     must(/Turn on blocks/.test($(".panel").textContent!), "no question on the page");
+    s.term.input("echo typed past it\r"); await sleep(50);
+    must(!s.offer && !s.plain, "typing on counted as a no");
+    await until("the question once more", () => s.offer);
     let there = ready(s);
     await s.turnOnBlocks(false);
     await there;
@@ -888,6 +891,12 @@ const all: Record<string, () => Promise<unknown>> = {
     }
     for (const id of ["theme-light", "zoom-in", "theme-dark", "zoom-reset", "theme-system"]) { app.do(id); await sleep(60); }
     must(view(t), "a view was lost to a theme or size change");
+
+    // One that prints everything at once and then waits, as pm2 does.
+    const waits = exec(s, "pm2() { for i in {1..12}; do print \"6|api  | {\\\"level\\\":\\\"info\\\",\\\"message\\\":\\\"GET /$i\\\",\\\"agent\\\":\\\"${(l:400::x:)}\\\"}\"; done; sleep 2; }; pm2 logs api");
+    await sleep(1000);
+    must(view(s.recorder.cur!)?.live && /GET \/12/.test(view(s.recorder.cur!)!.el.innerText), `a log that waits isn't shown as one: ${s.liveText(3)}`);
+    await waits;
 
     // A log that is still being printed, read as it comes, then left behind by Ctrl-C.
     const running = exec(s, "for i in {1..2000}; do print \"2026-12-16T14:22:$((i % 50 + 10)).100Z $([ $((i % 9)) = 0 ] && echo ERROR || echo INFO) request $i\"; sleep .01; done");

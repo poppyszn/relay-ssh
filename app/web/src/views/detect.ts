@@ -45,12 +45,13 @@ export function detect(command: string, lines: string[], dropped = 0): { kind: V
   const md = dropped ? undefined : isMarkdown(command, text);
   if (md) return { kind: "markdown", sure: true };
 
-  const heads = text.map(head), timed = heads.filter((h) => h?.time).length, levelled = heads.filter((h) => h?.word).length;
+  const heads = text.map(head), timed = heads.filter((h) => h?.time).length, levelled = heads.filter((h) => h?.word).length, tagged = heads.filter((h) => h?.source).length;
   // A stack trace or a wrapped message can outnumber the lines that start an entry.
   const own = text.filter((l, i) => heads[i] || !/^(\s|at |Caused by|goroutine |Traceback|\S+\.go:|\S+\(.*\)$|[}\])]|$)/.test(l)).length;
   const logs = /^(journalctl|dmesg|stern)$/.test(name) || /\blogs?\b/.test(last);
   if (timed >= 3 && timed >= own * 0.8) return { kind: "log", sure: true };
   if (logs && (timed >= 2 || levelled >= 2) && timed + levelled >= own * 0.5) return { kind: "log", sure: true };
+  if (logs && tagged >= 2 && tagged >= own * 0.5) return { kind: "log", sure: true };
   if (levelled >= 5 && levelled >= own * 0.8) return { kind: "log", sure: false };
   if (dropped) return; // the beginning is gone, so no header and no whole document
 

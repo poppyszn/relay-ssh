@@ -152,7 +152,7 @@ describe("logs", () => {
     ['{"level":"error","ts":1797430927.5,"msg":"failed","code":7}', "2026-12-16 14:22:07.500", "ERROR"],
     ["10:15 standup with the team", undefined, undefined],
   ])("%s", (line, time, word) => { const h = head(line); expect([h?.time, h?.word]).toEqual([time, word]); });
-  test("a JSON line becomes a sentence", () => expect(head('{"level":"error","ts":1,"msg":"failed","code":7,"who":{"id":1}}')!.message).toBe('failed  code=7  who={"id":1}'));
+  test("a JSON line becomes a sentence", () => expect(head('{"level":"error","ts":1,"msg":"failed","code":7,"who":{"id":1}}')).toMatchObject({ message: "failed", fields: 'code=7  who={"id":1}' }));
 });
 
 describe("JSON", () => {
@@ -321,4 +321,31 @@ test("colours survive being cut into cells", () => {
   expect(s.segs(2, 4, 7).map((g) => g.text)).toEqual(["t", "wo"]);
   expect(s.segs(3).map((g) => g.text)).toEqual(["x"]);
   expect(s.segs(0).map((g) => g.text)).toEqual(["ab"]);
+});
+
+const PM2 = `[TAILING] Tailing last 15 lines for [api] process (change the value with --lines option)
+/home/me/.pm2/logs/api-error.log last 15 lines:
+6|api      | IMPORTANT! Eviction policy is volatile-lru. It should be "noeviction"
+6|api      | IMPORTANT! Eviction policy is volatile-lru. It should be "noeviction"
+7|api      | Error: no such user
+7|api      |     at find (/srv/user.js:3:9)
+
+/home/me/.pm2/logs/api-out.log last 15 lines:
+6|api      | text":"Http","level":"info","message":"GET /stats 200 153ms"}
+6|api      | {"context":"Http","level":"info","message":"GET /auth/me 200 12ms","status":200,"ts":"2026-12-17T01:41:55.244Z"}
+6|api      | {"context":"Exception","level":"warn","message":"GET / 404","status":404,"ts":"2026-12-17T01:42:07.045Z"}`.split("\n");
+
+test("pm2 and docker compose say who each line is from", () => {
+  expect(detect("pm2 logs api", PM2)).toEqual({ kind: "log", sure: true });
+  const log = finish(new Log().read(PM2));
+  expect([...log.sources]).toEqual(["6|api", "7|api"]);
+  expect(log.entries.at(-1)).toMatchObject({ source: "6|api", level: "warn", time: "2026-12-17 01:42:07.045", message: "GET / 404", fields: "context=Exception  status=404" });
+  expect(log.shown(PM2, "", new Set()).map((r) => [log.entries[r.at].line, r.times, r.more])).toEqual([[0, 1, 0], [1, 1, 0], [2, 2, 0], [4, 1, 1], [7, 1, 0], [8, 1, 0], [9, 1, 0], [10, 1, 0]]);
+  expect(detect("docker compose logs", ["web-1  | ready", "db-1   | listening", "web-1  | GET /"])).toEqual({ kind: "log", sure: true });
+  expect(detect("psql -c x", [" id | level", "----+-------", "  1 | ERROR", "  2 | INFO", "(2 rows)"])?.kind).toBe("table");
+});
+
+test("the table of pm2 ls, with its line about the host", () => {
+  const ls = ["┌────┬──────┬─────┐", "│ id │ name │ ↺   │", "├────┼──────┼─────┤", "│ 6  │ api… │ 5   │", "│ 7  │ api… │ 5   │", "└────┴──────┴─────┘", "host metrics | cpu: 6.1% | ram usage: 45.1% | lo: ⇓ 0.052mb/s ⇑ 0.052mb/s |"];
+  expect(detect("pm2 ls", ls)).toEqual({ kind: "table", sure: true });
 });

@@ -18,12 +18,20 @@
   // Widths in characters, the same for every entry.
   const clock = $derived((live?.version, log.entries.reduce((w, e) => Math.max(w, log.clock(e).length), 0)));
   const word = $derived((live?.version, log.levels ? log.entries.reduce((w, e) => Math.max(w, e.word.length), 0) : 0));
-  const room = $derived(Math.max(20, frame.cols - 2 - (clock ? clock + 2 : 0) - (word ? word + 2 : 0)));
+  const from = $derived((live?.version, log.sources.size > 1 ? Math.max(...[...log.sources].map((s) => s.length)) : 0));
+  const room = $derived(Math.max(20, frame.cols - 2 - (from ? from + 2 : 0) - (clock ? clock + 2 : 0) - (word ? word + 2 : 0)));
   const said = (at: number) => { const e = log.entries[at]; return e.message ?? source.lines[e.line].slice(e.from); };
+  // The other fields of a JSON entry get what is left of the line, and all they need once opened.
+  let wide: Set<number> = $state.raw(new Set());
+  const fields = (at: number, times: number) => {
+    const e = log.entries[at], all = e.fields ?? "", left = room - said(at).length % room - 2 - (times > 1 ? 24 : 0);
+    return wide.has(at) || all.length <= left ? { text: all, cut: false } : { text: left > 12 ? all.slice(0, left - 2) : "", cut: true };
+  };
   const wrap = (length: number, width: number) => Math.max(1, Math.ceil(length / width));
   const height = (i: number) => {
     const { at, times, more } = shown[i], e = log.entries[at];
-    let n = wrap(said(at).length + (times > 1 ? 24 : 0), room);
+    const f = e.fields ? fields(at, times) : undefined;
+    let n = wrap(said(at).length + (f ? 2 + f.text.length + (f.cut ? 1 : wide.has(at) ? 3 : 0) : 0) + (times > 1 ? 24 : 0), room);
     if (more && !shut.has(at)) for (let l = e.line + 1; l <= e.line + more; l++) n += wrap(source.lines[l].length, frame.cols - 2);
     return n;
   };
@@ -35,7 +43,7 @@
   const wpx = (n: number) => `${(n * frame.cw).toFixed(2)}px`;
 </script>
 
-<div class="log" style:--time={wpx(clock + 2)} style:--word={wpx(word + 2)}>
+<div class="log" style:--time={wpx(clock + 2)} style:--word={wpx(word + 2)} style:--from={wpx(from + 2)}>
   {#if filtering}
     <Bar bind:value={filter} label="filter, such as level:warn,error timeout" close={() => { filtering = false; filter = ""; leave(); }}>
       <span>{count(shown.reduce((n, s) => n + s.times, 0))} of {plural((live?.version, log.entries.length), "entry", "entries")}</span>
@@ -43,11 +51,12 @@
   {/if}
   <Rows n={shown.length} unit={frame.ch} lines={height} {frame}>
     {#snippet row(i)}
-      {@const s = shown[i]}{@const e = log.entries[s.at]}
+      {@const s = shown[i]}{@const e = log.entries[s.at]}{@const f = e.fields ? fields(s.at, s.times) : undefined}
       <div class="entry {e.level}" data-i={i}>
         {#if clock}<span class="time" title={e.time}>{log.clock(e)}</span>{/if}
+        {#if from}<span class="from">{e.source ?? ""}</span>{/if}
         {#if word}<span class="word">{e.word}</span>{/if}
-        <span class="said">{#if e.message !== undefined}{e.message}{:else}{#each source.segs(e.line, e.from) as g}{#if g.css}<span style={g.css}>{g.text}</span>{:else}{g.text}{/if}{/each}{/if}{#if s.times > 1}<button class="fold" title="Show each one" onclick={() => (open = flip(open, s.at))}>×{count(s.times)} ▸ until {log.clock(log.entries[s.until])}</button>{:else if open.has(s.at)}<button class="fold" onclick={() => (open = flip(open, s.at))}>▾ fold</button>{/if}</span>
+        <span class="said">{#if e.message !== undefined}{e.message}{#if f}<span class="fields">{e.message ? "  " : ""}{f.text}{#if f.cut}<button title="Show every field" aria-label="Show every field" onclick={() => (wide = flip(wide, s.at))}>…</button>{:else if wide.has(s.at)}<button aria-label="Show less" onclick={() => (wide = flip(wide, s.at))}> ▴</button>{/if}</span>{/if}{:else}{#each source.segs(e.line, e.from) as g}{#if g.css}<span style={g.css}>{g.text}</span>{:else}{g.text}{/if}{/each}{/if}{#if s.times > 1}<button class="fold" title="Show each one" onclick={() => (open = flip(open, s.at))}>×{count(s.times)} ▸{#if log.entries[s.until].time}{" "}until {log.clock(log.entries[s.until])}{/if}</button>{:else if open.has(s.at)}<button class="fold" onclick={() => (open = flip(open, s.at))}>▾ fold</button>{/if}</span>
         {#if s.more}<button class="twist" aria-expanded={!shut.has(s.at)} aria-label="{plural(s.more, "more line")}" onclick={() => (shut = flip(shut, s.at))}>{shut.has(s.at) ? "▸" : "▾"}</button>{/if}
       </div>
       {#if s.more && !shut.has(s.at)}<div class="more" data-i={i}>{#each { length: s.more } as _, k}<div>{#each source.segs(e.line + 1 + k) as g}{#if g.css}<span style={g.css}>{g.text}</span>{:else}{g.text}{/if}{/each}</div>{/each}</div>{/if}
@@ -61,6 +70,8 @@
   .entry { display: flex; position: relative; line-height: var(--row); min-height: var(--row); }
   .time { flex: none; width: var(--time); color: var(--muted); white-space: pre; }
   .word { flex: none; width: var(--word); color: var(--muted); }
+  .from { flex: none; width: var(--from); color: var(--muted); white-space: pre; }
+  .fields { color: var(--muted); } .fields button { color: var(--text); padding: 0 1px; user-select: none; -webkit-user-select: none; }
   .said { flex: 1; min-width: 0; white-space: break-spaces; word-break: break-all; }
   .warn .word { color: var(--warn); }
   .error .word { color: var(--err); }

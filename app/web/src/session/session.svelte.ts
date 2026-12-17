@@ -378,7 +378,7 @@ export class Session {
     // Answers the terminal gives by itself, such as its cursor position, are not typing.
     if (!/^\x1b\[[?>\d;]*[Rcn]$/.test(d) && !d.startsWith("\x1b]")) {
       if (this.phase === "connecting") this.needed = true;
-      if (this.offer && d.includes("\r")) this.declineBlocks();
+      if (this.offer && d.includes("\r")) this.passOver();
       this.card = undefined;
       this.lookups++;
       this.follow();
@@ -436,10 +436,10 @@ export class Session {
   }
 
   /** The server's greeting is done once the cursor rests after some text and nothing more arrives. */
-  private whenPrompted(always: boolean, still: () => boolean, loggedIn: boolean) {
+  private whenPrompted(always: boolean, still: () => boolean, loggedIn: boolean, first = true) {
     this.atPrompt(still, loggedIn, (line) => {
       if (always && prompts(line)) void this.turnOnBlocks(false);
-      else { this.offer = true; this.layoutSoon(); }
+      else { this.offer = true; this.again = first ? () => this.whenPrompted(always, still, false, false) : undefined; this.layoutSoon(); }
     });
   }
 
@@ -486,6 +486,16 @@ export class Session {
   /** A short message over the page, gone after a moment. */
   say(text: string) { this.notice = text; clearTimeout(this.noticeEnds); this.noticeEnds = window.setTimeout(() => { this.notice = ""; }, 2500); }
 
+  private again?: () => void;
+  /** Typing on past the question isn't an answer, so it is asked once more at the next prompt. */
+  private passOver() {
+    const again = this.again;
+    this.again = undefined;
+    if (!again) return this.declineBlocks();
+    this.offer = false;
+    this.quiet = performance.now();
+    again();
+  }
   declineBlocks() { this.offer = false; this.plain = true; this.focus(); }
 
   private async ended(code: number, message: string) {
@@ -649,9 +659,15 @@ export class Session {
       return;
     }
     const rows = this.recorder.trimmed + this.recorder.used();
-    if (rows < this.nextLook || this.guesses.has(r) || settings.views !== "auto" || settings.hidden.log || settings.original[program(r.command)] || Date.now() - r.startedAt < 300) return;
+    if (rows < this.nextLook || this.guesses.has(r) || settings.views !== "auto" || settings.hidden.log || settings.original[program(r.command)]) return;
+    const young = 300 - (Date.now() - r.startedAt); // it may print all it has at once and then wait
+    if (young > 0) { if (!this.looking) { this.looking = true; setTimeout(() => { this.looking = false; this.queue(); }, young); } return; }
     this.nextLook = rows < 10 ? 10 : rows < 50 ? 50 : Infinity;
-    const b = this.term.buffer.normal, sample = Array.from({ length: Math.min(200, this.recorder.used()) }, (_, y) => b.getLine(y)?.translateToString(true) ?? "");
+    const b = this.term.buffer.normal, sample: string[] = [];
+    for (let y = 0, n = Math.min(1000, this.recorder.used()); y < n; y++) { // a long line takes several rows
+      const l = b.getLine(y), text = l?.translateToString(!b.getLine(y + 1)?.isWrapped) ?? "";
+      if (l?.isWrapped && sample.length) sample[sample.length - 1] += text; else if (sample.push(text) > 200) break;
+    }
     const g = detect(r.command, sample, 1);
     if (g?.kind === "log" && g.sure) this.viewLive(r);
   }
