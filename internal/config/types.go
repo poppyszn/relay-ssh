@@ -87,6 +87,10 @@ type Profile struct {
 	// "off", or empty to follow the app setting. The CLI ignores it.
 	Blocks  string   `toml:"blocks,omitempty"`
 	Tunnels []Tunnel `toml:"tunnel,omitempty"`
+	// Production makes every command of the assistant ask, with a key press of its own.
+	Production bool `toml:"production,omitempty"`
+	// Approvals is "reads" where the assistant may run commands that only read without asking.
+	Approvals string `toml:"approvals,omitempty"`
 }
 
 // IsRDP reports whether the profile is an RDP connection.

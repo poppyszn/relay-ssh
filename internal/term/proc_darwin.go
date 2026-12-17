@@ -36,6 +36,15 @@ func group(pgid int) []Proc {
 	return out
 }
 
+// Folder is where a process is now, "" if that can't be read.
+func Folder(pid int) string {
+	var info C.struct_proc_vnodepathinfo
+	if n := C.proc_pidinfo(C.int(pid), C.PROC_PIDVNODEPATHINFO, 0, unsafe.Pointer(&info), C.int(unsafe.Sizeof(info))); n < C.int(unsafe.Sizeof(info)) {
+		return ""
+	}
+	return C.GoString(&info.pvi_cdir.vip_path[0])
+}
+
 // arguments reads what a process was started with. It works for the user's own processes only.
 func arguments(pid int) (args, env []string) {
 	data, err := unix.SysctlRaw("kern.procargs2", pid)

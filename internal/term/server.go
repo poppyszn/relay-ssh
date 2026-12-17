@@ -26,6 +26,8 @@ type Server struct {
 	Resolve func(q url.Values) (Command, error)
 	// Handle answers a control message; the returned value is sent back with the same id.
 	Handle func(kind string, body json.RawMessage) (any, error)
+	// Assist answers the sidebar's assistant. It checks a secret of its own.
+	Assist http.Handler
 
 	ln      net.Listener
 	token   string
@@ -68,6 +70,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/pty", s.guard(s.terminal))
 	mux.HandleFunc("/control", s.guard(s.control))
 	mux.HandleFunc("/agent", s.agent) // checks a secret of its own
+	if s.Assist != nil {
+		mux.Handle("/assist", s.Assist)
+	}
 	return mux
 }
 

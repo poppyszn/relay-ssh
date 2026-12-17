@@ -7,9 +7,11 @@
   import { save, settings } from "../settings.svelte";
   import type { Connection } from "../session/session.svelte";
   import { vault } from "../vault.svelte";
+  import Assistant from "../assist/Assistant.svelte";
   import Vault from "./Vault.svelte";
   import ConnectionForm from "./ConnectionForm.svelte";
 
+  let aside: HTMLElement;
   let text = $state(""), picked = $state(""), search: HTMLInputElement | undefined = $state(), list: HTMLElement | undefined = $state();
   const open = $derived(app.tabs.flatMap((t, i) => (t.conn ? [{ conn: app.connections.find((c) => c.id === t.conn!.id) ?? t.conn, tab: t, n: i + 1 }] : [])));
   const shown = $derived(groups(app.connections, text, settings.folded));
@@ -19,6 +21,14 @@
   const lacks = (c: Connection) => needs(c).filter((p) => app.missing.includes(p));
 
   $effect(() => { if (app.sidebar && app.side === "connections" && !app.editing && !untrack(() => app.covered)) (app.connections.length ? search : list)?.focus(); });
+  // Asked for while it was already showing, it takes the keyboard from the terminal.
+  $effect(() => {
+    void app.called;
+    const now = document.activeElement;
+    if (untrack(() => app.covered) || (aside.contains(now) && now!.tagName !== "BUTTON")) return;
+    const first = (what: string) => aside.querySelector<HTMLElement>(what);
+    (first('[role="alertdialog"]') ?? first("textarea, input:not([type=checkbox])") ?? first('[tabindex="0"]'))?.focus();
+  });
   $effect(() => { void app.checkTools(app.connections.flatMap(needs)); });
   $effect(() => { if (now) list?.querySelector(`[data-key="${now.key}"]`)?.scrollIntoView({ block: "nearest" }); });
 
@@ -29,7 +39,7 @@
   }
   const fold = (f: string) => { settings.folded = { ...settings.folded, [f]: !settings.folded[f] }; save(); };
   function onkeydown(e: KeyboardEvent) {
-    if (app.editing || app.side === "vault") return;
+    if (app.editing || app.side !== "connections") return;
     const typing = e.target === search, step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
     if (step && !e.metaKey) { const i = now ? rows.indexOf(now) : step > 0 ? -1 : rows.length; if (rows.length) picked = rows[(i + step + rows.length) % rows.length].key; if (!typing || !text) list?.focus(); }
     else if (e.key === "Escape") { if (text) text = ""; else app.current?.focus(); }
@@ -45,9 +55,10 @@
 </script>
 
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-<aside class="side" aria-label={app.side === "vault" ? "Vault" : "Connections"} {onkeydown} {@attach fromRight}>
-  <div class="top ui"><span class="tabs"><button class:on={app.side === "connections"} aria-pressed={app.side === "connections"} onclick={() => app.do("connections")}>Connections <kbd>{keysOf("connections")}</kbd></button><button class:on={app.side === "vault"} aria-pressed={app.side === "vault"} onclick={() => app.do("vault")}>Vault{vault.known && vault.state.exists ? (vault.state.unlocked ? "" : " · locked") : ""} <kbd>{keysOf("vault")}</kbd></button></span><button title={`Hide the sidebar ${keysOf("sidebar")}`} aria-label="Hide the sidebar" onclick={() => app.do("sidebar")}>{keysOf("sidebar") || "Hide"}</button></div>
+<aside class="side" bind:this={aside} aria-label={{ assistant: "Assistant", vault: "Vault", connections: "Connections" }[app.side]} {onkeydown} {@attach fromRight}>
+  <div class="top ui"><span class="tabs"><button class:on={app.side === "assistant"} aria-pressed={app.side === "assistant"} onclick={() => app.do("assistant")}>Assistant <kbd>{keysOf("assistant")}</kbd></button><button class:on={app.side === "connections"} aria-pressed={app.side === "connections"} onclick={() => app.do("connections")}>Connections <kbd>{keysOf("connections")}</kbd></button><button class:on={app.side === "vault"} aria-pressed={app.side === "vault"} onclick={() => app.do("vault")}>Vault{vault.known && vault.state.exists ? (vault.state.unlocked ? "" : " · locked") : ""} <kbd>{keysOf("vault")}</kbd></button></span><button title={`Hide the sidebar ${keysOf("sidebar")}`} aria-label="Hide the sidebar" onclick={() => app.do("sidebar")}>{keysOf("sidebar") || "Hide"}</button></div>
   {#if app.side === "vault"}<div class="part" {@attach forward}><Vault /></div>
+  {:else if app.side === "assistant"}{#if app.current}{#key app.current.id}<div class="part" {@attach fade}><Assistant session={app.current} /></div>{/key}{/if}
   {:else if app.editing}
     {#key app.editing}<div class="part" {@attach forward}><ConnectionForm start={app.editing} /></div>{/key}
   {:else}<div class="part" {@attach back}>

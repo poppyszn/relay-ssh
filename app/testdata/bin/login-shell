@@ -1,4 +1,5 @@
 #!/bin/bash
 # Stands in for the login shell in `make checks`: no startup files, and the stand-ins come first.
+export RELAY_NODE="${RELAY_NODE:-$(command -v node)}" # for the stand-in claude, whose PATH has none
 while [ "$1" != -c ]; do shift; done
 PATH="$(dirname "$0"):/usr/bin:/bin" exec /bin/bash --noprofile --norc "$@"

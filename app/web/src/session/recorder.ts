@@ -136,6 +136,12 @@ export class Recorder {
     this.on.ready();
   }
 
+  /** Nothing is typed at the prompt: the cursor is where typing began, with nothing right after it. */
+  get blank(): boolean {
+    const y = this.input?.line ?? -1;
+    return !this.running && y >= 0 && y === this.cursor && this.buf.cursorX === this.inputCol && !this.buf.getLine(y)?.translateToString(true, this.inputCol, this.inputCol + 12).trim();
+  }
+
   /** Logical lines of [from, end): text with wrapped rows joined, and the row each starts on. */
   private logical(from: number, end: number) {
     const out: { y: number; text: string }[] = [];

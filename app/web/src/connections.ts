@@ -31,5 +31,5 @@ export const vaultLine = (p: AwsProfile) =>
 
 export const blank = (protocol = "ssh"): Connection => ({
   id: "", name: "", alias: "", run: "", folder: "", protocol, host: "", user: "", port: 22, auth: "agent", key: "", jump: "", forwardAgent: false, tunnels: [],
-  instance: "", region: "", awsProfile: "", command: "", blocks: "", restored: "",
+  instance: "", region: "", awsProfile: "", command: "", blocks: "", production: false, approvals: "", restored: "",
 });

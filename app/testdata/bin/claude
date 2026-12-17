@@ -1,6 +1,8 @@
-#!/usr/bin/env node
+#!/bin/sh
+':' //; exec "${RELAY_NODE:-node}" "$0" "$@"
 // A stand-in for Claude Code: the same hooks, in the same order, from a small script. It asks no model.
 const fs = require("fs"), at = process.argv.indexOf("--settings"), out = (s) => process.stdout.write(s);
+if (process.argv.includes("--mcp-config")) { sidebar(); return; }
 if (at < 0) { out("stand-in claude without hooks\n"); process.exit(0); }
 const hooks = JSON.parse(process.argv[at + 1]).hooks, url = hooks.Stop[0].hooks[0].url, cwd = process.cwd();
 const modes = ["default", "acceptEdits", "plan"];
@@ -78,3 +80,26 @@ process.stdin.on("data", async (d) => {
     } else line += k;
   }
 });
+
+// The sidebar's assistant: each line of the message after the tab is a tool to call, such as: run_command {"command":"ls"}
+async function sidebar() {
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const arg = (n) => process.argv[process.argv.indexOf(n) + 1], { url, headers } = JSON.parse(arg("--mcp-config")).mcpServers.relay, said = fs.readFileSync(0, "utf8"), print = (o) => out(JSON.stringify(o) + "\n");
+  if (arg("--tools") !== "" || !process.argv.includes("--restricted")) process.exit(9);
+  const auth = headers.Authorization.replace("${RELAY_ASSIST}", process.env.RELAY_ASSIST);
+  const rpc = async (method, params) => {
+    const r = await fetch(url, { method: "POST", headers: { Authorization: auth, "Content-Type": "application/json", Accept: "application/json, text/event-stream" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }) });
+    const all = await r.text(), line = all.split("\n").find((l) => l.startsWith("data: {")); if (!line) throw new Error(`${r.status} ${all}`); return JSON.parse(line.slice(6)).result;
+  };
+  const reply = (text) => { const e = (event) => print({ type: "stream_event", event }); e({ type: "content_block_start", content_block: { type: "text", text: "" } }); for (const p of text.match(/[^]{1,20}/g)) e({ type: "content_block_delta", delta: { type: "text_delta", text: p } }); };
+  const { tools } = await rpc("tools/list", {}), words = said.split("</tab>\n\n").pop();
+  print({ type: "system", subtype: "init", tools: [...tools.map((t) => `mcp__relay__${t.name}`), ...(words === "cheat" ? ["Bash"] : [])] });
+  if (words === "crash") { console.error("boom"); process.exit(1); }
+  if (words === "wait") await wait(60_000);
+  if (words === "echo") reply("I got **this**:\n```\n" + said.split("</tab>")[0] + "\n```");
+  for (const l of words.split("\n")) {
+    const m = /^(\w+) (\{.*)$/.exec(l);
+    if (m) { const r = await rpc("tools/call", { name: m[1], arguments: JSON.parse(m[2]) }); reply(`${r.isError ? "Refused" : "Got"}: ${r.content[0].text}`); }
+  }
+  print({ type: "result", subtype: "success", is_error: false, result: process.argv.includes("--resume") ? "again" : "first" });
+}

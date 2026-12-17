@@ -28,12 +28,15 @@ export interface Settings {
   offerSave: boolean; // offer to keep a password that was typed and worked
   neverSave: Record<string, boolean>; // "ssh me@host": not to be asked about again
   folded: Record<string, boolean>; // folders closed in the sidebar
+  share: { host: boolean; last: boolean; earlier: boolean }; // what goes to the assistant with a message
+  readAsk: boolean; // the assistant asks before commands that only read, too
+  model: string; // the assistant's; "" is what Claude Code itself would take
   lastBackup: number; // when one was last made here; 0 is never
 }
 
 const KEY = "relay.settings";
 const defaults: Settings = { theme: "system", scale: 1, motion: "system", keepPrompt: false, welcomed: false, font: "", line: 1.5, contrast: false, shell: "", lines: 200_000, optionIsMeta: false, askPaste: true, bell: "flash",
-  views: "auto", hidden: {}, viewMax: 20, remote: "ask", retries: 5, lockAfter: 15, stayOpen: false, keys: {}, original: {}, blocks: {}, folded: {}, offerFill: true, offerSave: true, neverSave: {}, lastBackup: 0 };
+  views: "auto", hidden: {}, viewMax: 20, remote: "ask", retries: 5, lockAfter: 15, stayOpen: false, keys: {}, original: {}, blocks: {}, folded: {}, offerFill: true, offerSave: true, neverSave: {}, share: { host: true, last: true, earlier: false }, readAsk: false, model: "", lastBackup: 0 };
 function load(): Settings {
   try {
     const s = { ...defaults, ...JSON.parse(localStorage.getItem(KEY) ?? "{}") };
@@ -49,6 +52,21 @@ system.addEventListener("change", (e) => { systemLight = e.matches; });
 
 export const isLight = () => (settings.theme === "system" ? systemLight : settings.theme === "light");
 export const save = () => localStorage.setItem(KEY, JSON.stringify(settings));
+
+/** Changes one setting and keeps it. Go hears about the ones it acts on. */
+export const go = { hear: () => {} };
+export function change<K extends keyof Settings>(key: K, value: Settings[K]) {
+  settings[key] = value;
+  save();
+  if (key === "lockAfter" || key === "stayOpen" || key === "keys") go.hear();
+}
+
+// A font the page can use is wider or narrower than both stand-ins.
+let found: string[] | undefined;
+export const fonts = () => (found ??= ["SF Mono", ...["Menlo", "Monaco", "Andale Mono", "Cascadia Code", "Courier New", "Fira Code", "FiraCode Nerd Font", "Hack", "Hack Nerd Font", "IBM Plex Mono", "Inconsolata", "Iosevka", "JetBrains Mono", "JetBrainsMono Nerd Font", "MesloLGS NF", "Source Code Pro"].filter((f) => {
+  const c = document.createElement("canvas").getContext("2d")!, width = (font: string) => { c.font = `40px ${font}`; return c.measureText("mmwil10@").width; };
+  return ["serif", "sans-serif"].every((s) => width(`"${f}", ${s}`) !== width(s));
+})]);
 
 export function zoom(step: number) {
   settings.scale = step ? Math.min(2, Math.max(0.8, Math.round((settings.scale + step * 0.1) * 10) / 10)) : 1;

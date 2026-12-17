@@ -218,21 +218,36 @@ there isn't documented, and ⌘R would have had to start the session again.)
 
 **Policy, to confirm before a public release:** the user signs in to and runs the unmodified CLI themselves,
 which https://code.claude.com/docs/en/legal-and-compliance doesn't prevent. Relay handles no credentials and
-sends no requests of its own.
+sends no requests of its own. The sidebar starts the same CLI with `claude -p`, which that page doesn't speak of
+directly, so it needs the same confirmation.
 
 ## 8. Assistant sidebar
 
-The same agent adapters, with Relay's own tools: read this session, propose a command, list saved
-connections, open a connection. It works with one named tab at a time.
+The user's own Claude Code, with Relay's tools in place of its own: read this session, run a command, list, open,
+add, change and delete saved connections, read and change Relay's settings, and open a part of the app. It works
+with one named tab at a time. Opening a connection takes the conversation to the new tab.
 
-- **Its own shell and file tools are turned off.** If a CLI can't guarantee that, it isn't offered in
-  the sidebar.
-- It acts by typing into the visible terminal, only when the shell is waiting at a prompt. The command
-  is marked "Run by Claude Code".
-- Before anything is sent, "Shares" lists what will go, and each item can be removed.
-- Vault values, typed passwords and fill cards are never included.
+- Each message starts `claude -p` once (`internal/assist`), with a JSON stream and `--resume` for the next one, so
+  nothing runs between messages. It works in a folder of its own, so its history stays apart from the user's work.
+- **Its own shell and file tools are turned off** (`--tools ""`, `--restricted`, no other MCP servers). What it
+  reports having is checked, and anything that isn't Relay's stops it. A CLI that can't do this isn't offered
+  in the sidebar, which for now leaves out Codex, and with it the screen to choose an agent (7l).
+- Relay's tools are a small MCP server on the loopback server, behind a secret made for each run. A call waits
+  until the page has done it, or the user has answered.
+- It acts by typing into the visible terminal, only when the shell is waiting at an empty prompt. The command
+  is marked "Run by Claude Code". Where blocks are off, the output is what is printed until the prompt is back.
+- Before anything is sent, "Shares" lists what will go, and each item can be removed. What isn't shared asks
+  when the assistant wants to read it. "Ask" on a command shares that one instead of the newest.
+- Vault values are taken out of everything that is sent while the vault is open. Typed passwords and fill cards are
+  never included.
 - Terminal output is untrusted. Text in it can influence what the agent proposes, so approval rules are
   enforced by Relay and not by instructions to the agent.
+
+### Relay itself
+
+Looks (theme, text, motion, views) change at once and show Undo. Settings about safety, data and shortcuts ask, and so
+does every change to a saved connection, with the fields that change. It can't change what it may see or do itself,
+and it can't take the production mark off a connection. Those are for the user alone.
 
 ### Approval
 
@@ -250,9 +265,12 @@ Anything not on the list asks.
 - Paths likely to hold secrets ask: `.env*`, `~/.ssh`, `~/.aws`, key files. So do recursive content
   searches, which could read them.
 - Aliases and functions are bypassed for commands that run without asking.
-- `git` runs with repository-configured programs disabled, since `git status` can otherwise run one.
-- A tab counts as remote when its foreground process is `ssh`, `aws`, `docker`, `kubectl` or a saved
-  connection. Anything that can't be determined is "unclear".
+- `git` asks where the repository's own settings could start a program or come from elsewhere, and when it would show
+  what is in files.
+- A tab counts as remote when its foreground process is `ssh` or `aws`, or it is a saved connection. It counts as this
+  machine only while the tab's own shell waits for a command. Anything else, such as a shell in a container, is
+  "unclear" and also needs ⌘⇧↵.
+- If the tab has gone somewhere else while a question was open, it is asked again.
 
 ## 9. Interface
 
@@ -447,8 +465,7 @@ are in use. The rules:
 
 The app has the new brand's dark icon.
 
-Step 4 is done. Step 5, the agent view, is built for Claude Code as section 7 says. Next: step 6, the assistant
-sidebar.
+Steps 4, 5 (for Claude Code, as section 7 says) and 6 (as section 8 says) are done.
 
 ### Asked for since
 

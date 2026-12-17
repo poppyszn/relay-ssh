@@ -25,7 +25,8 @@ type Front struct {
 	Prompt int // counts the password prompts of this session; 0 when none is open
 	Group  int
 	Procs  []Proc
-	typed  int // how many bytes had been typed by then
+	Shell  bool // the program the tab was opened with waits for a command, with nothing else in front
+	typed  int  // how many bytes had been typed by then
 }
 
 var (
@@ -197,7 +198,7 @@ func (s *session) inFront() Front {
 		return s.asking.front
 	}
 	_, _, pgid := s.mode()
-	return Front{Group: pgid, Procs: group(pgid), typed: s.asking.typed}
+	return Front{Group: pgid, Procs: group(pgid), Shell: s.cmd.Process != nil && pgid == s.cmd.Process.Pid, typed: s.asking.typed}
 }
 
 // hold remembers what is typed at this prompt, if nothing has been yet.

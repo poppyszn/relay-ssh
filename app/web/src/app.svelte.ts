@@ -1,4 +1,6 @@
 // The window: its tabs, what each is called, and every action a menu item or shortcut can name.
+import { Chat } from "./assist/assist.svelte";
+import type { Event as Assisted } from "./assist/chat";
 import type { Heard } from "./agent/talk";
 import { ask } from "./control";
 import { keysOf, usual } from "./shortcuts.svelte";
@@ -7,7 +9,7 @@ import { blank } from "./connections";
 import { day, type Chosen, type Plan } from "./backup";
 import { base, elapsed } from "./format";
 import { Session, type Connection, type Target } from "./session/session.svelte";
-import { save, settings, zoom } from "./settings.svelte";
+import { go, save, settings, zoom } from "./settings.svelte";
 import { blankEntry, type Entry } from "./vault";
 import { vault } from "./vault.svelte";
 
@@ -20,7 +22,8 @@ class App {
   quitting = $state(false);
   connections: Connection[] = $state.raw([]);
   sidebar = $state(false);
-  side: "connections" | "vault" = $state("connections");
+  side: "assistant" | "connections" | "vault" = $state("connections");
+  called = $state(0); // how often a part of the sidebar was asked for, even one already showing: it takes the keyboard
   editing: Connection | undefined = $state.raw(); // in the sidebar's form; without an id it is new
   deleting: Connection | undefined = $state.raw();
   importing = $state(false);
@@ -41,6 +44,7 @@ class App {
     const s = new Session(target);
     s.needVault = () => this.do("vault");
     s.saved = () => void vault.load();
+    s.askAbout = (r) => { this.chat(s).about = r; this.do("assistant"); };
     const at = this.tabs.findIndex((t) => t.id === this.active);
     this.tabs = [...this.tabs.slice(0, at + 1), s, ...this.tabs.slice(at + 1)];
     this.select(s);
@@ -106,7 +110,7 @@ class App {
     await Promise.all(all.map((p) => this.checked.get(p)));
   }
 
-  constructor() { vault.changed = () => { for (const t of this.tabs) t.vaultChanged(); }; }
+  constructor() { go.hear = () => this.tellGo(); vault.changed = () => { for (const t of this.tabs) t.vaultChanged(); }; }
 
   /** Offers a secret to the next command of the tab in front. */
   async give(e: Entry) {
@@ -120,6 +124,12 @@ class App {
   hear(h: Heard) {
     const s = this.tabs.find((t) => t.tab === h.tab);
     if (s) s.hear(h); else if (h.id) void ask("agent", { tab: h.tab, id: h.id }).catch(() => {});
+  }
+  /** The assistant's conversation about a tab, which begins when it is first looked at. */
+  chat(s: Session) { return (s.chat ??= new Chat(s)); }
+  assisted(e: Assisted) {
+    const c = this.tabs.find((t) => t.chat?.id === e.chat)?.chat;
+    if (c) c.hear(e); else if (e.call) void ask("assist-stop", e.chat);
   }
   given(tab: string) { for (const t of this.tabs) if (t.tab === tab) t.gift = undefined; }
   takeBack(s: Session) { s.gift = undefined; void ask("give-back", { tab: s.tab }); s.focus(); }
@@ -184,8 +194,11 @@ class App {
       case "prev-tab": go(at - 1); break;
       case "quick-open": this.show("open"); break;
       case "sidebar": this.sidebar = !this.sidebar; if (this.sidebar) { leave(); void this.load(); void vault.load(); } else s?.focus(); break;
-      case "connections": this.editing = undefined; this.sidebar = true; this.side = "connections"; void this.load(); break;
-      case "vault": leave(); this.overlay = ""; vault.editing = undefined; this.sidebar = true; this.side = "vault"; void vault.load(); break;
+      case "assistant": leave(); this.overlay = ""; this.sidebar = true; this.side = "assistant"; this.called++; break;
+      case "assist-stop": s?.chat?.stop(); break;
+      case "assist-over": s?.chat?.takeOver(); break;
+      case "connections": this.editing = undefined; this.sidebar = true; this.side = "connections"; this.called++; void this.load(); break;
+      case "vault": leave(); this.overlay = ""; vault.editing = undefined; this.sidebar = true; this.side = "vault"; this.called++; void vault.load(); break;
       case "vault-lock": void vault.run("vault-lock"); break;
       case "new-entry": if (!vault.editing) { this.overlay = ""; this.sidebar = true; this.side = "vault"; vault.editing = blankEntry(); void vault.load(); } break;
       case "fill": this.overlay = ""; s?.choosePassword(); break;
@@ -233,6 +246,7 @@ export function label(s: Session, active: boolean): { name: string; state: strin
     const e = s.ending;
     return e?.why === "dropped" ? out(e.left ? "reconnecting" : "disconnected", !e.left) : e?.why === "failed" ? out(s.remote ? "not connected" : "didn't start", true) : out(s.remote ? "closed" : "exited");
   }
+  if (s.chat?.ask) return out("needs your OK");
   if (s.talk) {
     const waits = s.talk.asks.length > 0 || !!s.talk.elsewhere;
     return waits ? { name: "claude", state: "waiting", bad: false } : { name: `claude · ${base(s.cwd)}`, state: s.unseen && !active ? (s.unseen === "done" ? "done ✓" : "failed") : active || s.talk.state !== "working" ? "" : "working", bad: s.unseen === "failed" && !active };
@@ -265,6 +279,9 @@ export const actions: { id: string; title: string; group: string; note?: () => s
   { group: "Session", id: "blocks-on", title: "Turn on blocks for this session" },
   { group: "Window", id: "quick-open", title: "Quick open" },
   { group: "Window", id: "sidebar", title: "Show or hide the sidebar" },
+  { group: "Window", id: "assistant", title: "Ask the assistant" },
+  { group: "Window", id: "assist-stop", title: "Stop the assistant" },
+  { group: "Window", id: "assist-over", title: "Take over from the assistant" },
   { group: "Window", id: "connections", title: "Connections" },
   { group: "Window", id: "vault", title: "Vault" },
   { group: "Window", id: "new-connection", title: "New connection, or vault entry" },

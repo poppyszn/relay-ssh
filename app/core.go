@@ -14,6 +14,7 @@ import (
 	"sync/atomic"
 	"unicode"
 
+	"github.com/poppyszn/relay-ssh/internal/assist"
 	"github.com/poppyszn/relay-ssh/internal/backup"
 	"github.com/poppyszn/relay-ssh/internal/config"
 	"github.com/poppyszn/relay-ssh/internal/connections"
@@ -63,6 +64,15 @@ type core struct {
 	standIn     func(term.Proc) term.Proc // the checks' own programs, read as what they stand in for
 	later       func(func())              // saving that nobody waits for
 
+	assistant *assist.Assistant
+	shellEnv  func() []string // what a program started from a terminal would have
+	found     struct {
+		sync.Mutex
+		looked bool
+		path   string
+		env    []string
+	}
+
 	quitting func() // the page is alive and deciding
 	quit     func()
 }
@@ -77,6 +87,8 @@ func (c *core) handle(kind string, body json.RawMessage) (any, error) {
 		return c.prompts(kind, body)
 	case "backup", "backup-choose", "backup-make", "schedule", "schedule-set", "schedule-dir", "schedule-on", "schedule-off", "restore-choose", "restore-open", "restore-do", "restore-close", "vault-merge", "vault-merge-drop", "trust":
 		return c.backups(kind, body)
+	case "assist-send", "assist-stop", "assist-answer", "assist-check", "assist-found":
+		return c.assist(kind, body)
 	case "prefs":
 		return nil, c.prefs(body)
 	case "agent":
@@ -217,6 +229,7 @@ func newCore() (*core, error) {
 	}
 	c.book.Include = c.book.Paths.Root == home
 	c.sshSettings = askSSH(home)
+	c.shellEnv = c.askShell
 	c.later = func(f func()) { go f() }
 	if u, err := user.Current(); err == nil {
 		c.me = u.Username

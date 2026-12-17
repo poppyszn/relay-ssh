@@ -10,6 +10,7 @@ import { question, refusal, type Question, type Refusal } from "./login";
 import { pattern, rangeIn, search, type Match, type Query } from "./find";
 import { draw, rowsAt, type Piece } from "./harvest";
 import { Recorder, type Rec } from "./recorder";
+import type { Chat } from "../assist/assist.svelte";
 import { flushSync, untrack } from "svelte";
 import { asksPassword, asksRemotely, type Offer } from "../vault";
 import { detect, names, noun, program, type ViewKind } from "../views/detect";
@@ -27,7 +28,7 @@ export interface Tunnel { type: string; listen: string; target: string }
 export interface Connection {
   id: string; name: string; alias: string; run: string; folder: string; protocol: string;
   host: string; user: string; port: number; auth: string; key: string; jump: string; forwardAgent: boolean; tunnels: Tunnel[];
-  instance: string; region: string; awsProfile: string; command: string; blocks: string;
+  instance: string; region: string; awsProfile: string; command: string; blocks: string; production: boolean; approvals: string;
   restored: string; // the backup a command came from, until it was checked
 }
 export type Target = { kind: "local" } | { kind: "saved"; conn: Connection } | { kind: "signin"; conn: Connection } | { kind: "host"; host: string };
@@ -250,6 +251,70 @@ export class Session {
   dropTyped() { this.held = 0; this.saving = undefined; void ask("prompt-drop", { tab: this.tab }); if (this.visible) this.focus(); }
   needVault?: () => void; saved?: () => void;
 
+  // --- the sidebar's assistant: it acts here, in the terminal the user sees ---------------------------------
+
+  chat: Chat | undefined = $state.raw();
+  by = new Map<Rec, string>(); // who ran a command, if not the user
+  askAbout?: (r: Rec) => void;
+  private expecting?: (r: Rec) => void;
+  private ends = new Map<Rec, () => void>();
+
+  /** A shell without blocks is in front, as far as its last line tells. */
+  private get bare() { return this.phase === "live" && !this.full && !this.talk && !(this.integrated && !this.running) && prompts(this.lastLine); }
+  /** Why nothing can be typed for the assistant now; empty if it can. */
+  get occupied(): string {
+    if (this.gone || this.phase === "ended") return "The session in this tab has ended.";
+    if (this.phase !== "live") return "The tab is still connecting.";
+    if (this.prompt || asksRemotely(this.lastLine)) return "A program in the tab is asking for a password. Only the user can type it.";
+    if (this.integrated && !this.running) return this.recorder.blank ? "" : "The user has typed something at the prompt. It has to be run or cleared first.";
+    if (this.bare) return "";
+    return this.command ? `This is still running in the tab: ${this.command}` : "The shell isn't at a prompt.";
+  }
+
+  /** Runs a command for the assistant as if it had been typed, and gives its record once it has started. */
+  runFor(line: string, who: string): Promise<Rec | undefined> {
+    return new Promise((res) => {
+      const done = (r?: Rec) => { clearTimeout(wait); this.expecting = undefined; res(r); };
+      const wait = setTimeout(() => done(), 5000);
+      this.expecting = (r) => { this.by.set(r, who); done(r); };
+      this.put(line);
+    });
+  }
+  over(r: Rec): Promise<void> { return this.recs.includes(r) || this.gone ? Promise.resolve() : new Promise((res) => this.ends.set(r, res)); }
+
+  /** The same where no marker tells a command's end: what is printed until the prompt is back, or nothing more comes. */
+  async runBare(line: string, still: () => boolean): Promise<{ text: string; back: boolean }> {
+    const from = this.term.registerMarker(0), start = performance.now();
+    this.quiet = start;
+    this.put(line);
+    let back = false;
+    while (still() && !this.gone && performance.now() - start < 120_000) {
+      await new Promise((r) => setTimeout(r, 200));
+      if (back = performance.now() - this.quiet > 900 && prompts(this.lastLine)) break;
+    }
+    const b = this.term.buffer.active, out: string[] = [];
+    for (let y = Math.max(0, from?.line ?? 0) + 1; y < b.baseY + b.cursorY + (back ? 0 : 1); y++) {
+      const l = b.getLine(y), text = l?.translateToString(true) ?? "";
+      if (l?.isWrapped && out.length) out[out.length - 1] += text; else out.push(text);
+    }
+    from?.dispose();
+    return { text: out.join("\n"), back };
+  }
+  private put(line: string) {
+    this.follow();
+    this.send(this.term.modes.bracketedPasteMode ? `\x1b[200~${line.replace(/\x1b/g, "")}\x1b[201~` : line);
+    this.send("\r");
+  }
+
+  /** Brings a command into view. */
+  reveal(r: Rec) {
+    if (!this.recs.includes(r)) return;
+    this.leave();
+    this.focusRecord(r);
+    this.views.get(r)!.el.scrollIntoView({ block: "nearest" });
+    this.place();
+  }
+
   // --- Claude Code: its conversation, drawn from what its hooks report -----------------------------------
 
   talk: Talk | undefined = $state.raw(); // while it runs
@@ -466,6 +531,8 @@ export class Session {
 
   dispose() {
     this.gone = true;
+    this.chat?.close();
+    for (const done of this.ends.values()) done();
     clearInterval(this.tick);
     const ws = this.ws;
     this.ws = undefined;
@@ -687,6 +754,7 @@ export class Session {
     this.records.style.paddingBottom = "";
     this.command = r.command;
     this.since = r.startedAt;
+    if (r.kind === "command") this.expecting?.(r);
     this.nextLook = 3;
     if (r.kind === "command") { this.untouched = false; this.dial(r); }
     this.caption(r);
@@ -728,6 +796,8 @@ export class Session {
     this.layout();
     if (!this.visible && r.kind === "command" && r.duration > 2000) this.unseen = r.exitCode ? "failed" : "done";
     this.last.handoverMs = performance.now() - t0;
+    this.ends.get(r)?.();
+    this.ends.delete(r);
     this.onFinish?.(r);
   }
 
@@ -895,7 +965,7 @@ export class Session {
     for (const r of cut) this.noteDropped(r);
   }
 
-  private forget(r: Rec) { this.shown.get(r)?.remove(); this.shown.delete(r); this.guesses.delete(r); this.talks.delete(r); }
+  private forget(r: Rec) { this.shown.get(r)?.remove(); this.shown.delete(r); this.guesses.delete(r); this.talks.delete(r); this.by.delete(r); }
 
   clear() {
     for (const r of this.recs) { this.forget(r); for (const c of this.views.get(r)!.chunks) this.near.unobserve(c); this.views.get(r)!.el.remove(); this.views.delete(r); }
@@ -917,6 +987,7 @@ export class Session {
     } else {
       if (r.exitCode) fail = `Exited with code ${r.exitCode}`;
       if (r.kind === "background") parts.push("Printed by a background job");
+      if (this.by.has(r)) parts.push(`Run by ${this.by.get(r)}`);
       if (r.host || r.user) parts.push([r.user, r.host].filter(Boolean).join("@"));
       parts.push(r.cwd);
       if (r.branch) parts.push(`\0${r.branch}`);
@@ -1161,6 +1232,7 @@ export class Session {
     add("Copy command", keysOf("copy-command"), () => this.copyCommand());
     add("Copy output", keysOf("copy-output"), () => this.copyOutput());
     add("Run again", "", () => this.runAgain());
+    if (this.askAbout) add("Ask", "", () => this.askAbout!(r));
   }
   private acting?: Rec;
   private found = new Map<Rec, ViewKind>(); // views find has set aside

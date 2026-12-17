@@ -153,6 +153,9 @@ func (p Profile) Validate() error {
 	if err := ValidateFolder(p.Folder); err != nil {
 		return fmt.Errorf("profile %q: %w", p.Name, err)
 	}
+	if p.Approvals != "" && p.Approvals != "reads" {
+		return fmt.Errorf("profile %q: approvals must be \"reads\" or empty, not %q", p.Name, p.Approvals)
+	}
 	if p.Blocks != "" && p.Blocks != "on" && p.Blocks != "off" {
 		return fmt.Errorf("profile %q: blocks must be \"on\", \"off\" or empty, not %q", p.Name, p.Blocks)
 	}
@@ -176,6 +179,9 @@ func (p Profile) validateTool() error {
 	}
 	if p.Host != "" || p.User != "" || p.Domain != "" || p.Port != 0 || p.Auth != "" || p.Key != "" || p.Jump != "" || p.ForwardAgent || len(p.Tunnels) > 0 {
 		return fail("host, user, port, auth, key, jump and tunnels belong to ssh connections")
+	}
+	if p.Approvals != "" && p.Approvals != "reads" {
+		return fail("approvals must be \"reads\" or empty, not %q", p.Approvals)
 	}
 	if p.Blocks != "" && p.Blocks != "on" && p.Blocks != "off" {
 		return fail("blocks must be \"on\", \"off\" or empty, not %q", p.Blocks)

@@ -104,6 +104,9 @@
     <datalist id="folders">{#each folders as f (f)}<option value={f}></option>{/each}</datalist>
     <label>Blocks and views
       <select bind:value={c.blocks}><option value="">Ask when it opens</option><option value="on">Always on</option><option value="off">Off, a plain terminal</option></select></label>
+    <label class="check"><input type="checkbox" bind:checked={c.production} /> Production: the assistant always asks, and needs ⌘⇧↵</label>
+    {#if !c.production}<label>Assistant's commands here
+      <select bind:value={c.approvals}><option value="">Always ask first</option><option value="reads">Run without asking if they only read</option></select></label>{/if}
 
     <div class="label">Relay will run<pre>{says.run || " "}</pre></div>
     {#if c.protocol === "ssh" && says.settings}

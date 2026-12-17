@@ -40,6 +40,8 @@ type connection struct {
 	AWSProfile   string   `json:"awsProfile"`
 	Command      string   `json:"command"`
 	Blocks       string   `json:"blocks"`
+	Production   bool     `json:"production"`
+	Approvals    string   `json:"approvals"`
 	Restored     string   `json:"restored"` // the backup a command came from, until it was checked
 }
 
@@ -52,7 +54,7 @@ type tunnel struct {
 func toPage(s config.Store, p config.Profile) connection {
 	c := connection{ID: p.ID, Name: p.Name, Alias: sshconfig.Alias(s, p), Run: runLine(s, p), Folder: p.Folder, Protocol: p.Protocol,
 		Host: p.Host, User: p.User, Port: p.Port, Auth: string(p.Auth), Key: p.Key, Jump: p.Jump, ForwardAgent: p.ForwardAgent, Tunnels: []tunnel{},
-		Instance: p.Instance, Region: p.Region, AWSProfile: p.AWSProfile, Command: p.Command, Blocks: p.Blocks, Restored: p.Restored}
+		Instance: p.Instance, Region: p.Region, AWSProfile: p.AWSProfile, Command: p.Command, Blocks: p.Blocks, Production: p.Production, Approvals: p.Approvals, Restored: p.Restored}
 	if c.Protocol == "" {
 		c.Protocol = config.ProtocolSSH
 	}
@@ -65,7 +67,10 @@ func toPage(s config.Store, p config.Profile) connection {
 // fromPage keeps only the fields that belong to the kind, so switching the form between kinds leaves
 // nothing behind.
 func fromPage(c connection) config.Profile {
-	p := config.Profile{Name: strings.TrimSpace(c.Name), Folder: strings.TrimSpace(c.Folder), Blocks: c.Blocks}
+	p := config.Profile{Name: strings.TrimSpace(c.Name), Folder: strings.TrimSpace(c.Folder), Blocks: c.Blocks, Production: c.Production, Approvals: c.Approvals}
+	if p.Production {
+		p.Approvals = ""
+	}
 	switch c.Protocol {
 	case config.ProtocolSSM:
 		p.Protocol, p.Instance, p.Region, p.AWSProfile = c.Protocol, strings.TrimSpace(c.Instance), strings.TrimSpace(c.Region), strings.TrimSpace(c.AWSProfile)

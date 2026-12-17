@@ -6,44 +6,36 @@
   import { plural } from "../format";
   import { pressed, reserved } from "../keys";
   import { enter, fade, sheet } from "../motion";
-  import { save, settings, within } from "../settings.svelte";
-  import { holder, keysOf, usual } from "../shortcuts.svelte";
+  import { change, fonts, settings, within } from "../settings.svelte";
+  import { holder, keysOf, setKeys, usual } from "../shortcuts.svelte";
   import { vault, words } from "../vault.svelte";
   import { names, type ViewKind } from "../views/detect";
 
-  const pages = ["Appearance", "Terminal", "Views", "Connections", "Vault", "Backups", "Shortcuts", "About"];
+  const pages = ["Appearance", "Terminal", "Views", "Connections", "Vault", "Assistant", "Backups", "Shortcuts", "About"];
   interface About { version: string; commit: string; shell: string; shells: string[] }
   let about: About | undefined = $state(), plan: Plan | undefined = $state(), problem = $state("");
   let body: HTMLElement, tabs: HTMLElement;
   void ask<About>("about").then((a) => { about = a; });
   void vault.load();
+  let claude: string | undefined = $state();
+  const look = (again: boolean) => { claude = undefined; void ask<string>("assist-found", again).then((p) => { claude = p; }, () => { claude = ""; }); };
+  $effect(() => { if (app.settings === "Assistant" && untrack(() => claude) === undefined) look(false); });
   const heard = (p: Promise<Plan>) => p.then((got) => { plan = got; problem = ""; }, (e) => { problem = words(e); });
   $effect(() => { if (!app.planning) void heard(ask<Plan>("schedule", {})); });
-  const change = (more: Partial<Plan>) => heard(ask<Plan>("schedule-set", { ...plan!, ...more }));
+  const plans = (more: Partial<Plan>) => heard(ask<Plan>("schedule-set", { ...plan!, ...more }));
   // Another page comes from the side its name is on.
   let was = -1;
   const turn = (el: HTMLElement) => untrack(() => { const at = pages.indexOf(app.settings); if (was >= 0 && at !== was) enter(el, at > was ? 20 : -20); was = at; });
   onMount(() => { tabs.querySelector<HTMLElement>("[aria-selected=true]")?.focus(); return () => stop(); });
   $effect(() => { void app.settings; body.scrollTop = 0; stop(); });
 
-  // Saved as they are changed; Go hears about the ones it acts on.
-  function set<K extends keyof typeof settings>(key: K, value: (typeof settings)[K]) {
-    settings[key] = value;
-    save();
-    if (key === "lockAfter" || key === "stayOpen" || key === "keys") app.tellGo();
-  }
+  const set = change; // saved as they are changed
   function number(e: Event, key: "scale" | "line" | "lines" | "viewMax" | "retries" | "lockAfter", low: number, high: number, per = 1) {
     const i = e.currentTarget as HTMLInputElement, n = within(i.value, low, high, settings[key] * per) / per;
     set(key, key === "lines" || key === "retries" || key === "lockAfter" ? Math.round(n) : n);
     i.value = shown(key, per);
   }
   const shown = (key: "scale" | "line" | "lines" | "viewMax" | "retries" | "lockAfter", per = 1) => (Math.round(settings[key] * per * 100) / 100).toLocaleString("en-GB");
-
-  // A font the page can use is wider or narrower than both stand-ins.
-  const fonts = ["SF Mono", ...["Menlo", "Monaco", "Andale Mono", "Cascadia Code", "Courier New", "Fira Code", "FiraCode Nerd Font", "Hack", "Hack Nerd Font", "IBM Plex Mono", "Inconsolata", "Iosevka", "JetBrains Mono", "JetBrainsMono Nerd Font", "MesloLGS NF", "Source Code Pro"].filter((f) => {
-    const c = document.createElement("canvas").getContext("2d")!, width = (font: string) => { c.font = `40px ${font}`; return c.measureText("mmwil10@").width; };
-    return ["serif", "sans-serif"].every((s) => width(`"${f}", ${s}`) !== width(s));
-  })];
 
   // --- shortcuts ---
   let text = $state(""), recording = $state(""), refused = $state("");
@@ -59,14 +51,13 @@
     if (!keys) return;
     if (other === recording) return stop();
     if (theirs || other) { refused = `${keys} is already used by ${theirs ?? title(other!)}.`; return; }
-    set("keys", tidied({ ...settings.keys, [recording]: keys }));
+    setKeys(recording, keys);
     stop();
   }
-  const tidied = (all: Record<string, string>) => Object.fromEntries(Object.entries(all).filter(([id, k]) => k !== usual[id]));
   function reset(id: string) {
     const other = holder(usual[id]);
     if (other && other !== id) { recording = ""; refused = `${usual[id]} is used by ${title(other)} now. Change that one first.`; return; }
-    set("keys", tidied({ ...settings.keys, [id]: usual[id] })); stop();
+    setKeys(id, usual[id]); stop();
   }
   function recordKey(e: KeyboardEvent) {
     if (!recording) return;
@@ -88,7 +79,7 @@
 
 <svelte:window onkeydowncapture={recordKey} />
 
-{#snippet choice(key: "theme" | "motion" | "contrast" | "views" | "remote" | "bell" | "optionIsMeta", options: [any, string][])}
+{#snippet choice(key: "theme" | "motion" | "contrast" | "views" | "remote" | "bell" | "optionIsMeta" | "readAsk", options: [any, string][])}
   <div class="pick" role="radiogroup">{#each options as [value, label] (label)}<label><input type="radio" name={key} checked={settings[key] === value} onchange={() => set(key, value as never)} />{label}</label>{/each}</div>
 {/snippet}
 {#snippet tick(on: boolean, label: string, change: (on: boolean) => void)}
@@ -106,7 +97,7 @@
       {#if app.settings === "Appearance"}
         <div class="row"><h3>Theme</h3><div>{@render choice("theme", [["system", "Match the system"], ["dark", "Dark"], ["light", "Light"]])}</div></div>
         <div class="row"><h3>Terminal font</h3><div>
-          <select value={settings.font} aria-label="Terminal font" onchange={(e) => set("font", e.currentTarget.value)}><option value="">Geist Mono</option>{#each fonts as f (f)}<option value={f}>{f}</option>{/each}</select>
+          <select value={settings.font} aria-label="Terminal font" onchange={(e) => set("font", e.currentTarget.value)}><option value="">Geist Mono</option>{#each fonts() as f (f)}<option value={f}>{f}</option>{/each}</select>
           <small>Commands and output use this font. The interface uses Geist.</small></div></div>
         <div class="row"><h3>Text size</h3><div><div class="line"><input class="n" value={shown("scale", 13)} aria-label="Text size" onchange={(e) => number(e, "scale", 10.4, 26, 13)} /><span>pt, for the whole window. {keysOf("zoom-in")} and {keysOf("zoom-out")} change it too</span></div></div></div>
         <div class="row"><h3>Line height</h3><div><div class="line"><input class="n" value={shown("line")} aria-label="Line height" onchange={(e) => number(e, "line", 1.2, 2)} /><span>for commands and output</span></div></div></div>
@@ -123,7 +114,7 @@
         <div class="row"><h3>Bell</h3><div>{@render choice("bell", [["flash", "Flash the tab"], ["sound", "Flash the tab and play a sound"], ["off", "Off"]])}</div></div>
       {:else if app.settings === "Views"}
         <div class="row"><h3>Show a view</h3><div>{@render choice("views", [["auto", "Automatically when Relay is sure, otherwise offer it"], ["offer", "Only offer it"], ["never", "Never; always show original text"]])}<small>For output from now on. {keysOf("view")} always switches between a view and the original.</small></div></div>
-        <div class="row"><h3>Kinds</h3><div class="pick">{#each Object.keys(names) as k (k)}{@render tick(!settings.hidden[k], { table: "Tables", log: "Logs", agent: "Claude Code conversations" }[k] ?? names[k as ViewKind], (on) => set("hidden", { ...settings.hidden, [k]: !on }))}{/each}</div></div>
+        <div class="row"><h3>Kinds</h3><div class="pick">{#each Object.keys(names).filter((k) => k !== "agent") as k (k)}{@render tick(!settings.hidden[k], { table: "Tables", log: "Logs" }[k] ?? names[k as ViewKind], (on) => set("hidden", { ...settings.hidden, [k]: !on }))}{/each}</div></div>
         <div class="row"><h3>Format by itself</h3><div><div class="line"><span>up to</span><input class="n" value={shown("viewMax")} aria-label="Largest output formatted by itself, in MB" onchange={(e) => number(e, "viewMax", 1, 100)} /><span>MB. Larger output stays original text until you ask</span></div></div></div>
         <div class="row"><h3>Always original</h3><div>
           {#each Object.keys(settings.original).filter((p) => settings.original[p]) as p (p)}
@@ -150,11 +141,26 @@
         {:else}
           <div class="row"><h3>Vault</h3><div><div class="line"><button class="b" onclick={() => app.do("vault")}>Create a vault…</button></div><small>There isn't one on this Mac yet.</small></div></div>
         {/if}
+      {:else if app.settings === "Assistant"}
+        <div class="row"><h3>Agent</h3><div>
+          <div class="line">{#if claude === undefined}<span>Looking for Claude Code…</span>{:else if claude}<span class="on">Claude Code</span><code class="dir">{claude}</code>{:else}<span class="bad">Claude Code isn't installed, or your shell doesn't find it.</span>{/if}</div>
+          <div class="line"><button class="b" disabled={claude === undefined} onclick={() => look(true)}>Check again</button></div>
+          <small>Relay runs it as it is, with your own sign-in and plan. In the sidebar its shell and file tools are off. It only has Relay's.</small></div></div>
+        <div class="row"><h3>Model</h3><div>
+          <select value={settings.model} aria-label="Model" onchange={(e) => set("model", e.currentTarget.value)}><option value="">Claude Code's default</option><option value="opus">Opus</option><option value="sonnet">Sonnet</option><option value="haiku">Haiku</option></select>
+          <small>For the sidebar only. Smaller models answer faster and use less of your plan.</small></div></div>
+        <div class="row"><h3>Shared by default</h3><div>
+          {@render tick(settings.share.host, "Host and directory", (on) => set("share", { ...settings.share, host: on }))}
+          {@render tick(settings.share.last, "The last command and its output", (on) => set("share", { ...settings.share, last: on }))}
+          {@render tick(settings.share.earlier, "Earlier commands in the tab", (on) => set("share", { ...settings.share, earlier: on }))}
+          <small>You can review and change this before each message. Environment variables, vault entries and typed passwords are never sent.</small></div></div>
+        <div class="row"><h3>Read-only commands on this Mac</h3><div>{@render choice("readAsk", [[false, "Run without asking"], [true, "Ask first"]])}<small>Commands on other machines, that change something, may read secrets, or aren't recognised always ask. A connection's own form can allow read-only commands there.</small></div></div>
+        <div class="row"><h3>Claude Code in a tab</h3><div>{@render tick(!settings.hidden.agent, "Show it as a conversation", (on) => set("hidden", { ...settings.hidden, agent: !on }))}<small>From the next tab. {keysOf("view")} always shows its own screen.</small></div></div>
       {:else if app.settings === "Backups"}
         {#if problem}<p class="bad" role="alert">{problem}</p>{/if}
         {#if plan}
           {@const p = plan}
-          {@const part = (name: string) => (on: boolean) => void change({ skip: on ? p.skip.filter((x) => x !== name) : [...p.skip, name] })}
+          {@const part = (name: string) => (on: boolean) => void plans({ skip: on ? p.skip.filter((x) => x !== name) : [...p.skip, name] })}
           <div class="row"><h3>What to back up</h3><div>
             {@render tick(!p.skip.includes("connections"), "Connections, with their settings and port forwards", part("connections"))}
             {@render tick(!p.skip.includes("keys"), "SSH keys Relay manages", part("keys"))}
@@ -163,15 +169,15 @@
           <div class="row"><h3>Schedule</h3><div>
             {@render tick(p.on, "Back up automatically", (on) => { if (on) app.planning = p; else void heard(ask<Plan>("schedule-off", {})); })}
             {#if p.on}<div class="line" {@attach fade}>
-              <select class="s" value={p.every} aria-label="How often" onchange={(e) => void change({ every: e.currentTarget.value as Plan["every"], day: 1 })}><option value="day">Every day</option><option value="week">Every week</option><option value="month">Every month</option></select>
-              {#if p.every === "week"}<span>on</span><select class="s" value={p.day} aria-label="Day of the week" onchange={(e) => void change({ day: +e.currentTarget.value })}>{#each [1, 2, 3, 4, 5, 6, 0] as d (d)}<option value={d}>{weekdays[d]}</option>{/each}</select>
-              {:else if p.every === "month"}<span>on</span><select class="s" value={p.day} aria-label="Day of the month" onchange={(e) => void change({ day: +e.currentTarget.value })}>{#each { length: 28 }, d (d)}<option value={d + 1}>{nth(d + 1)}</option>{/each}</select>{/if}
-              <span>at</span><input class="n time" type="time" value={p.at} aria-label="Time" onchange={(e) => { if (e.currentTarget.value) void change({ at: e.currentTarget.value }); else e.currentTarget.value = p.at; }} />
+              <select class="s" value={p.every} aria-label="How often" onchange={(e) => void plans({ every: e.currentTarget.value as Plan["every"], day: 1 })}><option value="day">Every day</option><option value="week">Every week</option><option value="month">Every month</option></select>
+              {#if p.every === "week"}<span>on</span><select class="s" value={p.day} aria-label="Day of the week" onchange={(e) => void plans({ day: +e.currentTarget.value })}>{#each [1, 2, 3, 4, 5, 6, 0] as d (d)}<option value={d}>{weekdays[d]}</option>{/each}</select>
+              {:else if p.every === "month"}<span>on</span><select class="s" value={p.day} aria-label="Day of the month" onchange={(e) => void plans({ day: +e.currentTarget.value })}>{#each { length: 28 }, d (d)}<option value={d + 1}>{nth(d + 1)}</option>{/each}</select>{/if}
+              <span>at</span><input class="n time" type="time" value={p.at} aria-label="Time" onchange={(e) => { if (e.currentTarget.value) void plans({ at: e.currentTarget.value }); else e.currentTarget.value = p.at; }} />
             </div>
             <small>Next one {moment(p.next)}{p.last ? ` · last one ${moment(p.last)}` : ""}. If Relay is closed then, it makes the backup when you next open it.</small>
             {:else}<small>Every day, week or month while Relay is open. You choose the time once it is on.</small>{/if}</div></div>
           {#if p.on}<div class="row" {@attach fade}><h3>Keep</h3><div>
-            <select value={p.keep} aria-label="How many to keep" onchange={(e) => void change({ keep: +e.currentTarget.value })}><option value={0}>All of them</option>{#each [...new Set([5, 10, 30, ...(p.keep ? [p.keep] : [])])].sort((a, b) => a - b) as n (n)}<option value={n}>The last {n}</option>{/each}</select>
+            <select value={p.keep} aria-label="How many to keep" onchange={(e) => void plans({ keep: +e.currentTarget.value })}><option value={0}>All of them</option>{#each [...new Set([5, 10, 30, ...(p.keep ? [p.keep] : [])])].sort((a, b) => a - b) as n (n)}<option value={n}>The last {n}</option>{/each}</select>
             <small>{p.keep ? "Older ones are deleted after the next backup. Only the ones this schedule made are, never yours." : "Relay never deletes a backup."}</small></div></div>{/if}
           <div class="row"><h3>Folder</h3><div><div class="line"><code class="dir">{p.dir}</code><button class="b" onclick={() => void heard(ask<Plan>("schedule-dir", {}))}>Choose…</button></div><small>For automatic backups. A synced folder such as iCloud Drive also keeps them off this Mac.</small></div></div>
           {#if p.on}<div class="row" {@attach fade}><h3>Passphrase</h3><div><div class="line"><button class="b" onclick={() => (app.planning = p)}>Change passphrase…</button></div><small>It isn't kept on this Mac. You need it only to restore.</small></div></div>{/if}
@@ -217,7 +223,7 @@
   small { font-size: calc(12px * var(--k)); line-height: calc(16px * var(--k)); color: var(--muted); }
   label { display: flex; align-items: center; gap: 8px; } input[type="radio"] { accent-color: var(--accent); margin: 0; width: 14px; height: 14px; flex: none; }
   .pick { display: flex; flex-direction: column; gap: 8px; }
-  .line { display: flex; align-items: center; gap: 8px; } .line > span { color: var(--muted); }
+  .line { display: flex; align-items: center; gap: 8px; } .line > span { color: var(--muted); } .line > .on { color: var(--text); } .line > .bad { color: var(--err); }
   .n, .find input, select { all: unset; box-sizing: border-box; background: var(--l1); border-radius: 4px; padding: 5px 10px; color: var(--text); user-select: text; -webkit-user-select: text; }
   .n { width: 64px; text-align: right; font-family: var(--mono); } .n.wide { width: 96px; }
   .find input { flex: 1; } ::placeholder { color: var(--muted); }

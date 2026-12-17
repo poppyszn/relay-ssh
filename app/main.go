@@ -30,6 +30,8 @@ func main() {
 	}
 	server.Resolve, server.Handle, c.terms = c.resolve, c.handle, server
 	c.tell = func(event, value string) { server.Tell(event, value) }
+	c.openAssistant("http://"+server.Addr()+"/assist", server.Tell)
+	server.Assist = c.assistant
 	c.openVault(func() { server.Tell("vault", "locked") })
 	dist, err := fs.Sub(assets, "web/dist")
 	if err != nil {
@@ -69,7 +71,7 @@ func main() {
 		Assets:      application.AssetOptions{Handler: application.AssetFileServerFS(dist)},
 		Mac:         application.MacOptions{ApplicationShouldTerminateAfterLastWindowClosed: true},
 		ShouldQuit:  ask,
-		OnShutdown:  server.Close,
+		OnShutdown:  func() { c.assistant.Close(); server.Close() },
 	})
 	c.copy = func(text string) { app.Clipboard.SetText(text) }
 	c.open = app.Browser.OpenURL
@@ -169,9 +171,13 @@ func menu(app *application.App, do func(id string), changed map[string]string) *
 	add(view, "Command Palette…", "palette", "Cmd+Shift+P")
 	add(view, "Keyboard Shortcuts", "shortcuts", "Cmd+/")
 	add(view, "Show or Hide Sidebar", "sidebar", "Cmd+J")
+	add(view, "Assistant", "assistant", "Cmd+Alt+1")
 	add(view, "Connections", "connections", "Cmd+Alt+2")
 	add(view, "Vault", "vault", "Cmd+Alt+3")
 	add(view, "Lock Vault", "vault-lock", "Cmd+L")
+	view.AddSeparator()
+	add(view, "Stop the Assistant", "assist-stop", "Cmd+.")
+	add(view, "Take Over from the Assistant", "assist-over", "Cmd+Shift+J")
 	view.AddSeparator()
 	add(view, "Switch View and Original", "view", "Cmd+R")
 	add(view, "Previous Command", "prev-command", "Cmd+Up")

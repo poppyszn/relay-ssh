@@ -619,7 +619,7 @@ const all: Record<string, () => Promise<unknown>> = {
       const rows = s.term.rows;
       app.do("settings"); await sleep(50);
       must(document.activeElement?.textContent === "Appearance", "the keyboard isn't in the settings");
-      for (const p of ["Terminal", "Views", "Connections", "Vault", "Backups", "Shortcuts", "About"]) { press("ArrowRight"); await sleep(40); same(here("[aria-selected=true]").textContent, p, "the page"); must(here(".sheet").textContent!.length > 60 && /Relay/.test(here("footer").textContent!), `${p} is empty`); }
+      for (const p of ["Terminal", "Views", "Connections", "Vault", "Assistant", "Backups", "Shortcuts", "About"]) { press("ArrowRight"); await sleep(40); same(here("[aria-selected=true]").textContent, p, "the page"); must(here(".sheet").textContent!.length > 60 && /Relay/.test(here("footer").textContent!), `${p} is empty`); }
       await until("the version", () => /Preview dev/.test(here("footer").textContent!));
 
       // Each change shows at once, and nonsense is put right.
@@ -1046,6 +1046,89 @@ const all: Record<string, () => Promise<unknown>> = {
     must(el(s, r).el.innerText.includes("You chose"), "and back");
     same(text(await exec(s, "echo after")), "after", "the shell");
     return note;
+  },
+
+  async assist() {
+    const s = await fresh(), side = () => document.querySelector<HTMLElement>(".assist")!, field = () => side().querySelector<HTMLTextAreaElement>(".foot textarea")!, card = () => side()?.querySelector<HTMLElement>(".card");
+    const until = async (ok: () => unknown, what: string) => { for (let i = 0; i < 120; i++) { if (ok()) return; await sleep(50); } throw new Error(`${what}: ${side()?.innerText.slice(-1400) ?? "no sidebar"}`); };
+    const press = (key: string, more = {}) => document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...more }));
+    const say = async (t: string) => { await until(() => !app.current!.chat!.working, "still at it"); field().focus(); field().value = t; field().dispatchEvent(new Event("input", { bubbles: true })); press("Enter"); };
+    const has = (t: string) => () => side()?.innerText.includes(t), asks = () => until(card, "no question"), yes = async () => { await asks(); await sleep(650); press("Enter", { metaKey: true }); };
+    const call = (tool: string, input: object) => `${tool} ${JSON.stringify(input)}`, run = (command: string) => call("run_command", { command, reason: "to see" });
+    const theme = settings.theme;
+    await exec(s, "cd /tmp; echo seen-before");
+    app.do("assistant");
+    await until(() => side() && document.activeElement === field() && has("on this Mac")(), "didn't open");
+    must(has("Shares: host, directory, last command and output")() && has("Explain the last command's output")(), "nothing to start with");
+    // Asked for again from the terminal, each part takes the keyboard back.
+    for (const part of ["connections", "vault", "assistant", "assistant"]) {
+      s.focus(); app.do(part);
+      await until(() => document.activeElement?.closest(".side") && app.side === part, `${part} didn't take the keyboard`);
+      s.focus(); app.do(part);
+      await until(() => document.activeElement?.closest(".side"), `${part}, already showing, didn't take the keyboard`);
+    }
+
+    // What is shared goes along, and nothing else.
+    await say("echo");
+    await until(has("seen-before"), "the output wasn't sent");
+    must(has("Folder: /tmp")() && side().querySelector(".doc .strong")?.textContent === "this", "the message or its drawing");
+
+    // Reading runs by itself, in the terminal, marked; anything else waits for a key press.
+    await say(run("ls -d /tmp"));
+    await until(has("read-only, ran without asking"), "it didn't run by itself");
+    const r = s.recs.at(-1)!;
+    same([r.command, text(r)], ["command ls -d /tmp", "/tmp"], "what ran");
+    must(el(s, r).cap.innerText.startsWith("Run by Claude Code"), "nobody says who ran it");
+    await until(has("Got: $ command ls -d /tmp"), "it didn't hear the result");
+    await say(run("echo one > /tmp/relay-assist; cat /tmp/relay-assist"));
+    await asks();
+    must(document.activeElement === card() && has("Not one plain command")() && s.recs.at(-1) === r, "it didn't ask, or ran already");
+    press("Enter", { metaKey: true }); await sleep(50); must(card(), "answered by a key that was on its way");
+    await yes(); await until(has("approved by you"), "not run"); same(text(s.recs.at(-1)!), "one", "the output");
+    await say(run("cat ~/.ssh/id_rsa")); await until(has("May read secrets"), "a key file didn't ask"); await sleep(650); press("Escape");
+    await until(has("rejected by you"), "not rejected");
+
+    // Changed by the user, and something typed at the prompt is never run into.
+    await say(run("rm nothing")); await asks(); press("e"); await sleep(50);
+    const t = document.activeElement as HTMLTextAreaElement; t.value = "echo mine"; t.dispatchEvent(new Event("input", { bubbles: true })); await sleep(650); press("Enter", { metaKey: true });
+    await until(has("The user changed the command to: echo mine"), "the change wasn't told");
+    s.send("half typed"); await sleep(200);
+    const n = s.recs.length; await say(run("ls -d /tmp")); await until(has("typed something at the prompt"), "it typed into the user's line"); same(s.recs.length, n, "commands run");
+    s.send("\x03"); await sleep(300);
+
+    // Stopped, and taken over.
+    await say(run("sleep 30")); await yes(); await until(() => s.running, "not running"); await sleep(100);
+    must(has("Running on this Mac")(), "it doesn't say it runs"); app.do("assist-stop");
+    await until(() => !s.running && has("You stopped Claude Code")(), "not stopped"); same(s.recs.at(-1)!.exitCode, 130, "its code");
+    await say(run("echo to-me")); await asks(); app.do("assist-over");
+    await until(() => has("You took over")() && s.liveText(1).includes("echo to-me"), "not taken over"); must(!s.running && document.activeElement?.closest(".host"), "it ran, or the keyboard is elsewhere");
+    s.send("\x03"); await sleep(200);
+
+    // Relay itself: looks at once and back, the rest asks, its own limits never.
+    await say(call("change_setting", { name: "theme", value: "light" })); await until(() => settings.theme === "light" && has("Changed Theme: light")(), "the theme");
+    [...side().querySelectorAll<HTMLElement>(".undo")].at(-1)!.click(); same(settings.theme, theme, "undone");
+    await say(call("change_setting", { name: "lock_vault_after_minutes", value: 0 })); await asks(); must(settings.lockAfter, "changed before the answer"); await sleep(650); press("Escape");
+    await say(call("change_setting", { name: "readAsk", value: false })); await until(has("for the user alone"), "it may change its own limits");
+    await say(call("save_connection", { name: "made", host: "192.0.2.9", user: "me", folder: "new" })); await asks();
+    must(has("192.0.2.9")() && has("Adds a connection")(), "the card doesn't say what"); await yes(); await until(() => app.connections.some((c) => c.name === "made"), "not saved");
+    await say(call("save_connection", { change: "new/made", production: true, port: 2222 })); await yes(); await until(() => app.connections.some((c) => c.name === "made" && c.production && c.port === 2222), "not changed");
+    await say(call("save_connection", { change: "made", production: false })); await until(has("Only the user can take the production mark off"), "took the mark off");
+    await say(call("delete_connection", { name: "made" })); await asks(); await sleep(650); press("Enter", { metaKey: true }); await sleep(50); must(card() && has("needs ⌘⇧↵")(), "production went with a short press");
+    press("Enter", { metaKey: true, shiftKey: true }); await until(() => !app.connections.some((c) => c.name === "made"), "not deleted");
+
+    // A program with tools of its own is stopped, and one that breaks says so.
+    await say("cheat"); await until(has("Relay stopped Claude Code"), "its own tools went unnoticed");
+    await say("crash"); await until(has("Lost contact with Claude Code"), "nothing says that it broke"); must(has("boom")() && has("Try again")(), "or why");
+
+    // A connection opens in a tab of its own, the conversation goes along, and there even reading asks.
+    await say(call("open_connection", { name: "web" })); await yes();
+    await until(() => app.current !== s && app.current!.phase === "live", "not open");
+    const w = app.current!; must(w.chat && w.chat !== s.chat && has("open_connection")(), "the conversation stayed behind");
+    await until(has("in a new tab"), "it didn't hear of it"); await until(has("web over SSH"), "the header");
+    if (w.offer) { await w.turnOnBlocks(false); await until(() => w.integrated && !w.running, "no blocks"); }
+    await say(run("pwd")); await asks(); must(has("Only reads, but asks here")(), "it didn't say why"); await yes(); await until(has("Got: $ pwd"), "not run there");
+    app.close(w, true); app.sidebar = false;
+    await exec(s, "rm -f /tmp/relay-assist");
   },
 
   async typing() {

@@ -415,6 +415,19 @@ func (v *Vault) Holds(id, secret string) bool {
 	return false
 }
 
+// Scrub takes the vault's secrets out of a text that is about to leave the app. While the vault is locked
+// there is nothing to compare with. Very short ones would tear ordinary words apart.
+func (v *Vault) Scrub(text string) string {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	for _, e := range v.entries {
+		if len(e.secret) >= 6 {
+			text = strings.ReplaceAll(text, string(e.secret), "[in the vault: "+e.Name+"]")
+		}
+	}
+	return text
+}
+
 // Flush writes what Take noted. Encrypting takes as long as for any save, so it happens without the lock:
 // the next prompt must not wait for it. If the vault changed meanwhile, that change was saved with it.
 func (v *Vault) Flush() {
