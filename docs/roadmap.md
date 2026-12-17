@@ -86,7 +86,9 @@ The format settles while item 1 is built. Opening it to others comes after that.
   agent's approvals can be answered from outside.
 - **Answer from your phone.** An agent's question, answered away from the desk. Needs a service outside the Mac.
 - **Codex**, in a tab and in the sidebar. It may come through T3 Code instead.
-- **What a public release needs:** see [releasing.md](releasing.md).
+- **What a public release needs:** signing and notarization with an Apple Developer account; signed updates, which the
+  earlier Relay had (`git show legacy:docs/releasing.md`); and an answer from Anthropic about an app that starts the user's own
+  Claude Code (design, section 5).
 - **Touch ID for the vault.** Needs a signed app.
 
 ## Known problems

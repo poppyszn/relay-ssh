@@ -2,8 +2,8 @@
 
 Relay is a terminal that shows command output in a readable form, with an assistant, connections and a
 password vault in one sidebar. It starts, remembers and signs in to the tools you already use. It does not
-replace them. The design is in
-[docs/superpowers/specs/2026-12-16-terminal-redesign-design.md](docs/superpowers/specs/2026-12-16-terminal-redesign-design.md).
+replace them. How it works is in
+[docs/design.md](docs/design.md), and what comes next in [docs/roadmap.md](docs/roadmap.md).
 
 The app before this one, and its CLI, are whole on the `legacy` branch. Code comes back only when a build step needs it,
 one piece at a time, with its tests and after a review. `git show legacy:<path>` reads it.
@@ -53,5 +53,5 @@ Also:
   conversation, from its hooks (`internal/term/agent.go`), and Antigravity, over its protocol (`acp.ts`, `internal/term/line.go`). `internal/assist` and `app/web/src/assist`: the sidebar's
   assistant and its tools, with Claude Code or Antigravity (`agy.go`); `internal/approve` decides which of its commands run without asking. `app/web/src/ui`: everything around it;
   `motion.ts` is how it comes and goes.
-- `make app` builds `build/Relay.app`, and `make run` opens it. The version is in `app/macos/Info.plist`; there are no
-  releases yet (`docs/releasing.md`).
+- `make app` builds `build/Relay.app`, and `make run` opens it. The version is in `app/macos/Info.plist`. There are no releases
+  yet: a build is `make check`, the full `make checks`, then `make app` (signed ad hoc).

@@ -17,8 +17,7 @@ sense to someone who only knows a plain terminal.
 
 ## Product Purpose
 
-Relay is a terminal that shows command output in a readable form, the way a Markdown renderer shows Markdown. You type ordinary
-commands into your ordinary shell. One sidebar adds an assistant, saved connections and a password vault. Success is
+A terminal that shows command output in a readable form, with an assistant, connections and a vault in one sidebar. Success is
 reading an answer at a glance instead of piping it through another tool, and never doubting what was really printed.
 
 ## Positioning
@@ -34,18 +33,8 @@ or whatever the system uses.
 
 ## Capabilities and Constraints
 
-- Blocks for each command; views for tables, logs, JSON, YAML and Markdown; find; suggestions from earlier commands.
-- `claude` and `agy` as a conversation in the tab.
-- An assistant that works in the visible terminal. Read-only commands on this Mac run; everything else asks.
-- Connections over SSH and AWS SSM, and saved commands. Import from `~/.ssh/config`.
-- A vault that fills password prompts and supplies a secret to one command, always on a key press.
-- Encrypted backups, by hand or on a schedule.
-- Go never reads terminal output, and formatting never holds the terminal up.
-- Relay never writes commands and output to disk. Relay makes no network requests of its own.
-- Not in this version: split panes, a file browser, a port-forward panel, Remote Desktop, a command-line tool.
-- Undecided: notarized downloads and automatic updates, Codex, Touch ID.
-- Terminology: "connection" (not "host" or "server profile"), "block", "view", "original", "vault", "jump host", "port
-  forward", "assistant".
+What Relay does is in the README, and its rules are in CLAUDE.md. Words to use: "connection" (not "host" or "server
+profile"), "block", "view", "original", "vault", "jump host", "port forward", "assistant".
 
 ## Brand Commitments
 
@@ -54,7 +43,7 @@ accent line above it; the app icon is the dark one. Images are in `docs/assets/`
 
 ## Evidence on Hand
 
-A working app with its tests and window checks, and the measurements in the design document. There are no testimonials, usage data
+A working app with its tests and window checks. There are no testimonials, usage data
 or published benchmarks. Do not invent any.
 
 ## Product Principles

@@ -144,7 +144,7 @@ views, conversation, sidebar   <---> connections, vault, backup <-> connections.
 
 Go moves bytes between the PTY and the page and never reads what they say. The shell marks where each command starts and ends,
 and a view is built only from output that has already been shown, so formatting can't slow the terminal down. The
-[design](docs/superpowers/specs/2026-12-16-terminal-redesign-design.md) explains the decisions.
+[design](docs/design.md) explains the decisions.
 
 ## Roadmap
 
