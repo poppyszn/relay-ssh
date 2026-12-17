@@ -1,4 +1,4 @@
-// Package assist runs the user's own Claude Code as the sidebar's assistant: without its shell and file tools,
+// Package assist runs the user's own Claude Code or Antigravity as the sidebar's assistant: without its shell and file tools,
 // and with Relay's in their place. The program is the official one, signed in to by the user; this starts it,
 // hands what it prints to the page unread, and carries its requests there and the answers back.
 package assist
@@ -47,6 +47,7 @@ type Done struct {
 // Message is one thing the user said. Session is the program's own name for the conversation; with Resume it
 // goes on with that one.
 type Message struct {
+	Agent   string `json:"agent"`
 	Chat    string `json:"chat"`
 	Session string `json:"session"`
 	Resume  bool   `json:"resume"`
@@ -64,11 +65,12 @@ type Answer struct {
 type Assistant struct {
 	URL  string // where the program finds Relay's tools
 	Dir  string // it starts here, so its history of these conversations stays apart from the user's work
-	Find func() (path string, env []string, err error)
+	Find func(agent string) (path string, env []string, err error)
 	Tell func(Event) bool
 
 	mu      sync.Mutex
 	runs    map[string]*run
+	keys    map[string]string // by chat, for an agent that goes on with the tools it was first given
 	handler http.Handler
 	once    sync.Once
 }
@@ -113,7 +115,14 @@ func (a *Assistant) Send(m Message) error {
 	if m.Chat == "" || !uuid(m.Session) || strings.TrimSpace(m.Text) == "" || strings.HasPrefix(m.Model, "-") {
 		return errors.New("that message can't be sent")
 	}
-	path, env, err := a.Find()
+	if m.Agent == "" {
+		m.Agent = Claude
+	}
+	who := Names[m.Agent]
+	if who == "" {
+		return errors.New("Relay doesn't know that agent")
+	}
+	path, env, err := a.Find(m.Agent)
 	if err != nil {
 		return err
 	}
@@ -123,22 +132,46 @@ func (a *Assistant) Send(m Message) error {
 	a.mu.Lock()
 	if a.runs[m.Chat] != nil {
 		a.mu.Unlock()
-		return errors.New("Claude Code is still working on the last message")
+		return errors.New(who + " is still working on the last message")
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	r := &run{chat: m.Chat, secret: secret(), cancel: cancel, calls: map[string]chan Answer{}, done: make(chan struct{})}
 	r.server = a.serve(r)
 	if a.runs == nil {
-		a.runs = map[string]*run{}
+		a.runs, a.keys = map[string]*run{}, map[string]string{}
+	}
+	if m.Agent == Antigravity {
+		if a.keys[m.Chat] == "" {
+			a.keys[m.Chat] = r.secret
+		}
+		r.secret = a.keys[m.Chat] // only while one of its runs goes on, like any other
 	}
 	a.runs[m.Chat] = r
 	a.mu.Unlock()
 
-	cmd := exec.CommandContext(ctx, path, args(m, a.URL)...)
+	var with []string
+	say, file := m.Text, ""
+	if m.Agent == Antigravity {
+		var name string
+		if name, file, err = a.agent(r.secret); err != nil {
+			a.end(r)
+			return err
+		}
+		with, say = agyArgs(m, name), agySays(m.Text)
+	} else {
+		with = args(m, a.URL)
+	}
+	done := func() {
+		if file != "" {
+			_ = os.Remove(file)
+		}
+		a.end(r)
+	}
+	cmd := exec.CommandContext(ctx, path, with...)
 	cmd.Dir = a.Dir
 	// Approving takes as long as it takes, so neither limit on a tool's answer may end the wait.
 	cmd.Env = append(env, "RELAY_ASSIST="+r.secret, "CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT=0", "CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS=0")
-	cmd.Stdin = strings.NewReader(m.Text)
+	cmd.Stdin = strings.NewReader(say)
 	cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
 	cmd.WaitDelay = 3 * time.Second
 	var said tail
@@ -148,7 +181,7 @@ func (a *Assistant) Send(m Message) error {
 		err = cmd.Start()
 	}
 	if err != nil {
-		a.end(r)
+		done()
 		return err
 	}
 	go func() {
@@ -166,7 +199,7 @@ func (a *Assistant) Send(m Message) error {
 		a.mu.Lock()
 		stopped := r.stopped
 		a.mu.Unlock()
-		a.end(r)
+		done()
 		a.Tell(Event{Chat: r.chat, Done: &Done{Code: cmd.ProcessState.ExitCode(), Stopped: stopped, Said: strings.TrimSpace(said.String())}})
 	}()
 	return nil
@@ -240,7 +273,7 @@ func (a *Assistant) Answer(in Answer) error {
 	defer a.mu.Unlock()
 	r := a.runs[in.Chat]
 	if r == nil || r.calls[in.ID] == nil {
-		return errors.New("Claude Code is no longer waiting for that")
+		return errors.New("the assistant is no longer waiting for that")
 	}
 	r.calls[in.ID] <- in
 	delete(r.calls, in.ID)

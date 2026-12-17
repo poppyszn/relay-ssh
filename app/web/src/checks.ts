@@ -655,10 +655,10 @@ const all: Record<string, () => Promise<unknown>> = {
       // The assistant is connected and disconnected without leaving the page.
       app.settings = "Assistant";
       const agent = (t: string) => [...document.querySelectorAll<HTMLElement>(".settings .b")].find((b) => b.textContent === t);
-      settings.connected = true;
+      settings.connected = { claude: true };
       await until("Disconnect", () => agent("Disconnect")); agent("Disconnect")!.click();
-      await until("Connect", () => agent("Connect")); must(!settings.connected, "still connected"); agent("Connect")!.click();
-      await until("Disconnect again", () => agent("Disconnect")); must(settings.connected && app.settings === "Assistant", "it left the settings");
+      await until("Connect", () => agent("Connect")); must(!settings.connected.claude, "still connected"); agent("Connect")!.click();
+      await until("Disconnect again", () => agent("Disconnect")); must(settings.connected.claude && app.settings === "Assistant", "it left the settings");
 
       // A shortcut: one in use is refused, also when it arrives as the menu's own action, and a free one is taken.
       app.settings = "Shortcuts"; await sleep(50);
@@ -1105,7 +1105,7 @@ const all: Record<string, () => Promise<unknown>> = {
       await sleep(650); press("1"); await until(has("Done: ok."), "not answered");
       must(has("Ran echo hi")() && has("Read a.txt")() && has("1 of 2 done")(), "a step is missing");
       say("work"); await until(() => s.talk!.asks.length, "no second question"); await sleep(650); press("3"); await until(has("Done: no."), "not refused"); must(has("you said no")(), "it doesn't say so");
-      say("wait"); await until(has("Working"), "not working"); press("Escape"); await until(has("Interrupted by you"), "not stopped"); await until(() => s.talk!.state === "ready", "still working");
+      say("wait"); await until(() => root().querySelector(".thinking")?.textContent?.includes("Reading the config"), "nothing says that it thinks"); await until(has("Working"), "not working"); press("Escape"); await until(has("Interrupted by you"), "not stopped"); await until(() => s.talk!.state === "ready" && !root().querySelector(".thinking"), "still working");
       const model = root().querySelector<HTMLSelectElement>(".pick select")!; model.value = "deep"; model.dispatchEvent(new Event("change", { bubbles: true })); await until(has("Model: Deep"), "the model");
       press("Tab", { shiftKey: true }); await until(has("Mode: plan"), "the mode");
       say("hello"); await until(has("You said: hello (deep, plan)"), "the choices weren't used");
@@ -1128,9 +1128,10 @@ const all: Record<string, () => Promise<unknown>> = {
     const call = (tool: string, input: object) => `${tool} ${JSON.stringify(input)}`, run = (command: string) => call("run_command", { command, reason: "to see" });
     const theme = settings.theme;
     await exec(s, "cd /tmp; echo seen-before");
-    standIn(await ask<string>("assist-found", true));
+    const found = await ask<Record<string, { path: string }>>("assist-found", true);
+    standIn(found.claude.path); must(found.antigravity.path.includes("testdata/bin/agy"), `the real Antigravity would run: ${found.antigravity.path}`);
     // Nothing is sent before a yes.
-    app.disconnect(); app.do("assistant");
+    settings.connected = {}; settings.agent = "claude"; s.chat = undefined; app.do("assistant");
     const connect = () => [...document.querySelectorAll<HTMLElement>(".connect .b")].find((b) => b.textContent === "Connect Claude Code");
     await until(() => connect() && document.activeElement === connect(), "the first screen");
     await app.chat(s).send("echo"); same(app.chat(s).items.length, 0, "sent before it was connected");
@@ -1184,10 +1185,25 @@ const all: Record<string, () => Promise<unknown>> = {
     must(side().querySelector("header .mark-of") && document.querySelector(".cap .mark-of"), "the agent's mark is missing");
 
     // The model is chosen under the message, and goes with the next one.
-    const model = settings.model, pick = (v: string) => { const m = side().querySelector<HTMLSelectElement>(".model select")!; m.value = v; m.dispatchEvent(new Event("change", { bubbles: true })); };
+    const model = settings.model.claude, pick = (v: string) => { const m = side().querySelector<HTMLSelectElement>(".model select")!; m.value = v; m.dispatchEvent(new Event("change", { bubbles: true })); };
     pick(""); await say("model"); await until(has("Model: its own"), "a model nobody chose");
     pick("haiku"); must(document.activeElement === field() && /Haiku/.test(side().querySelector(".model")!.textContent!), "the model isn't shown");
     await say("model"); await until(has("Model: haiku"), "the chosen model wasn't used"); pick(model);
+
+    // Antigravity: connected beside it, chosen at the top, with a conversation and a model of its own.
+    const thinks = () => side().querySelector(".thinking"), menu = () => side().querySelector<HTMLSelectElement>("header select"), choose = (v: string) => { menu()!.value = v; menu()!.dispatchEvent(new Event("change", { bubbles: true })); };
+    must(!menu(), "a choice between one agent");
+    app.enlist("antigravity");
+    await until(() => menu()?.value === "antigravity" && field().placeholder === "Ask Antigravity about this session" && !app.chat(s).items.length, "Antigravity isn't the agent, or got another's conversation");
+    await until(() => [...side().querySelectorAll(".model option")].some((o) => o.textContent === "Hydrogen (Low)"), "its models");
+    await say("which"); await until(has("Model: its own, first"), "its first answer"); pick("hydrogen");
+    await say("which"); await until(has("Model: hydrogen, again"), "the model, or the same conversation"); pick("");
+    await say(run("ls -d /tmp")); await until(has("Got: $ command ls -d /tmp"), "Antigravity's command"); must(el(s, s.recs.at(-1)!).cap.innerText.startsWith("Run by Antigravity"), "the block names another");
+    await say(run("touch nothing-here")); await asks(); await sleep(650); press("Escape"); await until(has("Refused: The user rejected this."), "it wasn't told");
+    await say("guess"); await until(has("It has no shell."), "a wrong guess ended it");
+    await say("cheat"); await until(has("Relay stopped Antigravity"), "its own tools went unnoticed");
+    await say("wait"); await until(thinks, "nothing says that it thinks"); app.do("assist-stop"); await until(() => has("You stopped Antigravity")() && !thinks(), "not stopped");
+    choose("claude"); await until(() => field().placeholder === "Ask Claude Code about this session" && !app.chat(s).items.length, "not back"); app.disconnect("antigravity"); await until(() => !menu(), "still a choice");
 
     // Relay itself: looks at once and back, the rest asks, its own limits never.
     await say(call("change_setting", { name: "theme", value: "light" })); await until(() => settings.theme === "light" && has("Changed Theme: light")(), "the theme");

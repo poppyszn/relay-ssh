@@ -32,18 +32,25 @@ export interface Settings {
   share: { host: boolean; last: boolean; earlier: boolean }; // what goes to the assistant with a message
   readAsk: boolean; // the assistant asks before commands that only read, too
   agy: "" | "relay" | "own"; // how Antigravity starts in a tab; "" asks
-  connected: boolean; // the user said yes to the assistant
-  model: string; // the assistant's; "" is what Claude Code itself would take
+  agent: Helper; // the assistant's, for the next conversation
+  connected: Partial<Record<Helper, boolean>>; // the agents the user said yes to
+  model: Record<Helper, string>; // "" is what the agent itself would take
   lastBackup: number; // when one was last made here; 0 is never
 }
 
+/** The agents that can be the assistant: they can do without tools of their own. */
+export type Helper = "claude" | "antigravity";
+export const helpers: Helper[] = ["claude", "antigravity"];
+
 const KEY = "relay.settings";
 const defaults: Settings = { theme: "system", scale: 1, motion: "system", keepPrompt: false, welcomed: false, font: "", line: 1.5, contrast: false, shell: "", lines: 200_000, suggest: true, optionIsMeta: false, askPaste: true, bell: "flash",
-  views: "auto", hidden: {}, viewMax: 20, remote: "ask", retries: 5, lockAfter: 15, stayOpen: false, keys: {}, original: {}, blocks: {}, folded: {}, offerFill: true, offerSave: true, neverSave: {}, share: { host: true, last: true, earlier: false }, readAsk: false, agy: "", connected: false, model: "", lastBackup: 0 };
+  views: "auto", hidden: {}, viewMax: 20, remote: "ask", retries: 5, lockAfter: 15, stayOpen: false, keys: {}, original: {}, blocks: {}, folded: {}, offerFill: true, offerSave: true, neverSave: {}, share: { host: true, last: true, earlier: false }, readAsk: false, agy: "", agent: "claude", connected: {}, model: { claude: "", antigravity: "" }, lastBackup: 0 };
 function load(): Settings {
   try {
     const s = { ...defaults, ...JSON.parse(localStorage.getItem(KEY) ?? "{}") };
     if (typeof s.views === "boolean") s.views = s.views ? "auto" : "never"; // as it was kept at first
+    if (typeof s.connected === "boolean") s.connected = s.connected ? { claude: true } : {};
+    if (typeof s.model === "string") s.model = { ...defaults.model, claude: s.model };
     return s;
   } catch { return { ...defaults }; }
 }
@@ -79,6 +86,3 @@ export function zoom(step: number) {
 /** A number typed into a field, kept within what works. */
 export const within = (v: string, low: number, high: number, was: number) => { const n = Number(v.replace(/[\s,]/g, "")); return v.trim() && Number.isFinite(n) ? Math.min(high, Math.max(low, n)) : was; };
 export const fontFamily = () => (settings.font === "SF Mono" ? "ui-monospace, monospace" : `${settings.font ? `"${settings.font}", ` : ""}"Geist Mono", monospace`);
-
-/** The models the assistant can use, by the names Claude Code gives the newest of each. */
-export const models = [["", "Default model"], ["fable", "Fable"], ["opus", "Opus"], ["sonnet", "Sonnet"], ["haiku", "Haiku"]] as const;

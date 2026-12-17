@@ -7,8 +7,11 @@
   import { plural } from "../format";
   import { pressed, reserved } from "../keys";
   import { enter, fade, sheet } from "../motion";
-  import { change, fonts, models, settings, within } from "../settings.svelte";
+  import { change, fonts, helpers, settings, within } from "../settings.svelte";
   import { holder, keysOf, setKeys, usual } from "../shortcuts.svelte";
+  import { agents } from "../agent/agents";
+  import { here, look, usable } from "../assist/found.svelte";
+  import ModelPick from "../assist/ModelPick.svelte";
   import { vault, words } from "../vault.svelte";
   import { names, type ViewKind } from "../views/detect";
 
@@ -18,9 +21,7 @@
   let body: HTMLElement, tabs: HTMLElement;
   void ask<About>("about").then((a) => { about = a; });
   void vault.load();
-  let claude: string | undefined = $state();
-  const look = (again: boolean) => { claude = undefined; void ask<string>("assist-found", again).then((p) => { claude = p; }, () => { claude = ""; }); };
-  $effect(() => { if (app.settings === "Assistant" && untrack(() => claude) === undefined) look(false); });
+  $effect(() => { if (app.settings === "Assistant" && untrack(() => !here.agents)) void look(false); });
   const heard = (p: Promise<Plan>) => p.then((got) => { plan = got; problem = ""; }, (e) => { problem = words(e); });
   $effect(() => { if (!app.planning) void heard(ask<Plan>("schedule", {})); });
   const plans = (more: Partial<Plan>) => heard(ask<Plan>("schedule-set", { ...plan!, ...more }));
@@ -80,7 +81,7 @@
 
 <svelte:window onkeydowncapture={recordKey} />
 
-{#snippet choice(key: "theme" | "motion" | "contrast" | "views" | "remote" | "bell" | "optionIsMeta" | "readAsk" | "agy", options: [any, string][])}
+{#snippet choice(key: "theme" | "motion" | "contrast" | "views" | "remote" | "bell" | "optionIsMeta" | "readAsk" | "agy" | "agent", options: [any, string][])}
   <div class="pick" role="radiogroup">{#each options as [value, label] (label)}<label><input type="radio" name={key} checked={settings[key] === value} onchange={() => set(key, value as never)} />{label}</label>{/each}</div>
 {/snippet}
 {#snippet tick(on: boolean, label: string, change: (on: boolean) => void)}
@@ -144,13 +145,17 @@
           <div class="row"><h3>Vault</h3><div><div class="line"><button class="b" onclick={() => app.do("vault")}>Create a vault…</button></div><small>There isn't one on this Mac yet.</small></div></div>
         {/if}
       {:else if app.settings === "Assistant"}
-        <div class="row"><h3>Agent</h3><div>
-          <div class="line">{#if claude === undefined}<span>Looking for Claude Code…</span>{:else if claude}<span class="on"><Mark of="claude" />Claude Code</span><code class="dir">{claude}</code>{:else}<span class="bad">Claude Code isn't installed, or your shell doesn't find it.</span>{/if}</div>
-          <div class="line"><button class="b" disabled={claude === undefined} onclick={() => look(true)}>Check again</button>{#if settings.connected}<button class="b" onclick={() => app.disconnect()}>Disconnect</button>{:else if claude}<button class="b" onclick={() => set("connected", true)}>Connect</button>{/if}</div>
-          <small>{settings.connected ? "Disconnecting ends its conversations in Relay. You stay signed in to Claude Code." : "Not connected."} Relay runs it as it is, with your own sign-in and plan. In the sidebar its shell and file tools are off. It only has Relay's.</small></div></div>
-        <div class="row"><h3>Model</h3><div>
-          <select value={settings.model} aria-label="Model" onchange={(e) => set("model", e.currentTarget.value)}>{#each models as [id, name] (id)}<option value={id}>{id ? name : "Claude Code's default"}</option>{/each}</select>
-          <small>For the sidebar only. Smaller models answer faster and use less of your plan.</small></div></div>
+        <div class="row"><h3>Agents</h3><div>
+          {#each helpers as h (h)}{@const a = here.agents?.[h]}{@const name = agents[h].name}
+            <div class="agent"><div class="line"><span class="on"><Mark of={h} />{name}</span>
+              {#if !here.agents}<span>Looking…</span>{:else if a}<code class="dir">{a.path}</code>{:else}<span>Not found by your shell</span>{/if}
+              {#if settings.connected[h]}<button class="b" aria-label={`Disconnect ${name}`} onclick={() => app.disconnect(h)}>Disconnect</button>{:else if usable(h)}<button class="b" aria-label={`Connect ${name}`} onclick={() => app.enlist(h)}>Connect</button>{/if}</div>
+            {#if a?.old}<small>Version {a.old} can't be kept to Relay's tools. Run <code>{agents[h].runs} update</code> first.</small>{/if}
+            {#if settings.connected[h]}<ModelPick of={h} whose={name} />{/if}</div>
+          {/each}
+          <div class="line"><button class="b" disabled={!here.agents} onclick={() => void look(true)}>Check again</button></div>
+          <small>The sidebar's assistant. Relay runs the one you already have, with your own sign-in and plan, and its shell and file tools off: it only has Relay's. Disconnecting ends its conversations in Relay, and you stay signed in to it. Smaller models answer faster and use less of your plan.</small></div></div>
+        {#if helpers.filter((h) => settings.connected[h]).length > 1}<div class="row"><h3>New conversations with</h3><div>{@render choice("agent", helpers.map((h) => [h, agents[h].name]))}<small>You can switch in the sidebar too, beside the agent's name.</small></div></div>{/if}
         <div class="row"><h3>Shared by default</h3><div>
           {@render tick(settings.share.host, "Host and directory", (on) => set("share", { ...settings.share, host: on }))}
           {@render tick(settings.share.last, "The last command and its output", (on) => set("share", { ...settings.share, last: on }))}
@@ -227,12 +232,12 @@
   label { display: flex; align-items: center; gap: 8px; } input[type="radio"] { accent-color: var(--accent); margin: 0; width: 14px; height: 14px; flex: none; }
   .pick { display: flex; flex-direction: column; gap: 8px; }
   .line { display: flex; align-items: center; gap: 8px; } .line > span { color: var(--muted); } .line > .on { color: var(--text); } .line > .bad { color: var(--err); }
-  .n, .find input, select { all: unset; box-sizing: border-box; background: var(--l1); border-radius: 4px; padding: 5px 10px; color: var(--text); user-select: text; -webkit-user-select: text; }
+  .n, .find input, select, .sheet :global(select) { all: unset; box-sizing: border-box; background: var(--l1); border-radius: 4px; padding: 5px 10px; color: var(--text); user-select: text; -webkit-user-select: text; }
   .n { width: 64px; text-align: right; font-family: var(--mono); } .n.wide { width: 96px; }
   .find input { flex: 1; } ::placeholder { color: var(--muted); }
-  .n:focus, .find input:focus, select:focus { outline: 1px solid var(--accent); }
-  select { width: 280px; max-width: 100%; padding-right: 26px; background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(-45deg, transparent 50%, var(--muted) 50%); background-size: 4px 4px; background-position: right 14px center, right 10px center; background-repeat: no-repeat; }
-  .s { width: auto; } .time { width: auto; text-align: left; } .dir { overflow-wrap: anywhere; min-width: 0; }
+  .n:focus, .find input:focus, select:focus, .sheet :global(select:focus) { outline: 1px solid var(--accent); }
+  select, .sheet :global(select) { width: 280px; max-width: 100%; padding-right: 26px; background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(-45deg, transparent 50%, var(--muted) 50%); background-size: 4px 4px; background-position: right 14px center, right 10px center; background-repeat: no-repeat; }
+  .sheet .s { width: auto; } .agent { display: flex; flex-direction: column; gap: 8px; padding-bottom: 16px; } .agent .on { flex: none; } .agent .b { margin-left: auto; flex: none; } .time { width: auto; text-align: left; } .dir { overflow-wrap: anywhere; min-width: 0; }
   .link { color: var(--muted); font-size: calc(12px * var(--k)); } .link:hover { color: var(--text); text-decoration: underline; text-underline-offset: 3px; }
   .bad { color: var(--err); } .b.bad { border-color: var(--err); } button:disabled { opacity: 0.5; }
   p { margin: 0; }

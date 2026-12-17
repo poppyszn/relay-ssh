@@ -1,4 +1,4 @@
-// One conversation with the assistant, about one tab at a time. Claude Code asks for something; this does it,
+// One conversation with the assistant, about one tab at a time. The agent asks for something; this does it,
 // in the terminal the user sees or in Relay itself, and asks the user where that is due. The rules are here
 // and in Go (internal/approve), never in what the assistant is told.
 import { actions, app } from "../app.svelte";
@@ -7,8 +7,9 @@ import { ask } from "../control";
 import { base } from "../format";
 import type { Rec } from "../session/recorder";
 import type { Connection, Session } from "../session/session.svelte";
-import { settings } from "../settings.svelte";
-import { clip, context, foreign, key, next, told, trouble, type Did, type Event, type Item, type Seen, type Shares } from "./chat";
+import { agents } from "../agent/agents";
+import { settings, type Helper } from "../settings.svelte";
+import { begins, clip, context, foreign, key, next, told, trouble, type Did, type Event, type Item, type Seen, type Shares } from "./chat";
 import { controls } from "./controls";
 
 export interface Place { place: "mac" | "remote" | "unknown"; doing: string; production: boolean; loose: boolean; reads: boolean; why: string; line: string }
@@ -24,11 +25,11 @@ type Result = { text: string; failed?: boolean };
 const no = (text: string): Result => ({ text, failed: true });
 const clock = (t = Date.now()) => new Date(t).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
 const REJECTED = "The user rejected this.";
-export const WHO = "Claude Code";
 let ids = 0;
 
 export class Chat {
   id = `${Date.now().toString(36)}-${++ids}`;
+  agent: Helper = $state(settings.agent);
   items: Item[] = $state.raw([]);
   ask: Ask | undefined = $state.raw();
   working = $state(false);
@@ -38,7 +39,7 @@ export class Chat {
   place: Place | undefined = $state.raw();
   text = $state(""); // being written
   waits = $state(""); // sent while the last one was still being answered
-  private session = crypto.randomUUID();
+  private session: string = crypto.randomUUID();
   private begun = false;
   private round = 0; // counts up when the user stops it, so nothing that was on its way goes on
   private queue: Promise<unknown> = Promise.resolve();
@@ -46,6 +47,7 @@ export class Chat {
 
   constructor(public tab: Session) {}
 
+  get who() { return agents[this.agent].name; }
   get name() { const s = this.tab; return s.dialled || s.where || base(s.cwd); }
   private put(...more: Item[]) { this.items = [...this.items, ...more]; }
   private did(title: string, note: string, more: Partial<Did> = {}): number {
@@ -58,7 +60,7 @@ export class Chat {
   // --- talking ---------------------------------------------------------------------------------------------
 
   async send(text: string): Promise<void> {
-    if (!text.trim() || !settings.connected) return;
+    if (!text.trim() || !settings.connected[this.agent]) return;
     if (this.working) { this.waits = this.waits ? `${this.waits}\n${text}` : text; return; }
     this.put({ kind: "you", text, at: Date.now() });
     this.working = true;
@@ -67,15 +69,16 @@ export class Chat {
     const message = `${context(seen, this.shares)}\n\n${text}`;
     if (about && this.shares.last) this.known.add(about);
     this.about = undefined;
-    try { await ask("assist-send", { chat: this.id, session: this.session, resume: this.begun, model: settings.model, text: message }); }
+    try { await ask("assist-send", { chat: this.id, agent: this.agent, session: this.session, resume: this.begun, model: settings.model[this.agent], text: message }); }
     catch (e) { this.working = false; this.put({ kind: "note", bad: true, title: "The message wasn't sent.", text: (e as Error).message, again: text }); }
   }
 
   hear(e: Event) {
     if (e.line) {
       if (e.line.type === "system" && e.line.subtype === "init") this.begun = true;
-      const other = foreign(e.line);
-      if (other.length) { this.halt(); this.put({ kind: "note", bad: true, title: "Relay stopped Claude Code.", text: `It kept tools of its own (${other.slice(0, 3).join(", ")}), which the sidebar doesn't allow.` }); return; }
+      const theirs = begins(e.line), other = foreign(e.line);
+      if (theirs) { this.session = theirs; this.begun = true; }
+      if (other.length) { this.halt(); this.put({ kind: "note", bad: true, title: `Relay stopped ${this.who}.`, text: `It kept tools of its own (${other.slice(0, 3).join(", ")}), which the sidebar doesn't allow.` }); return; }
       const items = next(this.items, e.line);
       if (items !== this.items) this.items = items;
     }
@@ -92,10 +95,10 @@ export class Chat {
   private done(d: NonNullable<Event["done"]>) {
     this.working = false;
     if (d.stopped) return;
+    if (/no conversation found|conversation \S+ not found/i.test(d.said)) { this.begun = false; this.session = crypto.randomUUID(); }
     const last = this.items.findLast((i) => i.kind === "you")?.text ?? "";
     if (d.code && !this.items.slice(this.items.findLastIndex((i) => i.kind === "you")).some((i) => i.kind === "note" && i.bad)) {
-      if (/no conversation found/i.test(d.said)) { this.begun = false; this.session = crypto.randomUUID(); }
-      this.put({ ...trouble(d.said, d.code), again: last });
+      this.put({ ...trouble(d.said, d.code, this.agent), again: last });
     }
     const more = this.waits;
     this.waits = "";
@@ -114,16 +117,18 @@ export class Chat {
     const ran = this.running;
     if (ran) this.tab.send("\x03");
     this.halt();
-    this.put({ kind: "note", title: `You stopped ${WHO} at ${clock()}`, text: `${ran ? "The command was cancelled with ⌃C. " : ""}Nothing else runs until you send a message.` });
+    this.put({ kind: "note", title: `You stopped ${this.who} at ${clock()}`, text: `${ran ? "The command was cancelled with ⌃C. " : ""}Nothing else runs until you send a message.` });
   }
   takeOver() {
     if (!this.working) return this.tab.focus();
     const command = this.ask?.command;
     this.halt();
     if (command && !this.tab.occupied) this.tab.insert(command);
-    this.put({ kind: "note", title: `You took over at ${clock()}`, text: `${command ? "The proposed command is in your prompt, unchanged. " : this.running ? "The command goes on. " : ""}${WHO} is paused and won't run anything until you send a message.` });
+    this.put({ kind: "note", title: `You took over at ${clock()}`, text: `${command ? "The proposed command is in your prompt, unchanged. " : this.running ? "The command goes on. " : ""}${this.who} is paused and won't run anything until you send a message.` });
     this.tab.focus();
   }
+  /** Another agent takes over with a conversation of its own: it knows nothing of this one. */
+  use(agent: Helper) { if (agent === this.agent) return; this.clear(); this.agent = agent; }
   clear() { this.halt(); this.items = []; this.begun = false; this.session = crypto.randomUUID(); this.known.clear(); this.shares = { ...settings.share }; this.about = undefined; }
   close() { if (this.working) this.halt(); }
 
@@ -157,7 +162,7 @@ export class Chat {
   private approve(a: Omit<Ask, "answer" | "about"> & { about?: string }): Promise<Yes> {
     return new Promise((res) => {
       this.ask = { about: "", ...a, answer: (v) => { this.ask = undefined; res(v); } };
-      if (app.current !== this.tab || !app.sidebar || app.side !== "assistant") app.current?.say(`${WHO} needs your OK${app.current === this.tab ? "" : ` in ${this.name}`}`);
+      if (app.current !== this.tab || !app.sidebar || app.side !== "assistant") app.current?.say(`${this.who} needs your OK${app.current === this.tab ? "" : ` in ${this.name}`}`);
     });
   }
 
@@ -223,7 +228,7 @@ export class Chat {
       const r = await s.runBare(line, still);
       return end(`${r.back ? "" : "The prompt isn't back yet. So far:\n"}${clip(r.text) || "[no output]"}`, "", true);
     }
-    const r = await s.runFor(line, WHO);
+    const r = await s.runFor(line, this.agent);
     if (!r) { s.send("\x03"); return end("The shell didn't run it. It may wait for the rest, such as a closing quote. It was cancelled.", "", false); }
     this.known.add(r);
     const go = () => this.tab.reveal(r), over = s.over(r).then(() => end(told(this.look(r)), still() ? "" : ` · ${r.exitCode === 130 ? "stopped by you" : "you took over"}`, !r.exitCode, go));

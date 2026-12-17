@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { Acp, near, shape, update } from "./acp";
+import { Acp, heading, near, shape, update } from "./acp";
 import { choices, empty, tell, type Talk, type Tool } from "./talk";
 
 const text = (t: string) => ({ type: "text", text: t });
@@ -101,4 +101,16 @@ test("a plan is one line that is kept up to date, and what isn't known changes n
   for (const status of ["pending", "completed"]) t = update(t, { sessionUpdate: "plan", entries: [{ content: "a", status }] }, new Map(), 1);
   expect(t.items.map((i) => (i as Tool).input.todos)).toEqual([[{ content: "a", status: "completed" }]]);
   expect(update(t, { sessionUpdate: "something_new" }, new Map(), 1)).toBe(t);
+});
+
+test("what it thinks about shows until it says or does something", () => {
+  expect(heading("**Reading the config**\n\nI need to look at\n\n**Planning the change**\nFirst")).toBe("Planning the change");
+  expect(heading("no heading, only *words*")).toBe("");
+  expect(heading()).toBe("");
+  const thought = (text: string) => ({ sessionUpdate: "agent_thought_chunk", content: { type: "text", text } });
+  let t = update(update(empty, thought("**Look"), new Map(), 0), thought("ing**\n"), new Map(), 0);
+  expect(heading(t.thought)).toBe("Looking");
+  expect(t.items).toEqual([]);
+  t = update(t, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Here" } }, new Map(), 0);
+  expect(t.thought).toBe("");
 });

@@ -1,5 +1,5 @@
 #!/bin/sh
-':' //; [ "$1" = acp ] || { echo "its own screen: agy${*:+ }$*"; exit 0; }; exec "${RELAY_NODE:-node}" "$0" "$@"
+':' //; case "$1" in --version) echo 1.5.32; exit 0;; models) printf 'Fetching available models...\nneon\tNeon (High)\nhydrogen\tHydrogen (Low)\n'; exit 0;; acp|--input-format) ;; *) echo "its own screen: agy${*:+ }$*"; exit 0;; esac; exec "${RELAY_NODE:-node}" "$0" "$@"
 // A stand-in for Antigravity without a screen: the Agent Client Protocol from a small script. It asks no model.
 const print = (o) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...o }) + "\n"), wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const told = new Map(); let ids = 100, stop = false, mode = "default", model = "fast", buffer = "";
@@ -19,11 +19,11 @@ async function turn(id, text) {
     up({ sessionUpdate: "tool_call", toolCallId: "t3", title: "echo hi", kind: "execute", status: "in_progress", rawInput: { command: "echo hi" } }); await wait(40);
     up({ sessionUpdate: "tool_call_update", toolCallId: "t3", status: "completed", content: [{ type: "content", content: { type: "text", text: "hi" } }] });
     say(`Done: ${a.optionId}.`, "m2");
-  } else if (text === "wait") { for (let i = 0; i < 200 && !stop; i++) await wait(50); }
+  } else if (text === "wait") { up({ sessionUpdate: "agent_thought_chunk", content: { type: "text", text: "**Reading the config**\n" } }); for (let i = 0; i < 200 && !stop; i++) await wait(50); }
   else say(`You said: ${text} (${model}, ${mode})`, `m${id}`);
   print({ id, result: { stopReason: stop ? "cancelled" : "end_turn" } });
 }
-process.stdin.on("data", (d) => {
+if (process.argv[2] === "acp") process.stdin.on("data", (d) => {
   buffer += d; const lines = buffer.split("\n"); buffer = lines.pop();
   for (const l of lines) {
     const m = JSON.parse(l), p = m.params;
@@ -35,4 +35,30 @@ process.stdin.on("data", (d) => {
     else if (m.method === "session/prompt") void turn(m.id, p.prompt[0].text);
   }
 });
-process.stdin.on("end", () => process.exit(0));
+if (process.argv[2] === "acp") process.stdin.on("end", () => process.exit(0)); else void sidebar();
+
+// The sidebar's assistant: each line of the message after the tab is a tool to call, as with the stand-in claude.
+async function sidebar() {
+  const fs = require("fs"), arg = (n) => (process.argv.includes(n) ? process.argv[process.argv.indexOf(n) + 1] : ""), out = (o) => process.stdout.write(JSON.stringify(o) + "\n");
+  const name = arg("--agent"), file = fs.readFileSync(`.agents/agents/${name}.md`, "utf8"), relay = JSON.parse(/^mcpServers: (.*)$/m.exec(file)[1])[0], settings = JSON.parse(arg("--settings"));
+  if (!/^excludeDefaultComponents: true$/m.test(file) || !/^inheritMcp: false$/m.test(file) || !settings.permissions.deny.includes("command(*)")) process.exit(9);
+  const said = JSON.parse(fs.readFileSync(0, "utf8")).message.content, words = said.split("</tab>\n\n").pop(), id = arg("--conversation") || "0b7a6f0e-0000-4000-8000-0000000000aa";
+  let n = arg("--conversation") ? 50 : 0;
+  const step = (more) => out({ event: "step_update", step_update: { conversation_id: id, ...more } });
+  const reply = (text) => { const step_index = ++n; for (const p of text.match(/[^]{1,20}/g)) step({ step_index, state: "ACTIVE", step_type: "agent_response", text_delta: p }); step({ step_index, state: "DONE", step_type: "agent_response" }); };
+  const tool = (tool_name, state) => step({ step_index: ++n, state, step_type: "tool", tool_name, tool_info: { name: tool_name } });
+  const rpc = async (method, params) => {
+    const r = await fetch(relay.url, { method: "POST", headers: { ...relay.headers, "Content-Type": "application/json", Accept: "application/json, text/event-stream" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }) });
+    const all = await r.text(), line = all.split("\n").find((l) => l.startsWith("data: {")); if (!line) throw new Error(`${r.status} ${all}`); return JSON.parse(line.slice(6)).result;
+  };
+  out({ event: "init", conversation_id: id, init: { agent: name, tools: ["run_command", "view_file"] } }); // its list is the same whatever it was told
+  if (words === "cheat") tool("run_command", "DONE");
+  if (words === "guess") { tool("run_command", "ERROR"); reply("It has no shell."); }
+  if (words === "wait") await wait(60_000);
+  if (words === "which") reply(`Model: ${arg("--model") || "its own"}, ${arg("--conversation") ? "again" : "first"}`);
+  for (const l of words.split("\n")) {
+    const m = /^(\w+) (\{.*)$/.exec(l);
+    if (m) { const r = await rpc("tools/call", { name: m[1], arguments: JSON.parse(m[2]) }); tool(`mcp_relay_${m[1]}`, "DONE"); reply(`${r.isError ? "Refused" : "Got"}: ${r.content[0].text}`); }
+  }
+  out({ event: "result", result: { conversation_id: id, status: "SUCCESS" } });
+}

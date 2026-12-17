@@ -28,6 +28,7 @@ export interface Talk {
   picks?: Choice[]; // only from an agent without a screen
   state: "ready" | "working" | "ended";
   cwd: string; model: string; mode: string;
+  thought?: string; // what it says it is thinking about, until it says or does something
   elsewhere: string; // what Claude Code asks on its own screen only
   keys: number;
 }

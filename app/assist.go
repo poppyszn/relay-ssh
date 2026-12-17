@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -8,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/poppyszn/relay-ssh/internal/approve"
@@ -25,12 +27,16 @@ func (c *core) openAssistant(url string, tell func(event, value string) bool) {
 		dir = filepath.Join(c.user, "assistant")
 	}
 	c.assistant = &assist.Assistant{URL: url, Dir: dir,
-		Find: func() (string, []string, error) {
-			path, env := c.findClaude(false)
-			if path == "" {
-				return "", nil, errors.New("Claude Code isn't installed, or your shell doesn't find it")
+		Find: func(agent string) (string, []string, error) {
+			found, env := c.findAgents(false)
+			switch f := found[agent]; {
+			case f.Path == "":
+				return "", nil, errors.New(assist.Names[agent] + " isn't installed, or your shell doesn't find it")
+			case f.Old != "":
+				return "", nil, errors.New(assist.Names[agent] + " " + f.Old + " is too old for the sidebar. Update it first")
+			default:
+				return f.Path, env, nil
 			}
-			return path, env, nil
 		},
 		Tell: func(e assist.Event) bool {
 			value, err := json.Marshal(e)
@@ -49,14 +55,42 @@ func (c *core) askShell() []string {
 	return assist.Environment(out)
 }
 
-func (c *core) findClaude(again bool) (string, []string) {
+// foundAgent is where an agent is. Old is its version, if that can't be held to Relay's tools.
+type foundAgent struct {
+	Path string `json:"path"`
+	Old  string `json:"old,omitempty"`
+}
+
+func (c *core) findAgents(again bool) (map[string]foundAgent, []string) {
 	c.found.Lock()
 	defer c.found.Unlock()
-	if again || !c.found.looked || c.found.path == "" {
-		c.found.env = c.shellEnv()
-		c.found.path, c.found.looked = assist.Look("claude", c.found.env), true
+	if again || len(c.found.agents) == 0 {
+		c.found.env, c.found.agents = c.shellEnv(), map[string]foundAgent{}
+		for id, name := range assist.Programs {
+			path := assist.Look(name, c.found.env)
+			if path == "" {
+				continue
+			}
+			f := foundAgent{Path: path}
+			if id == assist.Antigravity {
+				if v := c.agentSays(path, c.found.env, "--version"); !assist.AgyKnows(v) {
+					f.Old = cmp.Or(strings.TrimSpace(v), "of an unknown version")
+				}
+			}
+			c.found.agents[id] = f
+		}
 	}
-	return c.found.path, c.found.env
+	return c.found.agents, c.found.env
+}
+
+// agentSays runs one of an agent's own commands that ask no model.
+func (c *core) agentSays(path string, env []string, args ...string) string {
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, path, args...)
+	cmd.Dir, cmd.Env = c.home, env
+	out, _ := cmd.Output()
+	return string(out)
 }
 
 // place says where a command typed into a tab would run. Anything but the tab's own shell, waiting on this
@@ -102,8 +136,25 @@ func (c *core) assist(kind string, body json.RawMessage) (any, error) {
 	case "assist-found":
 		var again bool
 		_ = json.Unmarshal(body, &again)
-		path, _ := c.findClaude(again)
-		return c.short(path), nil
+		found, _ := c.findAgents(again)
+		out := map[string]foundAgent{}
+		for id, f := range found {
+			out[id] = foundAgent{c.short(f.Path), f.Old}
+		}
+		return out, nil
+	case "assist-models": // Antigravity's, a line for each: its name for the model, a tab, and ours
+		found, env := c.findAgents(false)
+		f := found[assist.Antigravity]
+		if f.Path == "" || f.Old != "" {
+			return [][2]string{}, nil
+		}
+		out := [][2]string{}
+		for line := range strings.Lines(c.agentSays(f.Path, env, "models")) {
+			if id, name, ok := strings.Cut(strings.TrimSpace(line), "\t"); ok {
+				out = append(out, [2]string{id, name})
+			}
+		}
+		return out, nil
 	}
 	var in struct {
 		Tab     string `json:"tab"`

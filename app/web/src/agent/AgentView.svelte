@@ -9,9 +9,11 @@
   import { keysOf } from "../shortcuts.svelte";
   import type { Frame } from "../views/Rows.svelte";
   import { agents } from "./agents";
+  import { heading } from "./acp";
   import AskCard from "./AskCard.svelte";
   import { modelName, modeName, type You } from "./talk";
   import TalkView from "./TalkView.svelte";
+  import Thinking from "./Thinking.svelte";
   let { session: s, active, top }: { session: Session; active: boolean; top: number } = $props();
 
   let page: HTMLElement, inner: HTMLElement, field: HTMLTextAreaElement;
@@ -20,6 +22,16 @@
   const t = $derived(s.talk!), ask = $derived(t.asks[0]), closed = $derived(!!ask && !words || t.state === "ended");
   const who = $derived(agents[t.agent].name), bare = $derived(t.agent !== "claude");
   const said = $derived(t.items.filter((i): i is You => i.kind === "you").map((i) => i.text));
+
+  // Between one thing that can be read and the next. Text that has stopped growing counts after a moment.
+  let quiet = $state(false);
+  $effect(() => {
+    const last = t.items.at(-1), busy = t.state === "working" && !ask && !t.elsewhere && !(last?.kind === "tool" && last.state === "running");
+    if (!busy) { quiet = false; return; }
+    if (last?.kind === "reply") quiet = false;
+    const wait = setTimeout(() => (quiet = true), last?.kind === "reply" ? 1200 : 150);
+    return () => clearTimeout(wait);
+  });
 
   const end = () => { if (following && page) page.scrollTop = page.scrollHeight; };
   onMount(() => {
@@ -82,7 +94,8 @@
       {#if frame}
         <TalkView talk={t} {frame} now={s.now} live original={() => (bare ? s.ownScreen() : s.showOwn(true))} />
         {#if ask}{#key ask.id}<AskCard session={s} {ask} {active} {frame} left={t.asks.length - 1} words={say} />{/key}
-        {:else if t.elsewhere}<div class="else"><span>{t.elsewhere}</span><button class="b" onclick={() => s.showOwn(true)}>Answer on Claude Code's screen <kbd>{keysOf("view")}</kbd></button></div>{/if}
+        {:else if t.elsewhere}<div class="else"><span>{t.elsewhere}</span><button class="b" onclick={() => s.showOwn(true)}>Answer on Claude Code's screen <kbd>{keysOf("view")}</kbd></button></div>
+        {:else if quiet}<Thinking of={t.agent} about={heading(t.thought)} />{/if}
       {/if}
     </div>
   </div>

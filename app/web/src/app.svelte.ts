@@ -10,7 +10,7 @@ import { blank } from "./connections";
 import { day, type Chosen, type Plan } from "./backup";
 import { base, elapsed } from "./format";
 import { Session, type Connection, type Target } from "./session/session.svelte";
-import { change, go, save, settings, zoom } from "./settings.svelte";
+import { change, go, helpers, save, settings, zoom, type Helper } from "./settings.svelte";
 import { blankEntry, type Entry } from "./vault";
 import { vault } from "./vault.svelte";
 
@@ -128,7 +128,14 @@ class App {
   }
   /** The assistant's conversation about a tab, which begins when it is first looked at. */
   /** Back to before the assistant was connected: what it was doing ends, and its conversations go. */
-  disconnect() { change("connected", false); for (const t of this.tabs) { t.chat?.close(); t.chat = undefined; } }
+  disconnect(agent: Helper) {
+    change("connected", { ...settings.connected, [agent]: false });
+    const other = helpers.find((h) => settings.connected[h]);
+    for (const t of this.tabs) if (t.chat?.agent === agent) { if (other) t.chat.use(other); else { t.chat.close(); t.chat = undefined; } }
+    if (other && settings.agent === agent) change("agent", other);
+  }
+  /** The user says yes to an agent, or goes back to one. The conversation on screen becomes one with it. */
+  enlist(agent: Helper) { change("connected", { ...settings.connected, [agent]: true }); change("agent", agent); this.current?.chat?.use(agent); }
   chat(s: Session) { return (s.chat ??= new Chat(s)); }
   assisted(e: Assisted) {
     const c = this.tabs.find((t) => t.chat?.id === e.chat)?.chat;

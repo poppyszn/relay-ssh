@@ -119,8 +119,28 @@ func TestNothingFromTheVaultIsSent(t *testing.T) {
 	if got := <-heard; strings.Contains(got, "hunter2") || !strings.Contains(got, "in the vault: db") {
 		t.Error(got)
 	}
-	if got, _ := c.handle("assist-found", json.RawMessage(`true`)); !strings.HasSuffix(got.(string), "/claude") {
+	if got, _ := c.handle("assist-found", json.RawMessage(`true`)); !strings.HasSuffix(got.(map[string]foundAgent)["claude"].Path, "/claude") {
 		t.Error(got)
+	}
+}
+
+func TestAntigravityIsFoundWithItsModels(t *testing.T) {
+	c := testCore(t)
+	dir := t.TempDir()
+	c.shellEnv = func() []string { return []string{"PATH=" + dir + ":/usr/bin:/bin"} }
+	for version, old := range map[string]string{"1.5.32": "", "1.2.0": "1.2.0"} {
+		script := "#!/bin/sh\n[ \"$1\" = --version ] && echo " + version + " || printf 'Fetching…\\nfast\\tFast (Low)\\n'\n"
+		if err := os.WriteFile(filepath.Join(dir, "agy"), []byte(script), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		got, _ := c.handle("assist-found", json.RawMessage(`true`))
+		if f := got.(map[string]foundAgent)["antigravity"]; f.Path == "" || f.Old != old {
+			t.Errorf("%+v", f)
+		}
+		models, _ := c.handle("assist-models", nil)
+		if want := old == ""; (len(models.([][2]string)) == 1) != want || want && models.([][2]string)[0] != [2]string{"fast", "Fast (Low)"} {
+			t.Errorf("%v", models)
+		}
 	}
 }
 

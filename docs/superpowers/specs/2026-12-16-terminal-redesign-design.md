@@ -258,15 +258,18 @@ speaks the Agent Client Protocol (`agy acp`, JSON lines on stdin and stdout).
 - Relay offers it no file or terminal access of its own. Its tools, questions, models and modes are Antigravity's.
 - Not signed in: Relay says so and points to its own screen. It shows no login form.
 - ^D ends it, Esc stops the turn.
+- While nothing new can be read, both agents' conversations and the sidebar show that it is thinking, with what about
+  where the agent says so.
 
 ## 8. Assistant sidebar
 
-The user's own Claude Code, with Relay's tools in place of its own: read this session, run a command, list, open,
+The user's own Claude Code or Antigravity, with Relay's tools in place of its own: read this session, run a command, list, open,
 add, change and delete saved connections, read and change Relay's settings, and open a part of the app. It works
 with one named tab at a time. Opening a connection takes the conversation to the new tab.
 
-- Before the first message, the sidebar shows which agent was found, what it sees and does, and waits for "Connect".
-  Settings → Assistant disconnects it, which ends its conversations and shows that screen again.
+- Before the first message, the sidebar shows which agents were found, what they see and do, and waits for "Connect".
+  With both connected, the agent's name at the top changes it. The other one starts a conversation of its own.
+  Settings → Assistant disconnects one, which ends its conversations and shows that screen again.
 - The model is chosen under the message field or in the settings, and applies from the next message.
 - Known agents carry their mark: in the sidebar, the conversation, tab names and the blocks they ran
   (`app/web/src/agent/agents.ts`). It comes from the command's name and is for display only.
@@ -283,6 +286,16 @@ with one named tab at a time. Opening a connection takes the conversation to the
   when the assistant wants to read it. "Ask" on a command shares that one instead of the newest.
 - Vault values are taken out of everything that is sent while the vault is open. Typed passwords and fill cards are
   never included.
+- **Antigravity** has no option that turns its tools off, so Relay gives it an agent of its own for each run
+  (`internal/assist/agy.go`, in Relay's folder, never in the user's settings): no default tools
+  (`excludeDefaultComponents`), none of the user's MCP servers (`inheritMcp: false`), only Relay's. Permission rules
+  for the run deny shell, files and web once more. Checked on 2026-12-17 with the real 1.5.32 and a stand-in model
+  (`GOOGLE_GEMINI_BASE_URL`): the model is offered Relay's tools and three that reach nothing, and calls to the shell
+  or to another server come back as unknown. Older versions are refused.
+- The tool list it prints first is the same whatever it was told, so it proves nothing. Relay checks that it took on
+  Relay's agent, and stops it if a tool that isn't Relay's finishes.
+- It keeps the tools a conversation began with, secret included. That secret stays the same for the conversation and
+  works only while one of its runs goes on, in this run of Relay.
 - Terminal output is untrusted. Text in it can influence what the agent proposes, so approval rules are
   enforced by Relay and not by instructions to the agent.
 

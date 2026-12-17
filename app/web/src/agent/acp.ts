@@ -44,9 +44,14 @@ export function shape(c: Call): Shape {
 }
 interface Shape { name: string; input: Record<string, any>; text: string }
 
+/** The heading of the newest thought, if it has one. */
+export const heading = (thought = "") => [...thought.matchAll(/(?:^|\n)\s*(?:\*\*([^*\n]+)\*\*|#+ ([^\n]+)(?=\n))/g)].map((m) => (m[1] ?? m[2]).trim()).at(-1) ?? "";
+
 /** What one update changes. An update that isn't known changes nothing. */
 export function update(t: Talk, u: any, calls: Map<string, Call>, at: number): Talk {
+  if (t.thought && /^(agent_message_chunk|tool_call)$/.test(u?.sessionUpdate)) t = { ...t, thought: "" };
   switch (u?.sessionUpdate) {
+    case "agent_thought_chunk": return u.content?.type === "text" && u.content.text ? { ...t, thought: ((t.thought ?? "") + u.content.text).slice(-4000) } : t;
     case "agent_message_chunk": {
       if (u.content?.type !== "text" || !u.content.text) return t;
       const i = t.items.length - 1, last = t.items[i];
@@ -133,7 +138,7 @@ export class Acp {
     this.change((t) => {
       if (why === "max_tokens" || why === "max_turn_requests") t = note(t, "It stopped at a limit", why === "max_tokens" ? "The reply became too long." : "It had taken as many steps as it may. Send a message to go on.");
       if (why === "refusal") t = note(t, `${this.who} won't continue with this`);
-      return left ? t : { ...settle(t, Date.now()), state: t.state === "ended" ? "ended" : "ready" };
+      return left ? t : { ...settle(t, Date.now()), thought: "", state: t.state === "ended" ? "ended" : "ready" };
     });
   }
 

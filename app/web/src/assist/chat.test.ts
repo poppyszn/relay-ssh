@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { clip, context, foreign, next, shared, trouble, type Item, type Seen, type Tab } from "./chat";
+import { begins, clip, context, foreign, next, shared, trouble, type Item, type Seen, type Tab } from "./chat";
 
 const start = (type: string) => ({ type: "stream_event", event: { type: "content_block_start", content_block: { type, text: "" } } });
 const delta = (text: string) => ({ type: "stream_event", event: { type: "content_block_delta", delta: { type: "text_delta", text } } });
@@ -42,4 +42,21 @@ test("long output keeps both ends", () => {
   expect(got.length).toBeLessThan(25_000);
   expect(got.startsWith("line 0\n") && got.endsWith("line 8999") && got.includes("left out")).toBe(true);
   expect(clip("short")).toBe("short");
+});
+
+test("Antigravity's lines become the same conversation", () => {
+  const step = (step_index: number, more: object) => ({ event: "step_update", step_update: { step_index, state: "ACTIVE", step_type: "agent_response", ...more } });
+  let items: Item[] = [];
+  for (const l of [step(1, { text_delta: "Two " }), step(1, { text_delta: "sites." }), step(1, { state: "DONE" }), step(3, { text_delta: "Done" }), { event: "result", result: { status: "SUCCESS", response: "Done" } }]) items = next(items, l);
+  expect(items.map((i) => i.kind === "reply" && i.text)).toEqual(["Two sites.", "Done"]);
+  expect(next([], { event: "result", result: { status: "ERROR", error: "authentication failed or timed out" } })[0]).toMatchObject({ title: "Antigravity isn't signed in.", text: expect.stringContaining("run agy") });
+  expect(begins({ event: "init", conversation_id: "c1" })).toBe("c1");
+});
+
+test("Antigravity is held to Relay's tools", () => {
+  const did = (tool_name: string, state = "DONE") => foreign({ event: "step_update", step_update: { step_index: 1, step_type: "tool", state, tool_name } });
+  expect(foreign({ event: "init", init: { agent: "relay-0123" }, tools: [] })).toEqual([]);
+  expect(foreign({ event: "init", init: {} })).not.toEqual([]);
+  expect([did("mcp_relay_run_command"), did("manage_task"), did("run_command", "ERROR")]).toEqual([[], [], []]); // one it doesn't have only fails
+  expect([did("run_command"), did("mcp_mine_run"), did("call_mcp_tool")].flat()).toHaveLength(3);
 });

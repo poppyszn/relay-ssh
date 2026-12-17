@@ -16,7 +16,7 @@ import { asksPassword, asksRemotely, type Offer } from "../vault";
 import { detect, names, noun, program, type ViewKind } from "../views/detect";
 import { learn, remember, suggestion, word } from "./suggest";
 import { Acp } from "../agent/acp";
-import { agentOf, mark } from "../agent/agents";
+import { agentOf, agents, mark, type AgentId } from "../agent/agents";
 import { dialogOn, drop, empty, modeOn, next, sent, unsent, type Heard, type Talk } from "../agent/talk";
 import { LiveLog } from "../views/live.svelte";
 import { guess, show as showView, showLive, showTalk, type Guess, type Shown } from "../views/show.svelte";
@@ -257,7 +257,7 @@ export class Session {
   // --- the sidebar's assistant: it acts here, in the terminal the user sees ---------------------------------
 
   chat: Chat | undefined = $state.raw();
-  by = new Map<Rec, string>(); // who ran a command, if not the user
+  by = new Map<Rec, AgentId>(); // who ran a command, if not the user
   askAbout?: (r: Rec) => void;
   private expecting?: (r: Rec) => void;
   private ends = new Map<Rec, () => void>();
@@ -275,7 +275,7 @@ export class Session {
   }
 
   /** Runs a command for the assistant as if it had been typed, and gives its record once it has started. */
-  runFor(line: string, who: string): Promise<Rec | undefined> {
+  runFor(line: string, who: AgentId): Promise<Rec | undefined> {
     return new Promise((res) => {
       const done = (r?: Rec) => { clearTimeout(wait); this.expecting = undefined; res(r); };
       const wait = setTimeout(() => done(), 5000);
@@ -1066,14 +1066,14 @@ export class Session {
     } else {
       if (r.exitCode) fail = `Exited with code ${r.exitCode}`;
       if (r.kind === "background") parts.push("Printed by a background job");
-      if (this.by.has(r)) parts.push(`Run by ${this.by.get(r)}`);
+      if (this.by.has(r)) parts.push(`Run by ${agents[this.by.get(r)!].name}`);
       if (r.host || r.user) parts.push([r.user, r.host].filter(Boolean).join("@"));
       parts.push(r.cwd);
       if (r.branch) parts.push(`\0${r.branch}`);
       if (going && for_ >= 1000) parts.push(`running ${elapsed(for_)}`);
       else if (!going && r.kind === "command" && r.exitCode !== null) parts.push(duration(r.duration));
     }
-    const span = document.createElement("span"), agent = r.kind !== "command" ? undefined : this.by.has(r) ? "claude" : agentOf(r.command);
+    const span = document.createElement("span"), agent = r.kind !== "command" ? undefined : this.by.has(r) ? this.by.get(r) : agentOf(r.command);
     if (agent) span.innerHTML = mark(agent);
     let first = !fail;
     for (const part of parts.filter(Boolean)) {

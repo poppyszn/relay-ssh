@@ -26,7 +26,9 @@ func desk(t *testing.T, script string) (*Assistant, chan Event) {
 		t.Fatal(err)
 	}
 	heard := make(chan Event, 100)
-	a := &Assistant{Dir: filepath.Join(dir, "chats"), Find: func() (string, []string, error) { return path, []string{"PATH=/usr/bin:/bin", "HOME=" + dir}, nil },
+	a := &Assistant{Dir: filepath.Join(dir, "chats"), Find: func(string) (string, []string, error) {
+		return path, []string{"PATH=/usr/bin:/bin", "HOME=" + dir}, nil
+	},
 		Tell: func(e Event) bool { heard <- e; return true }}
 	web := httptest.NewServer(a)
 	a.URL = web.URL
@@ -160,5 +162,66 @@ func TestTheEnvironmentOfTheUsersShell(t *testing.T) {
 	}
 	if Environment([]byte("no mark")) != nil || Look("codex", env) != "" {
 		t.Error("found something that isn't there")
+	}
+}
+
+func TestAntigravityGetsOnlyRelaysTools(t *testing.T) {
+	a, heard := desk(t, `for x; do printf '%s\n' "$x"; done > "$HOME/args"; cat .agents/agents/*.md > "$HOME/agent"; stat -f %Lp .agents/agents/*.md > "$HOME/mode"; cat`)
+	home := filepath.Dir(a.Dir)
+	read := func(name string) string { b, _ := os.ReadFile(filepath.Join(home, name)); return string(b) }
+	send := func(m Message) {
+		t.Helper()
+		m.Agent, m.Chat = Antigravity, "1"
+		if err := a.Send(m); err != nil {
+			t.Fatal(err)
+		}
+		if e := next(t, heard); string(e.Line) != `{"event":"user","message":{"content":"hello"}}` {
+			t.Errorf("%s", e.Line)
+		}
+		if e := next(t, heard); e.Done == nil || e.Done.Code != 0 {
+			t.Errorf("%+v", e.Done)
+		}
+	}
+	send(Message{Session: session, Text: "hello", Model: "gemini"})
+	first, with := read("agent"), strings.Split(read("args"), "\n")
+	for _, line := range []string{"excludeDefaultComponents: true", "inheritMcp: false", "tools: []"} {
+		if !strings.Contains(first, "\n"+line+"\n") {
+			t.Errorf("without %q:\n%s", line, first)
+		}
+	}
+	if got := strings.TrimSpace(read("mode")); got != "600" {
+		t.Errorf("others can read the secret: %s", got)
+	}
+	var rules struct {
+		Permissions struct{ Allow, Deny []string }
+	}
+	i := slices.Index(with, "--settings")
+	if err := json.Unmarshal([]byte(with[i+1]), &rules); err != nil || !slices.Equal(rules.Permissions.Allow, []string{"mcp(relay/*)"}) || !slices.Contains(rules.Permissions.Deny, "command(*)") {
+		t.Errorf("%v %+v", err, rules)
+	}
+	if slices.Contains(with, "--conversation") || with[slices.Index(with, "--model")+1] != "gemini" || slices.Contains(with, "hello") {
+		t.Errorf("%v", with)
+	}
+	if left, _ := filepath.Glob(filepath.Join(a.Dir, ".agents", "agents", "*")); len(left) > 0 {
+		t.Errorf("left behind: %v", left)
+	}
+	// It goes on with the tools it was first given, so the secret stays, and works only while it runs.
+	send(Message{Session: session, Resume: true, Text: "hello"})
+	if read("agent") != first || !strings.Contains(read("args"), "--conversation\n"+session) {
+		t.Error("another secret, or another conversation")
+	}
+	if _, err := connect(t, a, a.keys["1"]); err == nil {
+		t.Error("the secret works between runs")
+	}
+	if a.Send(Message{Agent: "codex", Chat: "1", Session: session, Text: "hello"}) == nil {
+		t.Error("an agent nobody knows")
+	}
+}
+
+func TestAnOldAntigravityIsRefused(t *testing.T) {
+	for version, want := range map[string]bool{"1.5.32\n": true, "1.6.0": true, "2.0.0": true, "1.5.31": false, "1.4.99": false, "": false, "dev": false, "1.5": false} {
+		if AgyKnows(version) != want {
+			t.Errorf("%q", version)
+		}
 	}
 }

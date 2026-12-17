@@ -68,8 +68,7 @@ type core struct {
 	shellEnv  func() []string // what a program started from a terminal would have
 	found     struct {
 		sync.Mutex
-		looked bool
-		path   string
+		agents map[string]foundAgent
 		env    []string
 	}
 
@@ -87,7 +86,7 @@ func (c *core) handle(kind string, body json.RawMessage) (any, error) {
 		return c.prompts(kind, body)
 	case "backup", "backup-choose", "backup-make", "schedule", "schedule-set", "schedule-dir", "schedule-on", "schedule-off", "restore-choose", "restore-open", "restore-do", "restore-close", "vault-merge", "vault-merge-drop", "trust":
 		return c.backups(kind, body)
-	case "assist-send", "assist-stop", "assist-answer", "assist-check", "assist-found":
+	case "assist-send", "assist-stop", "assist-answer", "assist-check", "assist-found", "assist-models":
 		return c.assist(kind, body)
 	case "prefs":
 		return nil, c.prefs(body)
