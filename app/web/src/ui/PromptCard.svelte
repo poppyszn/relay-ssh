@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { rise } from "../motion";
   import { app } from "../app.svelte";
   import type { Session } from "../session/session.svelte";
   import { save, settings } from "../settings.svelte";
@@ -46,7 +47,7 @@
 <svelte:window onkeydowncapture={keys} />
 
 {#if c?.open}
-  <div class="panel float card" role="dialog" aria-label={`${what} is asking for a password`}>
+  <div {@attach rise} class="panel float card" role="dialog" aria-label={`${what} is asking for a password`}>
     <p class="ui">{what} is asking for a password{c.target ? ` · ${here(c.target)}` : ""} · {c.checked ? `checked: the prompt comes from ${what} on this Mac` : "not checked"}</p>
     {#if c.locked}
       <h2>The vault is locked</h2>
@@ -82,7 +83,7 @@
 
 {#if s.saving}
   {@const k = s.saving}
-  <div class="panel float card" role="dialog" aria-label="Save this password?">
+  <div {@attach rise} class="panel float card" role="dialog" aria-label="Save this password?">
     <h2>{k.id ? `Update the password in “${k.name}”?` : "Save this password in the vault?"}</h2>
     <p>It worked for {k.program} on {here(k.target)}. {k.exists ? "Relay will offer it the next time, and fill it only when you press ↵." : "You don't have a vault yet. Creating one takes a master password, and Relay then keeps this one in it."}</p>
     <div class="row">

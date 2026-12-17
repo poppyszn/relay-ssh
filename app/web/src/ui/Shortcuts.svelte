@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { dialog as arrive } from "../motion";
   import { actions, app } from "../app.svelte";
   import { keysOf } from "../shortcuts.svelte";
   let box: HTMLElement;
@@ -7,7 +8,7 @@
   const groups = [...new Set(rows.map((r) => r.group))];
 </script>
 
-<div class="veil" role="presentation" onpointerdown={(e) => { if (e.target === e.currentTarget) app.dismiss(); }}>
+<div class="veil" role="presentation" {@attach arrive} onpointerdown={(e) => { if (e.target === e.currentTarget) app.dismiss(); }}>
   <div class="box" role="dialog" aria-modal="true" aria-label="Keyboard shortcuts" tabindex="-1" bind:this={box} onkeydown={(e) => { e.stopPropagation(); if (e.key === "Escape") app.dismiss(); }}>
     <h2>Keyboard shortcuts</h2>
     <div class="cols">

@@ -12,6 +12,7 @@ import MarkdownView from "./MarkdownView.svelte";
 import OutlineView from "./OutlineView.svelte";
 import type { Frame } from "./Rows.svelte";
 import { drive, Source, type Work } from "./source";
+import { fade } from "../motion";
 import { table } from "./table";
 import TableView from "./TableView.svelte";
 import TreeView from "./TreeView.svelte";
@@ -25,6 +26,7 @@ export class Shown {
     this.el = document.createElement("div");
     this.el.className = "view";
     this.part = mount(component, { target: this.el, props }) as Part;
+    queueMicrotask(() => fade(this.el)); // once it is in the page
   }
   remove() { this.el.remove(); void unmount(this.part); }
 }

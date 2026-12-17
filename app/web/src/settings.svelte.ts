@@ -2,6 +2,7 @@
 export interface Settings {
   theme: "system" | "dark" | "light";
   scale: number;
+  motion: "system" | "reduced"; // whether things move as they come and go
   keepPrompt: boolean;
   welcomed: boolean; // the first-launch note was dismissed
   font: string; // for commands and output; "" is Geist Mono
@@ -31,7 +32,7 @@ export interface Settings {
 }
 
 const KEY = "relay.settings";
-const defaults: Settings = { theme: "system", scale: 1, keepPrompt: false, welcomed: false, font: "", line: 1.5, contrast: false, shell: "", lines: 200_000, optionIsMeta: false, askPaste: true, bell: "flash",
+const defaults: Settings = { theme: "system", scale: 1, motion: "system", keepPrompt: false, welcomed: false, font: "", line: 1.5, contrast: false, shell: "", lines: 200_000, optionIsMeta: false, askPaste: true, bell: "flash",
   views: "auto", hidden: {}, viewMax: 20, remote: "ask", retries: 5, lockAfter: 15, stayOpen: false, keys: {}, original: {}, blocks: {}, folded: {}, offerFill: true, offerSave: true, neverSave: {}, lastBackup: 0 };
 function load(): Settings {
   try {

@@ -4,7 +4,7 @@
   import { fontFamily, isLight, settings } from "../settings.svelte";
   import Backup from "./Backup.svelte";
   import MergeVault from "./MergeVault.svelte";
-  import Weekly from "./Weekly.svelte";
+  import Schedule from "./Schedule.svelte";
   import Restore from "./Restore.svelte";
   import Dialog from "./Dialog.svelte";
   import Import from "./Import.svelte";
@@ -20,6 +20,7 @@
   $effect.pre(() => {
     document.documentElement.classList.toggle("light", isLight());
     document.documentElement.classList.toggle("contrast", settings.contrast);
+    document.documentElement.classList.toggle("still", settings.motion === "reduced");
     document.documentElement.style.setProperty("--mono", fontFamily());
     document.documentElement.style.setProperty("--k", String(settings.scale));
   });
@@ -90,8 +91,8 @@
       <MergeVault bind:this={merge} done={(w) => { app.dismiss(); app.current?.say(w); }} />
     </div>
   </Dialog>
-{:else if app.weekly}
-  <Weekly />
+{:else if app.planning}
+  <Schedule plan={app.planning} />
 {:else if app.current?.pasted}
   {@const s = app.current}
   <Dialog title={`Paste ${plural(s.pasted.trimEnd().split(/\r\n|\r|\n/).length, "line")}?`} action="Paste" keys="⌘↵" confirm={() => s.paste()}>
@@ -125,7 +126,7 @@
 
 <style>
   .window { height: 100%; display: flex; flex-direction: column; }
-  .body { position: relative; flex: 1; min-height: 0; display: flex; }
+  .body { position: relative; overflow: clip; /* a field that slides in must not scroll the window to itself */ flex: 1; min-height: 0; display: flex; }
   main { position: relative; flex: 1; min-width: 0; }
   label { display: flex; flex-direction: column; gap: 4px; }
   label input { all: unset; background: var(--bg); border-radius: 4px; padding: 6px 10px; font: 400 13px/20px var(--mono); color: var(--text); user-select: text; -webkit-user-select: text; }

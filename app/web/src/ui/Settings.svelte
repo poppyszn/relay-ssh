@@ -1,23 +1,28 @@
 <script lang="ts">
-  import { onMount } from "svelte";
+  import { onMount, untrack } from "svelte";
   import { actions, app } from "../app.svelte";
-  import { day } from "../backup";
+  import { moment, nth, weekdays, type Plan } from "../backup";
   import { ask } from "../control";
   import { plural } from "../format";
   import { pressed, reserved } from "../keys";
+  import { enter, fade, sheet } from "../motion";
   import { save, settings, within } from "../settings.svelte";
   import { holder, keysOf, usual } from "../shortcuts.svelte";
   import { vault, words } from "../vault.svelte";
   import { names, type ViewKind } from "../views/detect";
 
-  const pages = ["Appearance", "Terminal", "Views", "Connections", "Vault", "Shortcuts", "About"];
+  const pages = ["Appearance", "Terminal", "Views", "Connections", "Vault", "Backups", "Shortcuts", "About"];
   interface About { version: string; commit: string; shell: string; shells: string[] }
-  interface Weekly { on: boolean; dir: string; last?: string }
-  let about: About | undefined = $state(), weekly: Weekly | undefined = $state(), problem = $state("");
+  let about: About | undefined = $state(), plan: Plan | undefined = $state(), problem = $state("");
   let body: HTMLElement, tabs: HTMLElement;
   void ask<About>("about").then((a) => { about = a; });
   void vault.load();
-  $effect(() => { if (!app.weekly) void ask<Weekly>("weekly", {}).then((w) => { weekly = w; problem = ""; }, (e) => { problem = words(e); }); });
+  const heard = (p: Promise<Plan>) => p.then((got) => { plan = got; problem = ""; }, (e) => { problem = words(e); });
+  $effect(() => { if (!app.planning) void heard(ask<Plan>("schedule", {})); });
+  const change = (more: Partial<Plan>) => heard(ask<Plan>("schedule-set", { ...plan!, ...more }));
+  // Another page comes from the side its name is on.
+  let was = -1;
+  const turn = (el: HTMLElement) => untrack(() => { const at = pages.indexOf(app.settings); if (was >= 0 && at !== was) enter(el, at > was ? 20 : -20); was = at; });
   onMount(() => { tabs.querySelector<HTMLElement>("[aria-selected=true]")?.focus(); return () => stop(); });
   $effect(() => { void app.settings; body.scrollTop = 0; stop(); });
 
@@ -79,12 +84,11 @@
     if (step && (e.target as Element).matches("[role=tab]")) { app.settings = pages[(at + step + pages.length) % pages.length]; requestAnimationFrame(() => tabs.querySelector<HTMLElement>("[aria-selected=true]")?.focus()); }
     e.stopPropagation();
   }
-  async function weeklyOff() { try { await ask("weekly-off", {}); weekly = { ...weekly!, on: false }; } catch (e) { problem = words(e); } }
 </script>
 
 <svelte:window onkeydowncapture={recordKey} />
 
-{#snippet choice(key: "theme" | "contrast" | "views" | "remote" | "bell" | "optionIsMeta", options: [any, string][])}
+{#snippet choice(key: "theme" | "motion" | "contrast" | "views" | "remote" | "bell" | "optionIsMeta", options: [any, string][])}
   <div class="pick" role="radiogroup">{#each options as [value, label] (label)}<label><input type="radio" name={key} checked={settings[key] === value} onchange={() => set(key, value as never)} />{label}</label>{/each}</div>
 {/snippet}
 {#snippet tick(on: boolean, label: string, change: (on: boolean) => void)}
@@ -92,13 +96,13 @@
 {/snippet}
 
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-<section class="settings" aria-label="Settings" {onkeydown}>
+<section class="settings" aria-label="Settings" {onkeydown} {@attach sheet}>
   <div class="tabs" role="tablist" bind:this={tabs}>
     {#each pages as p (p)}<button role="tab" aria-selected={app.settings === p} tabindex={app.settings === p ? 0 : -1} onclick={() => (app.settings = p)}>{p}</button>{/each}
     <button class="close" onclick={() => app.dismiss()}>Done <kbd>Esc</kbd></button>
   </div>
   <div class="body" bind:this={body}>
-    <div class="sheet" role="tabpanel" aria-label={app.settings}>
+    {#key app.settings}<div class="sheet" role="tabpanel" aria-label={app.settings} {@attach turn}>
       {#if app.settings === "Appearance"}
         <div class="row"><h3>Theme</h3><div>{@render choice("theme", [["system", "Match the system"], ["dark", "Dark"], ["light", "Light"]])}</div></div>
         <div class="row"><h3>Terminal font</h3><div>
@@ -106,6 +110,7 @@
           <small>Commands and output use this font. The interface uses Geist.</small></div></div>
         <div class="row"><h3>Text size</h3><div><div class="line"><input class="n" value={shown("scale", 13)} aria-label="Text size" onchange={(e) => number(e, "scale", 10.4, 26, 13)} /><span>pt, for the whole window. {keysOf("zoom-in")} and {keysOf("zoom-out")} change it too</span></div></div></div>
         <div class="row"><h3>Line height</h3><div><div class="line"><input class="n" value={shown("line")} aria-label="Line height" onchange={(e) => number(e, "line", 1.2, 2)} /><span>for commands and output</span></div></div></div>
+        <div class="row"><h3>Motion</h3><div>{@render choice("motion", [["system", "Match the system"], ["reduced", "Reduced"]])}<small>Reduced shows panels, menus and pages at once, without moving them.</small></div></div>
         <div class="row"><h3>Contrast</h3><div>{@render choice("contrast", [[false, "Standard"], [true, "More contrast"]])}<small>More contrast makes quiet text and lines stand out in both themes.</small></div></div>
       {:else if app.settings === "Terminal"}
         <div class="row"><h3>Shell</h3><div>
@@ -133,10 +138,6 @@
         <div class="row"><h3>When a connection drops</h3><div>{@render tick(settings.retries > 0, "Reconnect automatically", (on) => set("retries", on ? 5 : 0))}
           {#if settings.retries}<div class="line"><input class="n" value={shown("retries")} aria-label="Attempts" onchange={(e) => number(e, "retries", 1, 50)} /><span>attempts, waiting longer each time</span></div>{/if}
           <small>Only where signing in needs nothing typed.</small></div></div>
-        <div class="row"><h3>Backups</h3><div>{@render tick(!!weekly?.on, `Back up every week to ${weekly?.dir ?? "Documents"}`, (on) => { if (on) app.weekly = true; else void weeklyOff(); })}
-          {#if weekly?.on && weekly.last}<small>Last one {day(weekly.last)}. Your passphrase isn't kept on this Mac.</small>{/if}
-          {#if problem}<small class="bad" role="alert">{problem}</small>{/if}
-          <div class="line"><button class="b" onclick={() => app.do("backup")}>Back up now…</button><button class="b" onclick={() => app.do("restore")}>Restore…</button></div></div></div>
       {:else if app.settings === "Vault"}
         <div class="row"><h3>Lock the vault</h3><div>{@render tick(settings.lockAfter > 0, "When it hasn't been used for a while", (on) => set("lockAfter", on ? 15 : 0))}
           {#if settings.lockAfter}<div class="line"><input class="n" value={shown("lockAfter")} aria-label="Minutes" onchange={(e) => number(e, "lockAfter", 1, 1440)} /><span>minutes after its last use</span></div>{/if}
@@ -149,6 +150,33 @@
         {:else}
           <div class="row"><h3>Vault</h3><div><div class="line"><button class="b" onclick={() => app.do("vault")}>Create a vault…</button></div><small>There isn't one on this Mac yet.</small></div></div>
         {/if}
+      {:else if app.settings === "Backups"}
+        {#if problem}<p class="bad" role="alert">{problem}</p>{/if}
+        {#if plan}
+          {@const p = plan}
+          {@const part = (name: string) => (on: boolean) => void change({ skip: on ? p.skip.filter((x) => x !== name) : [...p.skip, name] })}
+          <div class="row"><h3>What to back up</h3><div>
+            {@render tick(!p.skip.includes("connections"), "Connections, with their settings and port forwards", part("connections"))}
+            {@render tick(!p.skip.includes("keys"), "SSH keys Relay manages", part("keys"))}
+            {@render tick(!p.skip.includes("vault"), "The vault, still locked with its master password", part("vault"))}
+            <small>{p.skip.includes("keys") && !p.skip.includes("connections") ? "Without the keys, connections that use them won't sign in on another Mac until you copy the keys yourself." : "Keys that stay in their own files are never included. A backup made by hand starts with the same choice."}</small></div></div>
+          <div class="row"><h3>Schedule</h3><div>
+            {@render tick(p.on, "Back up automatically", (on) => { if (on) app.planning = p; else void heard(ask<Plan>("schedule-off", {})); })}
+            {#if p.on}<div class="line" {@attach fade}>
+              <select class="s" value={p.every} aria-label="How often" onchange={(e) => void change({ every: e.currentTarget.value as Plan["every"], day: 1 })}><option value="day">Every day</option><option value="week">Every week</option><option value="month">Every month</option></select>
+              {#if p.every === "week"}<span>on</span><select class="s" value={p.day} aria-label="Day of the week" onchange={(e) => void change({ day: +e.currentTarget.value })}>{#each [1, 2, 3, 4, 5, 6, 0] as d (d)}<option value={d}>{weekdays[d]}</option>{/each}</select>
+              {:else if p.every === "month"}<span>on</span><select class="s" value={p.day} aria-label="Day of the month" onchange={(e) => void change({ day: +e.currentTarget.value })}>{#each { length: 28 }, d (d)}<option value={d + 1}>{nth(d + 1)}</option>{/each}</select>{/if}
+              <span>at</span><input class="n time" type="time" value={p.at} aria-label="Time" onchange={(e) => { if (e.currentTarget.value) void change({ at: e.currentTarget.value }); else e.currentTarget.value = p.at; }} />
+            </div>
+            <small>Next one {moment(p.next)}{p.last ? ` · last one ${moment(p.last)}` : ""}. If Relay is closed then, it makes the backup when you next open it.</small>
+            {:else}<small>Every day, week or month while Relay is open. You choose the time once it is on.</small>{/if}</div></div>
+          {#if p.on}<div class="row" {@attach fade}><h3>Keep</h3><div>
+            <select value={p.keep} aria-label="How many to keep" onchange={(e) => void change({ keep: +e.currentTarget.value })}><option value={0}>All of them</option>{#each [...new Set([5, 10, 30, ...(p.keep ? [p.keep] : [])])].sort((a, b) => a - b) as n (n)}<option value={n}>The last {n}</option>{/each}</select>
+            <small>{p.keep ? "Older ones are deleted after the next backup. Only the ones this schedule made are, never yours." : "Relay never deletes a backup."}</small></div></div>{/if}
+          <div class="row"><h3>Folder</h3><div><div class="line"><code class="dir">{p.dir}</code><button class="b" onclick={() => void heard(ask<Plan>("schedule-dir", {}))}>Choose…</button></div><small>For automatic backups. A synced folder such as iCloud Drive also keeps them off this Mac.</small></div></div>
+          {#if p.on}<div class="row" {@attach fade}><h3>Passphrase</h3><div><div class="line"><button class="b" onclick={() => (app.planning = p)}>Change passphrase…</button></div><small>It isn't kept on this Mac. You need it only to restore.</small></div></div>{/if}
+        {/if}
+        <div class="row"><h3>By hand</h3><div><div class="line"><button class="b" onclick={() => app.do("backup")}>Back up now…</button><button class="b" onclick={() => app.do("restore")}>Restore…</button></div></div></div>
       {:else if app.settings === "Shortcuts"}
         <div class="line find"><input bind:value={text} aria-label="Search shortcuts" placeholder="Search shortcuts" spellcheck="false" autocomplete="off" /><button class="b" disabled={!Object.keys(settings.keys).length} onclick={() => { set("keys", {}); stop(); }}>Reset all</button></div>
         <p class="ui" role="status">{#if refused}<span class="bad">{refused}</span> {/if}{recording ? "Press the new shortcut. Esc keeps the old one, ⌫ leaves it without." : "Click a shortcut to change it. Control keys stay with your shell."}</p>
@@ -167,7 +195,7 @@
         <div class="row"><h3>Your data</h3><div><span>{plural(app.connections.length, "connection")} in a file you can read and edit, and {vault.state.exists ? "a vault only your master password opens" : "no vault"}</span><small>Relay has no account and sends nothing anywhere. Your own tools make the connections.</small></div></div>
         <div class="row"><h3>Licence</h3><div><span>MIT</span><small>The Geist fonts come under the SIL Open Font License.</small></div></div>
       {/if}
-    </div>
+    </div>{/key}
     <footer>
       <svg viewBox="0 0 80 96" aria-hidden="true"><path d="M0 0h40v8h-40z" /><path d="M0 96V40Q0 24 16 24H80V40H16V96z" /></svg>
       <span>Relay</span><span class="v">{about ? `Preview ${about.version}` : ""}</span>
@@ -195,6 +223,7 @@
   .find input { flex: 1; } ::placeholder { color: var(--muted); }
   .n:focus, .find input:focus, select:focus { outline: 1px solid var(--accent); }
   select { width: 280px; max-width: 100%; padding-right: 26px; background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(-45deg, transparent 50%, var(--muted) 50%); background-size: 4px 4px; background-position: right 14px center, right 10px center; background-repeat: no-repeat; }
+  .s { width: auto; } .time { width: auto; text-align: left; } .dir { overflow-wrap: anywhere; min-width: 0; }
   .link { color: var(--muted); font-size: calc(12px * var(--k)); } .link:hover { color: var(--text); text-decoration: underline; text-underline-offset: 3px; }
   .bad { color: var(--err); } .b.bad { border-color: var(--err); } button:disabled { opacity: 0.5; }
   p { margin: 0; }

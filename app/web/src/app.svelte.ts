@@ -3,7 +3,7 @@ import { ask } from "./control";
 import { usual } from "./shortcuts.svelte";
 import { accelerator } from "./keys";
 import { blank } from "./connections";
-import { day, type Chosen } from "./backup";
+import { day, type Chosen, type Plan } from "./backup";
 import { base, elapsed } from "./format";
 import { Session, type Connection, type Target } from "./session/session.svelte";
 import { save, settings, zoom } from "./settings.svelte";
@@ -27,7 +27,7 @@ class App {
   recording: ((id: string) => void) | undefined; // a new shortcut is being pressed; a menu item's own arrives as its action
   backing = $state(false);
   restoring: Chosen | undefined = $state.raw(); // the file that was chosen
-  weekly = $state(false); // turning the weekly backup on
+  planning: Plan | undefined = $state.raw(); // a passphrase for scheduled backups is being set
   merging = $state(false); // a vault that came in a backup
   checking: Connection | undefined = $state.raw(); // a restored command, before it runs the first time
   missing: string[] = $state.raw([]); // programs a saved connection needs that aren't installed
@@ -140,7 +140,7 @@ class App {
   /** Something in front is waiting for an answer, so keys aren't for the session. */
   get covered() { return !!this.settings || this.asked || this.finding; }
   /** A dialog or list is open, also above the settings. */
-  get asked() { return !!(this.overlay || this.current?.pasted || this.closing || this.quitting || this.deleting || this.importing || this.backing || this.weekly || this.restoring || this.merging || this.checking || vault.deleting || vault.resetting); }
+  get asked() { return !!(this.overlay || this.current?.pasted || this.closing || this.quitting || this.deleting || this.importing || this.backing || this.planning || this.restoring || this.merging || this.checking || vault.deleting || vault.resetting); }
 
   show(o: typeof this.overlay) {
     if (o === "open") void this.load();
@@ -149,7 +149,7 @@ class App {
   }
   dismiss() {
     if (this.settings && !this.asked) { this.settings = ""; this.current?.focus(); return; }
-    const side = !!(this.deleting || this.merging || this.checking || vault.deleting || vault.resetting); vault.deleting = undefined; vault.resetting = false; this.overlay = ""; this.closing = this.deleting = undefined; this.quitting = this.importing = this.backing = this.weekly = this.merging = false; this.checking = undefined; if (this.restoring) { this.restoring = undefined; void ask("restore-close", {}); }
+    const side = !!(this.deleting || this.merging || this.checking || vault.deleting || vault.resetting); vault.deleting = undefined; vault.resetting = false; this.overlay = ""; this.closing = this.deleting = undefined; this.quitting = this.importing = this.backing = this.merging = false; this.checking = this.planning = undefined; if (this.restoring) { this.restoring = undefined; void ask("restore-close", {}); }
     if (this.current) this.current.pasted = "";
     if (!side && !this.settings) this.current?.focus();
   }

@@ -5,6 +5,7 @@
   import { names, noun, program, type ViewKind } from "../views/detect";
   import { count, elapsed, plural } from "../format";
   import { keysOf } from "../shortcuts.svelte";
+  import { fromBottom, menu, rise } from "../motion";
   import PromptCard from "./PromptCard.svelte";
   import AwsVault from "./AwsVault.svelte";
   import { sameKey } from "../session/login";
@@ -65,7 +66,7 @@
     <div class="live"><div class="host"></div></div>
 
     {#if s.offer}
-      <div class="panel float" role="dialog" aria-label="Turn on blocks and views?">
+      <div {@attach rise} class="panel float" role="dialog" aria-label="Turn on blocks and views?">
         <h2>Turn on blocks and views for this session?</h2>
         <p>Relay will type one line into the shell on {s.server}. It marks where each command starts and ends, for this session only. Nothing is installed or saved on the server.</p>
         {#if script}<pre>{script}</pre>{/if}
@@ -81,7 +82,7 @@
     <PromptCard session={s} {active} />
 
     {#if q?.kind === "host"}
-      <div class="panel float" role="dialog" aria-label={`First connection to ${q.host}`}>
+      <div {@attach rise} class="panel float" role="dialog" aria-label={`First connection to ${q.host}`}>
         <h2>First connection to {q.host}</h2>
         <p>ssh has no record of this server's key. Compare it with the fingerprint your admin or provider gave you before you trust it.</p>
         <pre>{q.print}</pre>
@@ -97,11 +98,11 @@
         <p class="ui">Trust and connect types “yes” for you. You can also answer ssh directly.</p>
       </div>
     {:else if q?.kind === "code"}
-      <div class="panel float" role="status"><h2>One-time code</h2><p>Type the code from your authenticator. Relay never fills or stores one-time codes.</p></div>
+      <div {@attach rise} class="panel float" role="status"><h2>One-time code</h2><p>Type the code from your authenticator. Relay never fills or stores one-time codes.</p></div>
     {/if}
 
     {#if e}
-      <div class="panel" role="status">
+      <div {@attach rise} class="panel" role="status">
         {#if e.why === "exited"}
           <h2>The shell exited (code {e.code})</h2>
           <p>The session above is kept until you close the tab.</p>
@@ -140,7 +141,7 @@
     {@const r = s.menu.r}
     {@const now = s.shown.get(r)?.kind}
     {@const pick = (run: () => void) => { s.menu = undefined; run(); s.focus(); }}
-    <div class="views float" role="menu" tabindex="-1" style:right="{s.menu.right}px" style:top="{s.menu.top}px" onkeydown={(ev) => { ev.stopPropagation(); if (ev.key === "Escape") pick(() => {}); }}>
+    <div {@attach menu} class="views float" role="menu" tabindex="-1" style:right="{s.menu.right}px" style:top="{s.menu.top}px" onkeydown={(ev) => { ev.stopPropagation(); if (ev.key === "Escape") pick(() => {}); }}>
       <button role="menuitem" {@attach (b) => b.focus()} onclick={() => pick(() => s.original(r))}>Show original this time <kbd>{keysOf("view")}</kbd></button>
       <button role="menuitem" onclick={() => pick(() => s.alwaysOriginal(r))}>Always show original for {program(r.command)}</button>
       {#each (Object.keys(names) as ViewKind[]).filter((k) => k !== now) as k (k)}
@@ -149,20 +150,20 @@
       {#if settings.original[program(r.command)]}<div class="ui">Set to always show the original. Change it in Settings, under Views.</div>{/if}
     </div>
   {/if}
-  {#if s.notice}<div class="note float" role="status">{s.notice}</div>{/if}
+  {#if s.notice}<div {@attach fromBottom} class="note float" role="status">{s.notice}</div>{/if}
 
-  {#if s.gift && !s.notice}<div class="note float" role="status"><span>{s.gift.name} goes to your next command, if it runs {s.gift.programs.join(" or ")}</span><button onclick={() => app.takeBack(s)}>Cancel</button></div>{/if}
+  {#if s.gift && !s.notice}<div {@attach fromBottom} class="note float" role="status"><span>{s.gift.name} goes to your next command, if it runs {s.gift.programs.join(" or ")}</span><button onclick={() => app.takeBack(s)}>Cancel</button></div>{/if}
 
   {#if s.above && !s.full}
     <div class="above"><div class="ui"><span>{s.cwd} · running {elapsed(s.now - s.since)}</span><span>Scrolled up · still printing</span></div><div>{s.above}</div></div>
   {/if}
   {#if s.selection.commands > 1}
-    <div class="note float">
+    <div {@attach fromBottom} class="note float">
       <span>{plural(s.selection.lines, "line")} across {s.selection.commands} commands</span><span class="ui">⌘C copies them as shown, without Relay's captions</span>
       <button onclick={() => copyText(s.selected(true))}>Copy with $ prompts</button>
     </div>
   {:else if s.scrolledUp && s.fresh > 0 && !s.full}
-    <button class="note float" onclick={() => s.follow()}><span>↓ {count(s.fresh)} new {s.fresh === 1 ? "line" : "lines"}</span><span class="ui">Jump to latest {keysOf("latest")}</span></button>
+    <button {@attach fromBottom} class="note float" onclick={() => s.follow()}><span>↓ {count(s.fresh)} new {s.fresh === 1 ? "line" : "lines"}</span><span class="ui">Jump to latest {keysOf("latest")}</span></button>
   {/if}
 </div>
 

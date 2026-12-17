@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
   import { app } from "../app.svelte";
+  import { dialog } from "../motion";
   let { title, note = "", action, keys, confirm, children, more, close = "Cancel", back, wide = false, off = false }:
     { title: string; note?: string; action: string; keys: string; confirm: () => void; children: Snippet; more?: Snippet; close?: string; back?: () => void; wide?: boolean; off?: boolean } = $props();
 
@@ -24,7 +25,7 @@
   }
 </script>
 
-<div class="veil" role="presentation">
+<div class="veil" role="presentation" {@attach dialog}>
   <div class="dialog" class:wide role="alertdialog" aria-modal="true" aria-label={title} tabindex="-1" bind:this={box} {onkeydown}>
     <h2>{title}</h2>
     {#if note}<div class="ui note">{note}</div>{/if}

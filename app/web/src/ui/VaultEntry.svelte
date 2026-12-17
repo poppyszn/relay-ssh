@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { forward } from "../motion";
   import { onMount, untrack } from "svelte";
   import { commas, here, type Entry } from "../vault";
   import { vault, words } from "../vault.svelte";
@@ -47,7 +48,7 @@
 </script>
 
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-<form bind:this={form} {onkeydown} onsubmit={(e) => e.preventDefault()} autocomplete="off">
+<form {@attach forward} bind:this={form} {onkeydown} onsubmit={(e) => e.preventDefault()} autocomplete="off">
   <div class="fields">
     <h2>{fresh ? "New entry" : "Edit entry"}</h2>
     {#if fresh}

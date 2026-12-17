@@ -43,6 +43,7 @@ func (c *core) backups(kind string, body json.RawMessage) (any, error) {
 	var in struct {
 		Passphrase string                        `json:"passphrase"`
 		Vault      bool                          `json:"vault"`
+		Skip       []string                      `json:"skip"`
 		Choices    map[string]connections.Choice `json:"choices"`
 		Master     string                        `json:"master"`
 		Mine       string                        `json:"mine"`
@@ -71,14 +72,9 @@ func (c *core) backups(kind string, body json.RawMessage) (any, error) {
 		c.backupTo, c.backupOver = path, true // the dialog has asked about replacing a file
 		return c.short(path), nil
 	case "backup-make":
-		return c.backupMake(in.Passphrase, in.Vault)
-	case "weekly":
-		w, err := c.weekly()
-		return c.weeklyShown(w), err
-	case "weekly-on":
-		return c.weeklyOn(in.Passphrase)
-	case "weekly-off":
-		return nil, c.weeklyOff()
+		return c.backupMake(in.Passphrase, in.Skip)
+	case "schedule", "schedule-set", "schedule-dir", "schedule-on", "schedule-off":
+		return c.scheduled(kind, body)
 	case "restore-choose":
 		return c.restoreChoose()
 	case "restore-open":
@@ -127,9 +123,9 @@ func folders(s config.Store) int {
 }
 
 // freeName is where a backup made that day can go without replacing another.
-func freeName(dir string, day time.Time) string {
+func freeName(dir, start string, day time.Time) string {
 	for n := 1; ; n++ {
-		name := "relay-backup-" + day.Format(time.DateOnly)
+		name := start + day.Format(time.DateOnly)
 		if n > 1 {
 			name += fmt.Sprintf("-%d", n)
 		}
@@ -144,6 +140,10 @@ func freeName(dir string, day time.Time) string {
 func (c *core) backupContents() (any, error) {
 	v := c.vault.Status()
 	entries, _ := c.vault.List()
+	skip := []string{}
+	if s, err := c.schedule(); err == nil { // the dialog starts with the same choice
+		skip = append(skip, s.Skip...)
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	s, err := c.book.Load()
@@ -170,18 +170,21 @@ func (c *core) backupContents() (any, error) {
 		dir = c.user
 	}
 	c.backupOver = false
-	c.backupTo = freeName(dir, time.Now())
+	c.backupTo = freeName(dir, "relay-backup-", time.Now())
 	names := privateNames(keys)
 	slices.Sort(names)
 	return map[string]any{
 		"connections": len(s.Profiles), "folders": folders(s), "keys": names, "linked": linked,
-		"vault": v.Exists, "locked": !v.Unlocked, "entries": len(entries), "path": c.short(c.backupTo),
+		"vault": v.Exists, "locked": !v.Unlocked, "entries": len(entries), "path": c.short(c.backupTo), "skip": skip,
 	}, nil
 }
 
-func (c *core) gather(withVault bool) (set backup.Set, err error) {
-	set.Created = time.Now().Truncate(time.Second)
-	if withVault {
+func (c *core) gather(skip []string) (set backup.Set, err error) {
+	if err := checkSkip(skip); err != nil {
+		return set, err
+	}
+	set.Created, set.Without = time.Now().Truncate(time.Second), skip
+	if !slices.Contains(skip, "vault") {
 		entries, _ := c.vault.List()
 		if set.Vault, err = c.vault.File(); err != nil {
 			return set, err
@@ -190,18 +193,22 @@ func (c *core) gather(withVault bool) (set backup.Set, err error) {
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if set.Store, err = c.book.Load(); err != nil {
-		return set, err
+	if !slices.Contains(skip, "connections") {
+		if set.Store, err = c.book.Load(); err != nil {
+			return set, err
+		}
 	}
-	set.Keys, err = backup.ReadKeys(c.managed())
+	if !slices.Contains(skip, "keys") {
+		set.Keys, err = backup.ReadKeys(c.managed())
+	}
 	return set, err
 }
 
-func (c *core) backupMake(passphrase string, withVault bool) (any, error) {
+func (c *core) backupMake(passphrase string, skip []string) (any, error) {
 	if len([]rune(passphrase)) < minPassphrase {
 		return nil, fmt.Errorf("a backup passphrase needs at least %d characters", minPassphrase)
 	}
-	set, err := c.gather(withVault)
+	set, err := c.gather(skip)
 	if err != nil {
 		return nil, err
 	}
@@ -293,6 +300,7 @@ func (c *core) restoreOpen(passphrase string) (any, error) {
 	return map[string]any{
 		"created": set.Created, "connections": len(set.Store.Profiles), "folders": folders(set.Store), "keys": keys,
 		"vault": set.Vault != nil, "entries": set.VaultEntries, "same": len(plan.Same), "clashes": clashes,
+		"without": append([]string{}, set.Without...),
 	}, nil
 }
 

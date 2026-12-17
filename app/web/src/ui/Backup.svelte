@@ -7,8 +7,8 @@
   import { words } from "../vault.svelte";
   import Dialog from "./Dialog.svelte";
 
-  let has: Contents | undefined = $state(), path = $state(""), withVault = $state(true), pass = $state(""), again = $state(""), problem = $state(""), busy = $state(false);
-  void ask<Contents>("backup", {}).then((c) => { has = c; path = c.path; }, (e) => { problem = words(e); });
+  let has: Contents | undefined = $state(), path = $state(""), skip: string[] = $state([]), pass = $state(""), again = $state(""), problem = $state(""), busy = $state(false);
+  void ask<Contents>("backup", {}).then((c) => { has = c; path = c.path; skip = c.skip; }, (e) => { problem = words(e); });
   const long = $derived([...pass].length >= 12);
 
   async function choose() {
@@ -20,7 +20,7 @@
     if (pass !== again) { problem = "The two passphrases don't match."; return; }
     busy = true; problem = "";
     try {
-      const made = await ask<{ path: string }>("backup-make", { passphrase: pass, vault: has.vault && withVault });
+      const made = await ask<{ path: string }>("backup-make", { passphrase: pass, skip });
       settings.lastBackup = Date.now(); save();
       app.dismiss();
       app.current?.say(`Backup saved to ${made.path}`);
@@ -29,14 +29,16 @@
   }
 </script>
 
-<Dialog title="Back up" note={settings.lastBackup ? `Last backup ${day(settings.lastBackup)}` : "No backup made here yet"} action={busy ? "Creating…" : "Create backup"} keys="⌘↵" wide off={busy || !has} confirm={go}>
+{#snippet tick(part: string)}<input type="checkbox" checked={!skip.includes(part)} onchange={(e) => { skip = e.currentTarget.checked ? skip.filter((p) => p !== part) : [...skip, part]; }} />{/snippet}
+
+<Dialog title="Back up" note={settings.lastBackup ? `Last backup ${day(settings.lastBackup)}` : "No backup made here yet"} action={busy ? "Creating…" : "Create backup"} keys="⌘↵" wide off={busy || !has || skip.length > 2} confirm={go}>
   <div class="steps">
     {#if has}
-      <div class="ui">Included</div>
-      <div class="it"><span>✓</span><div><b>{howMany(has)}</b><small>With their settings and port forwards.</small></div></div>
-      {#if has.keys.length}<div class="it"><span>✓</span><div><b>{plural(has.keys.length, "SSH key")} Relay manages</b><small>{has.keys.join(", ")}</small></div></div>{/if}
+      <div class="ui">What to back up</div>
+      <label class="it">{@render tick("connections")}<div><b>{howMany(has)}</b><small>With their settings and port forwards.</small></div></label>
+      {#if has.keys.length}<label class="it">{@render tick("keys")}<div><b>{plural(has.keys.length, "SSH key")} Relay manages</b><small>{skip.includes("keys") ? "Left out: connections that use them won't sign in until you copy the keys yourself." : has.keys.join(", ")}</small></div></label>{/if}
       {#if has.vault}
-        <label class="it"><input type="checkbox" bind:checked={withVault} /><div><b>{vaultName(has.entries)}</b><small>Stays locked with its master password. The backup passphrase alone does not open it.</small></div></label>
+        <label class="it">{@render tick("vault")}<div><b>{vaultName(has.entries)}</b><small>Stays locked with its master password. The backup passphrase alone does not open it.</small></div></label>
       {/if}
       {#if has.linked.length}
         <div class="ui">Not included: linked SSH keys</div>

@@ -43,11 +43,12 @@ type core struct {
 
 	pickSave   func(dir, name string) (string, error) // where to put a backup
 	pickBackup func(dir string) (string, error)
-	backupTo   string  // where the next one goes
-	backupOver bool    // the user agreed to replace what is there
-	backupWork int     // the passphrase's cost; tests lower it
-	restoring  *opened // the backup being restored
-	weeklyMu   sync.Mutex
+	pickDir    func(dir string) (string, error) // where scheduled ones go
+	backupTo   string                           // where the next one goes
+	backupOver bool                             // the user agreed to replace what is there
+	backupWork int                              // the passphrase's cost; tests lower it
+	restoring  *opened                          // the backup being restored
+	scheduleMu sync.Mutex
 	tell       func(event, value string)
 
 	setKeys   func(map[string]string) // the menu's shortcuts, by action
@@ -74,7 +75,7 @@ func (c *core) handle(kind string, body json.RawMessage) (any, error) {
 		return c.secrets(kind, body)
 	case "prompt", "prompt-fill", "prompt-typed", "prompt-save", "prompt-drop", "give", "give-back":
 		return c.prompts(kind, body)
-	case "backup", "backup-choose", "backup-make", "weekly", "weekly-on", "weekly-off", "restore-choose", "restore-open", "restore-do", "restore-close", "vault-merge", "vault-merge-drop", "trust":
+	case "backup", "backup-choose", "backup-make", "schedule", "schedule-set", "schedule-dir", "schedule-on", "schedule-off", "restore-choose", "restore-open", "restore-do", "restore-close", "vault-merge", "vault-merge-drop", "trust":
 		return c.backups(kind, body)
 	case "prefs":
 		return nil, c.prefs(body)

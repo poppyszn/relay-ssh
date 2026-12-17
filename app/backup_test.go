@@ -47,7 +47,7 @@ func TestABackupMovesEverythingToAnotherMac(t *testing.T) {
 	if _, err := try[any](t, c, "backup-make", map[string]any{"passphrase": "short"}); err == nil {
 		t.Error("a short passphrase was accepted")
 	}
-	ask[any](t, c, "backup-make", map[string]any{"passphrase": passphrase, "vault": true})
+	ask[any](t, c, "backup-make", map[string]any{"passphrase": passphrase})
 	if _, err := try[any](t, c, "backup-make", map[string]any{"passphrase": passphrase}); err == nil {
 		t.Error("the backup just made was written over without a question")
 	}
@@ -109,7 +109,7 @@ func TestRestoringBesideWhatIsThere(t *testing.T) {
 	ask[any](t, c, "vault-create", map[string]string{"master": "the other master"})
 	ask[any](t, c, "vault-save", map[string]any{"entry": vault.Entry{Name: "e"}, "secret": "hunter2"})
 	ask[any](t, c, "backup", nil)
-	ask[any](t, c, "backup-make", map[string]any{"passphrase": passphrase, "vault": true})
+	ask[any](t, c, "backup-make", map[string]any{"passphrase": passphrase})
 
 	d := another(t, c.backupTo)
 	write(t, filepath.Join(d.managed(), "deploy"), "PRIVATE KEY mine")

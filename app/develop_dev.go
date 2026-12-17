@@ -57,6 +57,7 @@ func develop(s *term.Server, c *core, dist fs.FS, page string) string {
 		}
 		return "", nil
 	}
+	c.pickDir = func(string) (string, error) { return c.user, nil }
 	if v := os.Getenv("RELAY_CHECKS"); v != "" {
 		page += "&checks=" + url.QueryEscape(v)
 	}

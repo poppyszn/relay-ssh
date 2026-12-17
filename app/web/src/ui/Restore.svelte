@@ -1,6 +1,6 @@
 <script lang="ts">
   import { app } from "../app.svelte";
-  import { day, howMany, outcome, size, vaultName, type Choice, type Chosen, type Inside, type Restored } from "../backup";
+  import { day, howMany, outcome, size, vaultName, type Choice, type Chosen, type Inside, type Restored, partNames } from "../backup";
   import { ask } from "../control";
   import { plural } from "../format";
   import { vault, words } from "../vault.svelte";
@@ -89,7 +89,8 @@
       {:else if inside}
         {#if !file.encrypted}<p class="warn">This old backup isn't encrypted: anyone with the file can read the keys in it. Delete it once you have made a new one.</p>{/if}
         <div class="ui">Contents</div>
-        <div class="it"><span>✓</span><div><b>{howMany(inside)}</b>{#if inside.same}<small>{inside.same === inside.connections ? "All of them are" : `${inside.same} ${inside.same === 1 ? "is" : "are"}`} already here, exactly the same.</small>{/if}</div></div>
+        {#if inside.without.length}<p class="ui">Left out when it was made: {inside.without.map((p) => partNames[p] ?? p).join(" and ")}.</p>{/if}
+        {#if !inside.without.includes("connections")}<div class="it"><span>✓</span><div><b>{howMany(inside)}</b>{#if inside.same}<small>{inside.same === inside.connections ? "All of them are" : `${inside.same} ${inside.same === 1 ? "is" : "are"}`} already here, exactly the same.</small>{/if}</div></div>{/if}
         {#if inside.keys.length}<div class="it"><span>✓</span><div><b>{plural(inside.keys.length, "SSH key")} Relay manages</b><small>{inside.keys.join(", ")}</small></div></div>{/if}
         {#if inside.vault}<label class="it"><input type="checkbox" bind:checked={withVault} /><div><b>{vaultName(inside.entries)}</b><small>{vault.state.exists ? "Locked with the master password it had when backed up. You enter it after restoring to merge the entries." : "Becomes the vault on this Mac, with the master password it had when backed up."}</small></div></label>{/if}
         {#if inside.clashes.length}

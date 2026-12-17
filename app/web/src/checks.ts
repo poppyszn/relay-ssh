@@ -381,7 +381,7 @@ const all: Record<string, () => Promise<unknown>> = {
     press("Enter", true);
     await until("the import", () => ["imported", "gate"].every((n) => app.connections.some((c) => c.name === n)));
     app.do("sidebar"); await sleep(50);
-    must(!document.querySelector(".side"), "the sidebar is still there");
+    must(!document.querySelector(".side:not([data-leaving])"), "the sidebar is still there");
     app.select(first);
     same(first.recs.filter((r) => r.command).length, 1, "typing in the sidebar reached the shell");
   },
@@ -619,7 +619,7 @@ const all: Record<string, () => Promise<unknown>> = {
       const rows = s.term.rows;
       app.do("settings"); await sleep(50);
       must(document.activeElement?.textContent === "Appearance", "the keyboard isn't in the settings");
-      for (const p of ["Terminal", "Views", "Connections", "Vault", "Shortcuts", "About"]) { press("ArrowRight"); await sleep(40); same(here("[aria-selected=true]").textContent, p, "the page"); must(here(".sheet").textContent!.length > 60 && /Relay/.test(here("footer").textContent!), `${p} is empty`); }
+      for (const p of ["Terminal", "Views", "Connections", "Vault", "Backups", "Shortcuts", "About"]) { press("ArrowRight"); await sleep(40); same(here("[aria-selected=true]").textContent, p, "the page"); must(here(".sheet").textContent!.length > 60 && /Relay/.test(here("footer").textContent!), `${p} is empty`); }
       await until("the version", () => /Preview dev/.test(here("footer").textContent!));
 
       // Each change shows at once, and nonsense is put right.
@@ -646,15 +646,21 @@ const all: Record<string, () => Promise<unknown>> = {
       [...row().querySelectorAll("button")].find((b) => b.textContent === "Reset")!.click(); await sleep(30);
       same(settings.keys, {}, "after resetting");
 
-      // A weekly backup makes its first one while it is being turned on.
-      app.settings = "Connections"; await sleep(50);
-      label("Back up every week").querySelector("input")!.click();
+      // A scheduled backup makes its first one while it is being turned on, and holds what was chosen.
+      app.settings = "Backups"; await until("the schedule", () => label("Back up automatically"));
+      const tick = (t: string) => label(t).querySelector("input")!;
+      tick("SSH keys").click(); await until("the note on keys", () => /won't sign in/.test(here(".sheet").textContent!));
+      tick("Back up automatically").click();
       await until("the passphrase", () => document.activeElement?.matches(".dialog input[type=password]"));
+      must(/your connections and vault/.test(document.querySelector(".dialog")!.textContent!), "it doesn't say what goes in");
       document.querySelectorAll<HTMLInputElement>(".dialog input[type=password]").forEach((i) => { i.value = "a long backup passphrase"; i.dispatchEvent(new Event("input", { bubbles: true })); });
       press("Enter", { metaKey: true });
-      await until("the first backup", () => !app.weekly && /Last one/.test(here(".sheet").textContent!));
-      label("Back up every week").querySelector("input")!.click();
-      await until("it to be off", () => !/Last one/.test(here(".sheet").textContent!));
+      await until("the first backup", () => !app.planning && /last one/.test(here(".sheet").textContent!));
+      type("How often", "month"); await until("the days", () => here("[aria-label='Day of the month']"));
+      type("Day of the month", "15"); await until("the 15th", () => /Next one \w+,? 15 /.test(here(".sheet").textContent!));
+      type("How many to keep", "5"); await until("what is deleted", () => /Older ones are deleted/.test(here(".sheet").textContent!));
+      tick("Back up automatically").click(); tick("SSH keys").click();
+      await until("it to be off", () => !/last one/.test(here(".sheet").textContent!));
       press("Escape", {}, here("")); await sleep(50);
       must(!app.settings && !app.covered, "the settings are still there");
       same(text(await exec(s, "ls $RELAY_SSH_HOME/Documents/'Relay Backups' | wc -l")).trim(), "1", "backups made");
@@ -741,6 +747,36 @@ const all: Record<string, () => Promise<unknown>> = {
     press(".help");
     await sleep(50);
     must(document.querySelector("[aria-label='Keyboard shortcuts'][role=dialog]"), "? doesn't list the shortcuts");
+  },
+
+  // What opens starts at the click or its edge, can be used at once, and leaves nothing behind.
+  async motion() {
+    const was = settings.motion, s = await fresh(), moving = (q: string) => document.querySelector(q)!.getAnimations().length, left = () => document.querySelectorAll("[data-leaving]").length;
+    const type = (q: string) => document.querySelector<HTMLInputElement>(q)!;
+    try {
+      if (matchMedia("(prefers-reduced-motion: reduce)").matches) return "the system asks for less motion";
+      settings.motion = "system"; app.sidebar = false; await sleep(400);
+      app.do("connections"); await sleep(30);
+      must(moving(".side"), "the sidebar doesn't slide");
+      for (let i = 0; i < 12; i++) { same([document.scrollingElement!.scrollLeft, document.querySelector("header")!.getBoundingClientRect().left], [0, 0], "the window moved with the sidebar"); await sleep(20); }
+      app.do("sidebar"); await sleep(10);
+      must(left() === 1 && !app.sidebar && document.activeElement?.closest(".host"), "the sidebar's way out holds the keyboard");
+      await sleep(350); same(left(), 0, "left behind");
+
+      // Closed and opened again before the first one is gone.
+      app.do("palette"); await sleep(20); app.dismiss(); await sleep(10); app.do("palette"); await sleep(20);
+      must(document.activeElement === type(".box input") && !type(".box input").closest("[data-leaving]"), "the keyboard isn't in the new list");
+      app.dismiss(); await sleep(250); same(left(), 0, "lists left behind");
+
+      const gear = document.querySelector(".gear")!, r = gear.getBoundingClientRect();
+      gear.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, clientX: r.x + 12, clientY: r.y + 12 })); (gear as HTMLElement).click(); await sleep(20);
+      must(parseFloat(document.querySelector<HTMLElement>(".settings")!.style.transformOrigin) > innerWidth / 2, "the settings don't come from the gear");
+      app.dismiss(); await sleep(300);
+
+      settings.motion = "reduced"; await sleep(20);
+      app.do("settings"); await sleep(20); same(moving(".settings"), 0, "it still moves");
+      app.dismiss(); await sleep(5); same(left(), 0, "it still moves out");
+    } finally { settings.motion = was; save(); app.close(s, true); }
   },
 
   // From a key to its character in the terminal, from there to the next frame, and Return to the next prompt.

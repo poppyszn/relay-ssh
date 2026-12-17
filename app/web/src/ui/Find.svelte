@@ -1,6 +1,7 @@
 <script lang="ts">
   import { untrack } from "svelte";
   import { app } from "../app.svelte";
+  import { fromTop } from "../motion";
   import { count } from "../format";
   import type { Session } from "../session/session.svelte";
   let { session: s }: { session: Session } = $props();
@@ -19,7 +20,7 @@
 </script>
 
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-<div class="float find" role="search" {onkeydown}>
+<div class="float find" role="search" {onkeydown} {@attach fromTop}>
   <div class="line">
     <input bind:this={input} bind:value={text} aria-label="Find in session" placeholder="Find" spellcheck="false" autocomplete="off" />
     <span class="ui" aria-live="polite">{text ? (s.matches.length ? `${count(s.match + 1)} of ${count(s.matches.length)}` : "No matches") : ""}</span>

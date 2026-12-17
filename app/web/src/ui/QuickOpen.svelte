@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { list as arrive } from "../motion";
   import { actions, app, label } from "../app.svelte";
   import { keysOf } from "../shortcuts.svelte";
   import { kinds } from "../connections";
@@ -62,7 +63,7 @@
   }
 </script>
 
-<div class="veil" role="presentation" onpointerdown={(e) => { if (e.target === e.currentTarget) close(); }}>
+<div class="veil" role="presentation" {@attach arrive} onpointerdown={(e) => { if (e.target === e.currentTarget) close(); }}>
   <div class="box" role="dialog" aria-modal="true" aria-label={palette ? "Command palette" : "Quick open"} tabindex="-1" {onkeydown}>
     <input bind:this={input} bind:value={text} role="combobox" aria-expanded="true" aria-controls="found" aria-activedescendant={`found-${at}`} placeholder={palette ? "Run a command" : "Open a connection, tab or recent command"} spellcheck="false" autocomplete="off" />
     <div id="found" role="listbox" bind:this={list}>

@@ -411,18 +411,30 @@ before a restored command runs for the first time.
 - The mark on a restored command is `restored` in `connections.toml`. Go refuses to run it until the command that was
   shown is accepted, or the connection is saved from its form.
 
-Settings (part 4 of 4): Appearance, Terminal, Views, Connections, Vault, Shortcuts and About, opened with ⌘, or the
+Settings (part 4 of 4): Appearance, Terminal, Views, Connections, Vault, Backups, Shortcuts and About, opened with ⌘, or the
 button beside the help one. Every page ends with the brand in grey and the version.
 
 - They are a page in the window, not a window of their own: a second web view would cost about 80 MB while it is open.
-- The weekly backup keeps no passphrase. Turning it on makes a key pair; the private half is sealed with the
-  passphrase and travels inside each file, and only the public half is needed to make one. Old files aren't deleted.
+- Backups: what goes in (connections, managed keys, vault), every day, week or month at a time, how many to keep, and
+  the folder. One that was missed is made when Relay next runs. Only files the schedule made are ever deleted. A chosen
+  folder that has gone is an error and isn't made again, because it may be on a disk that isn't connected.
+- Scheduled backups keep no passphrase. Turning them on makes a key pair; the private half is sealed with the
+  passphrase and travels inside each file, and only the public half is needed to make one.
 - A new shortcut that is in use arrives as the menu's own action, because macOS asks the menu first. That is how the
   page can say who has it.
 - Relay asks about pasting several lines only where they would run at once. A shell that marks pastes waits for Return.
 - "Never" for blocks on other machines gives way to what was chosen for one connection or host.
-- Not there yet: Agents (steps 5 and 6), updates and `~/.ssh/config` for saved connections (at the switch), Touch ID
-  (it needs a signed app), and Motion (nothing in the app moves).
+- Not there yet: Agents (steps 5 and 6), updates and `~/.ssh/config` for saved connections (at the switch), and Touch ID
+  (it needs a signed app).
+
+Motion (`motion.ts`): nothing appears from nowhere. Dialogs, menus and the settings grow from the click that asked for
+them, the sidebar slides from its edge, find drops from the top, notes rise, tabs make room, and icons turn while they
+are in use. The rules:
+
+- What opens can be used at once. Lists opened from the keyboard are readable from the first frame.
+- What closes is already gone for the app; only its picture moves away.
+- The session is laid out once, not at each step, and tab switches and new output don't move.
+- "Reduced", in the settings or in macOS, shows everything at once.
 
 The app has the new brand's dark icon.
 

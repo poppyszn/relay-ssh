@@ -48,6 +48,7 @@ type Set struct {
 	Vault   []byte            // the vault's own file, still locked; nil without one
 	// VaultEntries is how many entries the vault had, or 0 if it was locked at the time.
 	VaultEntries int
+	Without      []string // what was left out by choice: connections, keys or vault
 }
 
 // about is the part of the archive that older versions didn't write.
@@ -55,6 +56,7 @@ type about struct {
 	Version      int       `json:"version"`
 	Created      time.Time `json:"created"`
 	VaultEntries int       `json:"vault_entries,omitempty"`
+	Without      []string  `json:"without,omitempty"`
 }
 
 // Pack makes the file: a gzipped tar, encrypted with age.
@@ -114,7 +116,7 @@ func pack(s Set, to age.Recipient, head string) ([]byte, error) {
 	if err := toml.NewEncoder(&conns).Encode(s.Store); err != nil {
 		return nil, err
 	}
-	note, err := json.Marshal(about{1, s.Created, s.VaultEntries})
+	note, err := json.Marshal(about{1, s.Created, s.VaultEntries, s.Without})
 	if err != nil {
 		return nil, err
 	}
@@ -261,7 +263,7 @@ func read(tr *tar.Reader) (Set, error) {
 			if a.Version != 1 {
 				return Set{}, errors.New("this backup was made by a newer version of Relay")
 			}
-			s.Created, s.VaultEntries = a.Created, a.VaultEntries
+			s.Created, s.VaultEntries, s.Without = a.Created, a.VaultEntries, a.Without
 		case h.Name == "connections.toml":
 			if s.Store, err = config.Parse(data); err != nil {
 				return Set{}, fmt.Errorf("the connections in the backup aren't valid: %w", err)

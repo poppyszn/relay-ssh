@@ -1,5 +1,6 @@
 <script lang="ts">
   import { untrack } from "svelte";
+  import { back, fade, forward, fromRight, room } from "../motion";
   import { keysOf } from "../shortcuts.svelte";
   import { app } from "../app.svelte";
   import { groups, kinds, needs } from "../connections";
@@ -44,12 +45,12 @@
 </script>
 
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-<aside class="side" aria-label={app.side === "vault" ? "Vault" : "Connections"} {onkeydown}>
+<aside class="side" aria-label={app.side === "vault" ? "Vault" : "Connections"} {onkeydown} {@attach fromRight}>
   <div class="top ui"><span class="tabs"><button class:on={app.side === "connections"} aria-pressed={app.side === "connections"} onclick={() => app.do("connections")}>Connections <kbd>{keysOf("connections")}</kbd></button><button class:on={app.side === "vault"} aria-pressed={app.side === "vault"} onclick={() => app.do("vault")}>Vault{vault.known && vault.state.exists ? (vault.state.unlocked ? "" : " · locked") : ""} <kbd>{keysOf("vault")}</kbd></button></span><button title={`Hide the sidebar ${keysOf("sidebar")}`} aria-label="Hide the sidebar" onclick={() => app.do("sidebar")}>{keysOf("sidebar") || "Hide"}</button></div>
-  {#if app.side === "vault"}<Vault />
+  {#if app.side === "vault"}<div class="part" {@attach forward}><Vault /></div>
   {:else if app.editing}
-    {#key app.editing}<ConnectionForm start={app.editing} />{/key}
-  {:else}
+    {#key app.editing}<div class="part" {@attach forward}><ConnectionForm start={app.editing} /></div>{/key}
+  {:else}<div class="part" {@attach back}>
     {#if app.connections.length}
       <label class="search"><input bind:this={search} bind:value={text} aria-label="Search connections" placeholder="Search connections" spellcheck="false" autocomplete="off" /><span class="ui">/</span></label>
     {/if}
@@ -64,8 +65,8 @@
         {#each open as o (o.tab.id)}{@render row(o.conn, `tab-${o.tab.id}`, [o.conn.folder, `Tab ${o.n}`].filter(Boolean).join(" · "))}{/each}
       {/if}
       {#each shown as g (g.folder)}
-        {#if g.folder || shown.length > 1 || open.length}<button class="ui group" aria-expanded={!g.folded} onclick={() => fold(g.folder)}>{g.folded ? "▸ " : ""}{g.name}{g.folded ? ` · ${g.list.length}` : ""}</button>{/if}
-        {#if !g.folded}{#each g.list as c (c.id)}{@render row(c, c.id, kinds[c.protocol] ?? c.protocol)}{/each}{/if}
+        {#if g.folder || shown.length > 1 || open.length}<button class="ui group" aria-expanded={!g.folded} onclick={() => fold(g.folder)}><i class="chev" class:shut={g.folded}>▾</i> {g.name}{g.folded ? ` · ${g.list.length}` : ""}</button>{/if}
+        {#if !g.folded}<div transition:room>{#each g.list as c (c.id)}{@render row(c, c.id, kinds[c.protocol] ?? c.protocol)}{/each}</div>{/if}
       {/each}
     </div>
     <div class="row foot">
@@ -73,7 +74,7 @@
       <button class="b" onclick={() => app.do("import")} disabled={!!app.problem}>Import…</button>
       <button class="b" onclick={() => app.do("backup")} disabled={!!app.problem}>Back up…</button>
       <button class="b" onclick={() => app.do("restore")} disabled={!!app.problem}>Restore…</button>
-    </div>
+    </div></div>
   {/if}
 </aside>
 
@@ -83,7 +84,7 @@
   <div class="item" class:on role="option" tabindex="-1" aria-selected={on} data-key={key} onclick={() => { picked = key; }} ondblclick={(e) => go(c, e.metaKey, key)}>
     <div class="line"><span class="name" class:off={c.protocol === "rdp"}>{c.name}</span><span class="ui">{end}</span></div>
     {#if lacks(c).length}<div class="ui"><span class="bad">Not installed: {lacks(c).join(", ")}</span></div>{/if}
-    {#if on}
+    {#if on}<div {@attach fade}>
       {#if c.protocol === "rdp"}<div class="ui">Remote Desktop isn't available in this version. The connection is kept.</div>
       {:else}<code>{c.run}</code>{/if}
       <div class="ui does">
@@ -91,13 +92,15 @@
           <button onclick={() => go(c, false, key)}>↵ {key.startsWith("tab-") ? "Go to tab" : "Open"}</button><button onclick={() => go(c, true)}>⌘↵ New tab</button><button onclick={() => app.edit(c)}>E Edit</button>
         {/if}
         <button onclick={() => (app.deleting = c)}>⌘⌫ Delete</button>
-      </div>
+      </div></div>
     {/if}
   </div>
 {/snippet}
 
 <style>
   .side { width: 400px; flex: none; background: var(--l1); display: flex; flex-direction: column; min-height: 0; }
+  .part { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  .chev { display: inline-block; font-style: normal; transition: rotate 0.16s; } .chev.shut { rotate: -90deg; }
   .top { display: flex; justify-content: space-between; padding: 12px 16px 4px; }
   .tabs { display: flex; gap: 16px; }
   .top .on { color: var(--text); font-weight: 500; }
