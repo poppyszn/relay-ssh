@@ -66,6 +66,9 @@ The format settles while item 1 is built. Opening it to others comes after that.
 
 ## Then
 
+- **Split view.** Two buttons by the tab bar split the tab beside or below, so an agent works in one half and a shell in the
+  other, or several sessions are in view at once. Drag a tab into a side of the window to split it there, drag a pane to move it,
+  and drag the line between them to resize. Each pane keeps its own blocks, views and keys, and the one with the keyboard is marked.
 - **Live blocks.** A pinned command refreshes in place and marks what changed. Several side by side make a dashboard. Only commands
   that read can be pinned.
 - **Compare two runs.** What is different between two runs of a command, or between two servers.
