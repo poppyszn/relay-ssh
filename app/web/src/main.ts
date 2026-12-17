@@ -14,7 +14,7 @@ import App from "./ui/App.svelte";
 
 declare const __CHECKS__: boolean;
 
-await connectControl((event, value) => { if (event === "menu") app.do(value); else if (event === "vault") void vault.load(); else if (event === "given") app.given(value); });
+await connectControl((event, value) => { if (event === "menu") app.do(value); else if (event === "vault") void vault.load(); else if (event === "notice") app.current?.say(value); else if (event === "given") app.given(value); });
 mount(App, { target: document.body });
 if (__CHECKS__) Object.assign(globalThis, { app, vault });
 if (__CHECKS__ && checks) void import("./checks").then((m) => m.run(checks!));

@@ -4,6 +4,7 @@
   import { ask, copyText } from "../control";
   import { names, noun, program, type ViewKind } from "../views/detect";
   import { count, elapsed, plural } from "../format";
+  import { keysOf } from "../shortcuts.svelte";
   import PromptCard from "./PromptCard.svelte";
   import AwsVault from "./AwsVault.svelte";
   import { sameKey } from "../session/login";
@@ -16,7 +17,7 @@
 
   onMount(() => { void s.open(page); });
   $effect(() => { const on = active; untrack(() => s.setVisible(on)); });
-  $effect(() => { isLight(); settings.scale; untrack(() => s.look()); });
+  $effect(() => { void [isLight(), settings.scale, settings.line, settings.font, settings.contrast, settings.optionIsMeta]; untrack(() => s.look()); });
 
   const e = $derived(s.ending), q = $derived(s.asking);
   let comparing = $state(false), pasted = $state("");
@@ -50,12 +51,12 @@
     {#if !settings.welcomed && s === app.tabs[0] && !s.remote && s.untouched}
       <div class="welcome" role="note">
         <div class="ui"><span>Welcome to Relay</span><button onclick={() => { settings.welcomed = true; save(); s.focus(); }}>Don't show again</button></div>
-        <p>This is your normal shell. Each command and its output form a block, and tables, logs, JSON and Markdown get a readable view. The original text is always one key away: ⌘R.</p>
+        <p>This is your normal shell. Each command and its output form a block, and tables, logs, JSON and Markdown get a readable view. The original text is always one key away: {keysOf("view")}.</p>
         <div class="keys">
-          <button onclick={() => app.do("shortcuts")}><kbd>⌘/</kbd> all shortcuts</button>
-          <button onclick={() => app.do("quick-open")}><kbd>⌘K</kbd> connections and tabs</button>
-          <button onclick={() => app.do("palette")}><kbd>⌘⇧P</kbd> every command</button>
-          <button onclick={() => app.do("new-tab")}><kbd>⌘T</kbd> new tab</button>
+          <button onclick={() => app.do("shortcuts")}><kbd>{keysOf("shortcuts")}</kbd> all shortcuts</button>
+          <button onclick={() => app.do("quick-open")}><kbd>{keysOf("quick-open")}</kbd> connections and tabs</button>
+          <button onclick={() => app.do("palette")}><kbd>{keysOf("palette")}</kbd> every command</button>
+          <button onclick={() => app.do("new-tab")}><kbd>{keysOf("new-tab")}</kbd> new tab</button>
         </div>
         <div class="ui">This note hides after your first command.</div>
       </div>
@@ -129,7 +130,7 @@
           {/if}
           <button class="b" class:primary={!(e.why === "failed" && (e.refused?.why === "signin" || e.refused?.why === "changed"))} onclick={() => s.retry()}>{!s.remote ? "Restart shell" : e.why === "failed" ? "Try again" : e.why === "dropped" && e.left ? "Reconnect now" : "Reconnect"} <kbd>↵</kbd></button>
           {#if e.why === "dropped" && e.left}<button class="b" onclick={() => s.stopRetrying()}>Stop reconnecting <kbd>Esc</kbd></button>
-          {:else}<button class="b" onclick={() => app.close(s)}>Close tab <kbd>⌘W</kbd></button>{/if}
+          {:else}<button class="b" onclick={() => app.close(s)}>Close tab <kbd>{keysOf("close-tab")}</kbd></button>{/if}
         </div>
       </div>
     {/if}
@@ -140,12 +141,12 @@
     {@const now = s.shown.get(r)?.kind}
     {@const pick = (run: () => void) => { s.menu = undefined; run(); s.focus(); }}
     <div class="views float" role="menu" tabindex="-1" style:right="{s.menu.right}px" style:top="{s.menu.top}px" onkeydown={(ev) => { ev.stopPropagation(); if (ev.key === "Escape") pick(() => {}); }}>
-      <button role="menuitem" {@attach (b) => b.focus()} onclick={() => pick(() => s.original(r))}>Show original this time <kbd>⌘R</kbd></button>
+      <button role="menuitem" {@attach (b) => b.focus()} onclick={() => pick(() => s.original(r))}>Show original this time <kbd>{keysOf("view")}</kbd></button>
       <button role="menuitem" onclick={() => pick(() => s.alwaysOriginal(r))}>Always show original for {program(r.command)}</button>
       {#each (Object.keys(names) as ViewKind[]).filter((k) => k !== now) as k (k)}
         <button role="menuitem" onclick={() => pick(() => s.view(r, k, (ok) => { if (!ok) s.say(`This can't be read as ${noun(k) === k ? `a ${k}` : noun(k)}`); }))}>Show as {noun(k)}</button>
       {/each}
-      {#if settings.original[program(r.command)]}<div class="ui">Set to always show the original. Reset it in the command palette.</div>{/if}
+      {#if settings.original[program(r.command)]}<div class="ui">Set to always show the original. Change it in Settings, under Views.</div>{/if}
     </div>
   {/if}
   {#if s.notice}<div class="note float" role="status">{s.notice}</div>{/if}
@@ -161,7 +162,7 @@
       <button onclick={() => copyText(s.selected(true))}>Copy with $ prompts</button>
     </div>
   {:else if s.scrolledUp && s.fresh > 0 && !s.full}
-    <button class="note float" onclick={() => s.follow()}><span>↓ {count(s.fresh)} new {s.fresh === 1 ? "line" : "lines"}</span><span class="ui">Jump to latest ⌘⇧↓</span></button>
+    <button class="note float" onclick={() => s.follow()}><span>↓ {count(s.fresh)} new {s.fresh === 1 ? "line" : "lines"}</span><span class="ui">Jump to latest {keysOf("latest")}</span></button>
   {/if}
 </div>
 

@@ -1,5 +1,6 @@
 <script lang="ts">
   import { untrack } from "svelte";
+  import { keysOf } from "../shortcuts.svelte";
   import { app } from "../app.svelte";
   import { groups, kinds, needs } from "../connections";
   import { save, settings } from "../settings.svelte";
@@ -44,7 +45,7 @@
 
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 <aside class="side" aria-label={app.side === "vault" ? "Vault" : "Connections"} {onkeydown}>
-  <div class="top ui"><span class="tabs"><button class:on={app.side === "connections"} aria-pressed={app.side === "connections"} onclick={() => app.do("connections")}>Connections <kbd>⌥⌘2</kbd></button><button class:on={app.side === "vault"} aria-pressed={app.side === "vault"} onclick={() => app.do("vault")}>Vault{vault.known && vault.state.exists ? (vault.state.unlocked ? "" : " · locked") : ""} <kbd>⌥⌘3</kbd></button></span><button title="Hide the sidebar ⌘J" aria-label="Hide the sidebar" onclick={() => app.do("sidebar")}>⌘J</button></div>
+  <div class="top ui"><span class="tabs"><button class:on={app.side === "connections"} aria-pressed={app.side === "connections"} onclick={() => app.do("connections")}>Connections <kbd>{keysOf("connections")}</kbd></button><button class:on={app.side === "vault"} aria-pressed={app.side === "vault"} onclick={() => app.do("vault")}>Vault{vault.known && vault.state.exists ? (vault.state.unlocked ? "" : " · locked") : ""} <kbd>{keysOf("vault")}</kbd></button></span><button title={`Hide the sidebar ${keysOf("sidebar")}`} aria-label="Hide the sidebar" onclick={() => app.do("sidebar")}>{keysOf("sidebar") || "Hide"}</button></div>
   {#if app.side === "vault"}<Vault />
   {:else if app.editing}
     {#key app.editing}<ConnectionForm start={app.editing} />{/key}
@@ -56,7 +57,7 @@
       {#if app.problem}<p class="bad">Your connections couldn't be read. Nothing was changed.</p><p class="ui">{app.problem}</p>
       {:else if !app.connections.length}
         <p>No saved connections yet.</p>
-        <p class="ui">Save a server, an AWS instance or any command that opens a shell, and open it from here or with ⌘K.</p>
+        <p class="ui">Save a server, an AWS instance or any command that opens a shell, and open it from here or with {keysOf("quick-open")}.</p>
       {:else if !shown.length}<p>Nothing matches “{text.trim()}”</p>{/if}
       {#if open.length && !text.trim()}
         <div class="ui group">Open</div>
@@ -68,7 +69,7 @@
       {/each}
     </div>
     <div class="row foot">
-      <button class="b" class:primary={!app.connections.length && !app.problem} onclick={() => app.edit()} disabled={!!app.problem}>New <kbd>⌘N</kbd></button>
+      <button class="b" class:primary={!app.connections.length && !app.problem} onclick={() => app.edit()} disabled={!!app.problem}>New <kbd>{keysOf("new-connection")}</kbd></button>
       <button class="b" onclick={() => app.do("import")} disabled={!!app.problem}>Import…</button>
       <button class="b" onclick={() => app.do("backup")} disabled={!!app.problem}>Back up…</button>
       <button class="b" onclick={() => app.do("restore")} disabled={!!app.problem}>Restore…</button>

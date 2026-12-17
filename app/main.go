@@ -29,6 +29,7 @@ func main() {
 		log.Fatal(err)
 	}
 	server.Resolve, server.Handle, c.terms = c.resolve, c.handle, server
+	c.tell = func(event, value string) { server.Tell(event, value) }
 	c.openVault(func() { server.Tell("vault", "locked") })
 	dist, err := fs.Sub(assets, "web/dist")
 	if err != nil {
@@ -84,9 +85,18 @@ func main() {
 		}
 	}
 	for _, away := range []events.ApplicationEventType{events.Common.SystemWillSleep, events.Common.ScreenLocked} {
-		app.Event.OnApplicationEvent(away, func(*application.ApplicationEvent) { go c.vault.Lock() })
+		app.Event.OnApplicationEvent(away, func(*application.ApplicationEvent) {
+			if !c.stayOpen.Load() {
+				go c.vault.Lock()
+			}
+		})
 	}
-	app.Menu.Set(menu(app, func(id string) { server.Tell("menu", id) }))
+	do := func(id string) { server.Tell("menu", id) }
+	app.Menu.Set(menu(app, do, nil))
+	c.setKeys = func(keys map[string]string) {
+		application.InvokeSync(func() { app.Menu.Set(menu(app, do, keys)) })
+	}
+	go c.everyWeek()
 	w := app.Window.NewWithOptions(application.WebviewWindowOptions{
 		Title: "Relay", URL: page,
 		Width: 1200, Height: 800, MinWidth: 560, MinHeight: 360,
@@ -103,17 +113,33 @@ func main() {
 	}
 }
 
-// menu gives every action a place and, on macOS, its shortcut. Elsewhere the Control key belongs to
+// menu gives every action a place and, on macOS, its shortcut, which the user may have changed. Elsewhere the Control key belongs to
 // the shell, so shortcuts wait until those versions are designed.
-func menu(app *application.App, do func(id string)) *application.Menu {
+func menu(app *application.App, do func(id string), changed map[string]string) *application.Menu {
 	m := application.NewMenu()
 	add := func(to *application.Menu, label, id, keys string) {
 		item := to.Add(label).OnClick(func(*application.Context) { do(id) })
+		if own, ok := changed[id]; ok {
+			keys = own
+		}
 		if keys != "" && runtime.GOOS == "darwin" {
 			item.SetAccelerator(keys)
 		}
 	}
-	m.AddRole(application.AppMenu)
+	if runtime.GOOS == "darwin" {
+		relay := m.AddSubmenu("Relay")
+		add(relay, "About Relay", "about", "")
+		relay.AddSeparator()
+		add(relay, "Settings…", "settings", "Cmd+,")
+		relay.AddSeparator()
+		relay.AddRole(application.ServicesMenu)
+		relay.AddSeparator()
+		relay.AddRole(application.Hide)
+		relay.AddRole(application.HideOthers)
+		relay.AddRole(application.UnHide)
+		relay.AddSeparator()
+		relay.AddRole(application.Quit)
+	}
 	shell := m.AddSubmenu("Shell")
 	add(shell, "New Tab", "new-tab", "Cmd+T")
 	add(shell, "Quick Open…", "quick-open", "Cmd+K")

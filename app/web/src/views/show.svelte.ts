@@ -16,7 +16,6 @@ import { table } from "./table";
 import TableView from "./TableView.svelte";
 import TreeView from "./TreeView.svelte";
 
-const MAX = 20_000_000; // characters
 
 interface Part { search(): void; lines(from: number, to: number): string; size(): number }
 export class Shown {
@@ -34,9 +33,11 @@ export class Shown {
 export interface Guess { kind: ViewKind; sure: boolean; failed?: boolean }
 
 export function guess(r: Rec): Guess | undefined {
-  if (!settings.views || r.kind !== "command" || !r.lines || r.pieces.reduce((n, p) => n + p.text.length, 0) > MAX) return;
+  if (settings.views === "never" || r.kind !== "command" || !r.lines) return;
   const g = detect(r.command, r.pieces[0].text.split("\n"), r.dropped);
-  return g && settings.original[program(r.command)] ? { ...g, sure: false } : g;
+  if (!g || settings.hidden[g.kind]) return;
+  const ask = settings.views === "offer" || settings.original[program(r.command)] || r.pieces.reduce((n, p) => n + p.text.length, 0) > settings.viewMax * 1e6;
+  return ask ? { ...g, sure: false } : g;
 }
 
 function* build(kind: ViewKind, source: Source): Work<[any, object] | undefined> {

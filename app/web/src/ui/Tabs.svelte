@@ -1,6 +1,7 @@
 <script lang="ts">
   import { app, label } from "../app.svelte";
 
+  import { keysOf } from "../shortcuts.svelte";
   let width = $state(1200), more = $state(false);
   const room = $derived(Math.max(1, Math.floor((width - 260) / 150)));
   // The first tabs stay put; the one in front takes the last place when it would be hidden.
@@ -19,11 +20,11 @@
   <div role="tablist">
     {#each shown as t (t.id)}
       {@const l = label(t, t.id === app.active)}
-      <div class="tab">
+      <div class="tab" class:rang={t.bell}>
         <button role="tab" aria-selected={t.id === app.active} title={t.remote ? t.heading : t.cwd} onclick={() => app.select(t)} onauxclick={(e) => { if (e.button === 1) app.close(t); }}>
           <span class="name">{l.name}</span>{#if l.state}<span class:bad={l.bad}>· {l.state}</span>{/if}
         </button>
-        <button class="icon x" aria-label={`Close ${l.name}`} title="Close tab ⌘W" onclick={() => app.close(t)}>{@render cross()}</button>
+        <button class="icon x" aria-label={`Close ${l.name}`} title={`Close tab ${keysOf("close-tab")}`} onclick={() => app.close(t)}>{@render cross()}</button>
       </div>
     {/each}
     {#if rest.length}
@@ -41,9 +42,10 @@
         {/if}
       </div>
     {/if}
-    <button class="icon add" aria-label="New tab" title="New tab ⌘T" onclick={() => app.do("new-tab")}><svg viewBox="0 0 12 12"><path d="M6 2v8M2 6h8" /></svg></button>
+    <button class="icon add" aria-label="New tab" title={`New tab ${keysOf("new-tab")}`} onclick={() => app.do("new-tab")}><svg viewBox="0 0 12 12"><path d="M6 2v8M2 6h8" /></svg></button>
   </div>
-  <button class="icon help" aria-label="Keyboard shortcuts" title="Keyboard shortcuts ⌘/" onclick={() => app.do("shortcuts")}>?</button>
+  <button class="icon gear" aria-label="Settings" title={`Settings ${keysOf("settings")}`} aria-pressed={!!app.settings} onclick={() => (app.settings ? app.dismiss() : app.do("settings"))}><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="2.2" /><path d="M8 1.6v1.9M8 12.5v1.9M1.6 8h1.9M12.5 8h1.9M3.5 3.5l1.3 1.3M11.2 11.2l1.3 1.3M12.5 3.5l-1.3 1.3M4.8 11.2l-1.3 1.3" /><circle cx="8" cy="8" r="4.6" /></svg></button>
+  <button class="icon help" aria-label="Keyboard shortcuts" title={`Keyboard shortcuts ${keysOf("shortcuts")}`} onclick={() => app.do("shortcuts")}>?</button>
 </header>
 
 {#snippet cross()}<svg viewBox="0 0 12 12"><path d="M3 3l6 6M9 3l-6 6" /></svg>{/snippet}
@@ -63,6 +65,8 @@
   .x, .add { opacity: 0; }
   .tab:hover .x, .x:focus-visible, header:hover .add, .add:focus-visible { opacity: 1; }
   .help { position: absolute; right: 16px; font-size: 13px; }
+  .gear { position: absolute; right: 44px; } .gear svg { width: 15px; height: 15px; } .gear[aria-pressed="true"] { color: var(--text); }
+  .rang { background: var(--l2); box-shadow: inset 0 0 0 1px var(--accent); }
   .name { overflow: hidden; text-overflow: ellipsis; max-width: 200px; }
   .bad { color: var(--err); }
   .more { position: relative; --wails-draggable: no-drag; }

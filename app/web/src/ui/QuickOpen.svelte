@@ -1,5 +1,6 @@
 <script lang="ts">
   import { actions, app, label } from "../app.svelte";
+  import { keysOf } from "../shortcuts.svelte";
   import { kinds } from "../connections";
   import { plural } from "../format";
 
@@ -15,7 +16,7 @@
     .sort((a, b) => b.startedAt - a.startedAt).filter((x, i, all) => all.findIndex((y) => y.command === x.command) === i).slice(0, 200);
 
   const all: Item[] = $derived(palette
-    ? actions.map((a) => ({ group: a.group, title: a.title, note: a.note?.(), end: a.keys, run: () => app.do(a.id) }))
+    ? actions.map((a) => ({ group: a.group, title: a.title, note: a.note?.(), end: keysOf(a.id), run: () => app.do(a.id) }))
     : [
         ...app.connections.map((c): Item => {
           const open = app.tabs.findIndex((t) => t.conn?.id === c.id), rdp = c.protocol === "rdp";

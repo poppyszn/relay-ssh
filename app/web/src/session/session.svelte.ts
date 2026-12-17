@@ -3,7 +3,8 @@ import { WebglAddon } from "@xterm/addon-webgl";
 import { Terminal } from "@xterm/xterm";
 import { ask, copyText, socketBase, token } from "../control";
 import { count, duration, elapsed } from "../format";
-import { isLight, save, settings } from "../settings.svelte";
+import { fontFamily, isLight, save, settings } from "../settings.svelte";
+import { keysOf } from "../shortcuts.svelte";
 import { dials, prompts, switches } from "./dial";
 import { question, refusal, type Question, type Refusal } from "./login";
 import { pattern, rangeIn, search, type Match, type Query } from "./find";
@@ -17,9 +18,8 @@ import { guess, show as showView, showLive, type Guess, type Shown } from "../vi
 
 const ACK_BATCH = 128 * 1024;
 const WRITE_MAX = 32 * 1024; // xterm only yields between writes, and a big write of short lines holds the page too long
-const MAX_LINES = 200_000; // kept by one tab
 const LIVE_LINES = 50_000; // kept by one running command: a live row costs 12 bytes a column, a finished one only its text
-const RETRIES = [1, 2, 4, 8, 15]; // seconds
+const RETRIES = [1, 2, 4, 8, 15]; // seconds; any further ones wait as long as the last
 
 export interface Tunnel { type: string; listen: string; target: string }
 /** A saved connection, as Go sends it and takes it back. `run` is the command it opens with. */
@@ -51,6 +51,18 @@ let ids = 0, dialsMade = 0;
 const KEEP_DRAWN = 8;
 let drawn: Session[] = [];
 const BRANCH = '<svg class="branch" width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linecap="round" role="img" aria-label="branch"><circle cx="3.2" cy="2.3" r="1.3"/><circle cx="3.2" cy="9.7" r="1.3"/><circle cx="8.8" cy="3.8" r="1.3"/><path d="M3.2 3.6v4.8M8.8 5.1c0 1.9-5.6 1.1-5.6 3.3"/></svg>';
+
+const drawing = () => `${isLight()} ${settings.scale} ${settings.line} ${settings.font} ${settings.contrast}`;
+
+let sound: AudioContext | undefined;
+function beep() {
+  sound ??= new AudioContext();
+  const o = sound.createOscillator(), g = sound.createGain(), t = sound.currentTime;
+  o.frequency.value = 660;
+  g.gain.setValueAtTime(0.12, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.18);
+  o.connect(g).connect(sound.destination);
+  o.start(t); o.stop(t + 0.2);
+}
 
 export class Session {
   id = ++ids;
@@ -260,7 +272,7 @@ export class Session {
     this.near = new IntersectionObserver((es) => { for (const e of es) this.show(e.target as HTMLElement, e.isIntersecting); }, { root: page, rootMargin: "2000px 0px" });
     await Promise.all(["400", "500", "700"].map((w) => document.fonts.load(`${w} 13px "Geist Mono"`)));
     if (this.gone) return;
-    const term = this.term = new Terminal({ scrollback: LIVE_LINES, allowProposedApi: true, fontFamily: '"Geist Mono", monospace', drawBoldTextInBrightColors: false, macOptionClickForcesSelection: true });
+    const term = this.term = new Terminal({ scrollback: LIVE_LINES, allowProposedApi: true, fontFamily: fontFamily(), drawBoldTextInBrightColors: false, macOptionIsMeta: settings.optionIsMeta, macOptionClickForcesSelection: true });
     term.open(this.host);
     this.visible = true;
     this.look();
@@ -283,6 +295,8 @@ export class Session {
     // ssh prints this once it has logged in (see ssh's LocalCommand in Go); the terminal swallows it.
     term.parser.registerOscHandler(7771, (d) => { if (d === "auth") this.loggedIn(); return true; });
     term.onData((d) => this.typed(d));
+    term.onBell(() => this.rang());
+    page.addEventListener("paste", (e) => this.pasting(e), true);
     term.onBinary((d) => this.raw(Uint8Array.from(d, (c) => c.charCodeAt(0))));
     term.onResize(({ cols, rows }) => this.tell({ t: "resize", c: cols, r: rows }));
     term.onWriteParsed(() => this.queue());
@@ -311,6 +325,7 @@ export class Session {
     if (this.target.kind === "saved" || this.target.kind === "signin") q.set("id", this.target.conn.id);
     if (this.target.kind === "host") q.set("host", this.target.host);
     if (settings.keepPrompt) q.set("keep", "1");
+    if (settings.shell) q.set("shell", settings.shell);
     if (this.remote) this.recorder.begin(this.heading);
     if (this.through === "aws") this.atPrompt(() => this.phase === "connecting", false, () => this.loggedIn()); // aws doesn't say when it is in
     if (this.conn?.protocol === "command") {
@@ -371,6 +386,25 @@ export class Session {
     this.send(d);
   }
 
+  bell = $state(0); // when it last rang, for the tab's flash
+  private rang() {
+    const t = Date.now();
+    if (settings.bell === "off" || t - this.bell < 500) return;
+    this.bell = t;
+    setTimeout(() => { if (this.bell === t) this.bell = 0; }, 600);
+    if (settings.bell === "sound") beep();
+  }
+
+  pasted = $state(""); // several lines that wait for a yes
+  /** A shell that marks pastes shows them first. Anything else would run every line as it arrives. */
+  private pasting(e: ClipboardEvent) {
+    const text = e.clipboardData?.getData("text/plain") ?? "";
+    if (!settings.askPaste || this.full || this.term.modes.bracketedPasteMode || !this.host.contains(e.target as Node) || !/[\r\n]./.test(text.trimEnd())) return;
+    e.preventDefault(); e.stopPropagation();
+    this.pasted = text;
+  }
+  paste() { const t = this.pasted; this.pasted = ""; this.term.paste(t); this.focus(); }
+
   // --- ssh -------------------------------------------------------------------------------------
 
   private loggedIn() {
@@ -384,7 +418,8 @@ export class Session {
     this.quiet = performance.now();
     if (this.conn?.blocks === "off" && !this.agreed) { this.plain = true; return; }
     const always = this.agreed || settings.blocks[this.consent] || this.conn?.blocks === "on";
-    this.whenPrompted(always, () => this.phase === "live" && !this.recorder.marked, true);
+    if (!always && settings.remote === "never") { this.plain = true; return; }
+    this.whenPrompted(always || settings.remote === "always", () => this.phase === "live" && !this.recorder.marked, true);
   }
 
   /** An ssh command typed at a prompt: ssh doesn't say when it has logged in, so only a prompt will do. */
@@ -395,7 +430,9 @@ export class Session {
     this.dialled = dials(r.command);
     if (!this.dialled) return;
     if (!this.remote && !this.away) this.firstHop = this.dialled;
-    this.whenPrompted(settings.blocks[this.consent], () => !!this.dialled && this.recorder.cur === r, false);
+    const always = settings.blocks[this.consent];
+    if (!always && settings.remote === "never") return;
+    this.whenPrompted(always || settings.remote === "always", () => !!this.dialled && this.recorder.cur === r, false);
   }
 
   /** The server's greeting is done once the cursor rests after some text and nothing more arrives. */
@@ -472,7 +509,7 @@ export class Session {
 
   /** Tries again by itself only when the login asked for nothing. */
   private drop() {
-    const left = this.needed || this.attempt >= RETRIES.length ? 0 : RETRIES[this.attempt];
+    const left = this.needed || this.attempt >= settings.retries ? 0 : RETRIES[Math.min(this.attempt, RETRIES.length - 1)];
     this.ending = { why: "dropped", at: this.droppedAt, attempt: this.attempt + 1, left };
   }
 
@@ -612,7 +649,7 @@ export class Session {
       return;
     }
     const rows = this.recorder.trimmed + this.recorder.used();
-    if (rows < this.nextLook || this.guesses.has(r) || !settings.views || settings.original[program(r.command)] || Date.now() - r.startedAt < 300) return;
+    if (rows < this.nextLook || this.guesses.has(r) || settings.views !== "auto" || settings.hidden.log || settings.original[program(r.command)] || Date.now() - r.startedAt < 300) return;
     this.nextLook = rows < 10 ? 10 : rows < 50 ? 50 : Infinity;
     const b = this.term.buffer.normal, sample = Array.from({ length: Math.min(200, this.recorder.used()) }, (_, y) => b.getLine(y)?.translateToString(true) ?? "");
     const g = detect(r.command, sample, 1);
@@ -695,7 +732,7 @@ export class Session {
   /** The oldest output goes first once the tab holds too much. */
   private limit() {
     const cut = new Set<Rec>();
-    while (this.total > MAX_LINES && this.recs.length) {
+    while (this.total > settings.lines && this.recs.length) {
       const r = this.recs[0], v = this.views.get(r)!, p = r.pieces.shift();
       if (p) {
         const c = v.chunks.shift()!;
@@ -784,13 +821,15 @@ export class Session {
   /** Applies theme and text size, and gives the page's text the terminal's exact cell. */
   look() {
     if (!this.term || !this.visible) return;
-    this.looked = `${isLight()} ${settings.scale}`;
+    this.looked = drawing();
     const css = getComputedStyle(document.documentElement), v = (n: string) => css.getPropertyValue(n).trim();
     const names = ["black", "red", "green", "yellow", "blue", "magenta", "cyan", "white"];
     const theme: Record<string, string> = { background: v("--bg"), foreground: v("--body"), cursor: v("--text"), cursorAccent: v("--bg"), selectionBackground: v("--selbg") };
     names.forEach((n, i) => { theme[n] = v(`--ansi-${i}`); theme["bright" + n[0].toUpperCase() + n.slice(1)] = v(`--ansi-${i + 8}`); });
     const o = this.term.options;
     o.theme = theme;
+    o.macOptionIsMeta = settings.optionIsMeta;
+    o.fontFamily = fontFamily();
     o.fontSize = 13 * settings.scale;
     o.lineHeight = 1;
     if (!this.gl) try {
@@ -799,7 +838,7 @@ export class Session {
       this.term.loadAddon(this.gl);
     } catch { this.gl = undefined; } // xterm draws with the DOM instead
     this.measure();
-    o.lineHeight = Math.max(1, (20 * settings.scale) / this.ch);
+    o.lineHeight = Math.max(1, ((20 * settings.line) / 1.5 * settings.scale) / this.ch);
     this.measure();
     const probe = document.createElement("span");
     probe.textContent = "0".repeat(100);
@@ -936,7 +975,7 @@ export class Session {
     drawn = drawn.filter((s) => s !== this);
     // xterm stops drawing while hidden and notices a frame late that it is back.
     (this.term as any)._core._renderService._handleIntersectionChange({ isIntersecting: true });
-    if (this.gl && this.looked === `${isLight()} ${settings.scale}`) this.fit(); else this.look();
+    if (this.gl && this.looked === drawing()) this.fit(); else this.look();
     for (const s of this.shown.values()) s.live?.restart();
     this.followLog();
     this.page.dispatchEvent(new Event("scroll")); // views draw what is now on screen
@@ -966,12 +1005,12 @@ export class Session {
     };
     if (s) {
       add(`${names[s.kind]} ▾`, "", (b) => { const a = b.getBoundingClientRect(); this.menu = this.menu ? undefined : { r, right: innerWidth - a.right, top: a.bottom + 6 }; }).className = "now";
-      add("Original", "⌘R", () => this.toggleView(r));
+      add("Original", keysOf("view"), () => this.toggleView(r));
       add(s.kind === "table" || s.kind === "log" ? "Filter" : "Search", "", () => s.part.search());
-    } else if (g) add(names[g.kind], "⌘R", () => this.toggleView(r));
+    } else if (g) add(names[g.kind], keysOf("view"), () => this.toggleView(r));
     if (r === this.recorder.cur) return; // still running
-    add("Copy command", "⌘⇧C", () => this.copyCommand());
-    add("Copy output", "⌥⌘C", () => this.copyOutput());
+    add("Copy command", keysOf("copy-command"), () => this.copyCommand());
+    add("Copy output", keysOf("copy-output"), () => this.copyOutput());
     add("Run again", "", () => this.runAgain());
   }
   private acting?: Rec;

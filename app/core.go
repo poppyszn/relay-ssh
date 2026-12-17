@@ -8,8 +8,10 @@ import (
 	"os"
 	"os/user"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"unicode"
 
 	"github.com/poppyszn/relay-ssh/internal/backup"
@@ -45,6 +47,12 @@ type core struct {
 	backupOver bool    // the user agreed to replace what is there
 	backupWork int     // the passphrase's cost; tests lower it
 	restoring  *opened // the backup being restored
+	weeklyMu   sync.Mutex
+	tell       func(event, value string)
+
+	setKeys   func(map[string]string) // the menu's shortcuts, by action
+	stayOpen  atomic.Bool             // the vault stays open when the Mac sleeps or its screen locks
+	shellList string                  // the system's list of login shells
 
 	vault       *vault.Vault
 	terms       terminals
@@ -66,8 +74,12 @@ func (c *core) handle(kind string, body json.RawMessage) (any, error) {
 		return c.secrets(kind, body)
 	case "prompt", "prompt-fill", "prompt-typed", "prompt-save", "prompt-drop", "give", "give-back":
 		return c.prompts(kind, body)
-	case "backup", "backup-choose", "backup-make", "restore-choose", "restore-open", "restore-do", "restore-close", "vault-merge", "vault-merge-drop", "trust":
+	case "backup", "backup-choose", "backup-make", "weekly", "weekly-on", "weekly-off", "restore-choose", "restore-open", "restore-do", "restore-close", "vault-merge", "vault-merge-drop", "trust":
 		return c.backups(kind, body)
+	case "prefs":
+		return nil, c.prefs(body)
+	case "about":
+		return map[string]any{"version": version, "commit": commit, "shell": c.shell, "shells": c.shells()}, nil
 	case "missing":
 		var programs []string
 		if err := json.Unmarshal(body, &programs); err != nil {
@@ -116,7 +128,11 @@ func (c *core) resolve(q url.Values) (term.Command, error) {
 	}
 	switch q.Get("kind") {
 	case "local":
-		cmd := term.Shell(c.shell, c.shellDir, q.Get("keep") == "1")
+		shell := c.shell
+		if want := q.Get("shell"); want != "" && slices.Contains(c.shells(), want) {
+			shell = want
+		}
+		cmd := term.Shell(shell, c.shellDir, q.Get("keep") == "1")
 		cmd.Dir = c.home
 		return cmd, nil
 	case "host":
@@ -178,7 +194,7 @@ func newCore() (*core, error) {
 	if err != nil {
 		cache = os.TempDir()
 	}
-	c := &core{home: home, user: home, shell: os.Getenv("SHELL"), shellDir: filepath.Join(cache, "relay", "shell-2"), backupWork: backup.Work}
+	c := &core{home: home, user: home, shell: os.Getenv("SHELL"), shellDir: filepath.Join(cache, "relay", "shell-2"), backupWork: backup.Work, shellList: "/etc/shells"}
 	if c.shell == "" {
 		c.shell = "/bin/sh"
 	}

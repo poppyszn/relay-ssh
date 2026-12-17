@@ -18,6 +18,9 @@
   --ansi-0: #1c1c1c; --ansi-1: #bd3a2f; --ansi-2: #2e6b33; --ansi-3: #8a5c00; --ansi-4: #245f86; --ansi-5: #7a4b91; --ansi-6: #0f7a6a; --ansi-7: #545454;
   --ansi-8: #6b6b6b; --ansi-9: #a8332a; --ansi-10: #285d2d; --ansi-11: #795100; --ansi-12: #1f5275; --ansi-13: #6a417e; --ansi-14: #0d6a5c; --ansi-15: #1c1c1c;
 }
+/* More contrast, if asked for: quiet text and lines move towards the text's own colour. */
+:root.contrast { --body: #e6e6e6; --sec: #cfcfcf; --muted: #b8b8b8; --line: #4a4a4a; --outline: #a0a0a0; --text: #ffffff; }
+:root.light.contrast { --body: #111111; --sec: #2e2e2e; --muted: #474747; --line: #b0b0b0; --outline: #5a5a5a; --text: #000000; }
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); color: var(--body); }
 body { font: 400 calc(13px * var(--k)) / calc(20px * var(--k)) var(--ui); -webkit-font-smoothing: antialiased; cursor: default; user-select: none; -webkit-user-select: none; }

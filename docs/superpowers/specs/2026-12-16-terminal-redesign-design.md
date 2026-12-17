@@ -351,7 +351,7 @@ times (1, 2, 4, 8 and 15 seconds) and only when the login needed nothing from yo
 | Left out | Comes with |
 |---|---|
 | Opening links | Not planned yet |
-| Import from the welcome note (2a), styled host key and 2FA prompts (4b to 4d), settings window | Step 4; until then ssh asks in the terminal, and settings are in the command palette |
+| Import from the welcome note (2a), styled host key and 2FA prompts (4b to 4d), settings window | Step 4 |
 | "Ask Assistant" | Step 6 |
 | README, CONTRIBUTING, PRODUCT, release workflow and docs | The switch; they still describe the current app |
 
@@ -361,7 +361,7 @@ Built: the table, log, JSON, YAML and (added later, without a design) Markdown v
 program, and ⌘R. YAML is an outline of the printed lines, folded by indentation, not a parser.
 
 Left out: the column counter over wide tables (5c), "Format in the background" for huge output (5l), and the
-Views page of the settings window (8c); its choices are in the command palette until step 4.
+Views page of the settings window (8c), which came in step 4.
 
 ### What step 4 built so far
 
@@ -410,11 +410,23 @@ before a restored command runs for the first time.
   Merging only adds: an entry whose secret differs comes in beside mine.
 - The mark on a restored command is `restored` in `connections.toml`. Go refuses to run it until the command that was
   shown is accepted, or the connection is saved from its form.
-- Scheduled backups (8d) belong to the settings window.
 
-The app has the new brand's preview icon. The final icon comes with the switch.
+Settings (part 4 of 4): Appearance, Terminal, Views, Connections, Vault, Shortcuts and About, opened with ⌘, or the
+button beside the help one. Every page ends with the brand in grey and the version.
 
-Next: settings.
+- They are a page in the window, not a window of their own: a second web view would cost about 80 MB while it is open.
+- The weekly backup keeps no passphrase. Turning it on makes a key pair; the private half is sealed with the
+  passphrase and travels inside each file, and only the public half is needed to make one. Old files aren't deleted.
+- A new shortcut that is in use arrives as the menu's own action, because macOS asks the menu first. That is how the
+  page can say who has it.
+- Relay asks about pasting several lines only where they would run at once. A shell that marks pastes waits for Return.
+- "Never" for blocks on other machines gives way to what was chosen for one connection or host.
+- Not there yet: Agents (steps 5 and 6), updates and `~/.ssh/config` for saved connections (at the switch), Touch ID
+  (it needs a signed app), and Motion (nothing in the app moves).
+
+The app has the new brand's dark icon.
+
+Step 4 is done. Next: step 5, the agent view.
 
 ### Asked for since
 

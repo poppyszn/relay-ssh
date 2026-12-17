@@ -6,6 +6,7 @@ import (
 	"archive/tar"
 	"bytes"
 	"compress/gzip"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -63,7 +64,53 @@ func Pack(s Set, passphrase string, work int) ([]byte, error) {
 		return nil, err
 	}
 	to.SetWorkFactor(work)
+	return pack(s, to, "")
+}
+
+// Lock lets backups be made without asking for the passphrase, and without keeping it: what is encrypted
+// to Recipient only opens with the key in Sealed, and that only opens with the passphrase.
+type Lock struct {
+	Recipient string `json:"recipient"`
+	Sealed    string `json:"sealed"`
+}
+
+// lockMark begins a file made with a Lock. The sealed key follows on the same line, then the archive.
+const lockMark = "relay-backup-lock/1 "
+
+func NewLock(passphrase string, work int) (Lock, error) {
+	key, err := age.GenerateX25519Identity()
+	if err != nil {
+		return Lock{}, err
+	}
+	to, err := age.NewScryptRecipient(passphrase)
+	if err != nil {
+		return Lock{}, err
+	}
+	to.SetWorkFactor(work)
+	var sealed bytes.Buffer
+	w, err := age.Encrypt(&sealed, to)
+	if err != nil {
+		return Lock{}, err
+	}
+	_, err = io.WriteString(w, key.String())
+	if err := errors.Join(err, w.Close()); err != nil {
+		return Lock{}, err
+	}
+	return Lock{key.Recipient().String(), base64.StdEncoding.EncodeToString(sealed.Bytes())}, nil
+}
+
+// PackLocked is Pack with a Lock. The same passphrase opens it.
+func PackLocked(s Set, l Lock) ([]byte, error) {
+	to, err := age.ParseX25519Recipient(l.Recipient)
+	if err != nil {
+		return nil, err
+	}
+	return pack(s, to, lockMark+l.Sealed+"\n")
+}
+
+func pack(s Set, to age.Recipient, head string) ([]byte, error) {
 	var out, conns bytes.Buffer
+	out.WriteString(head)
 	if err := toml.NewEncoder(&conns).Encode(s.Store); err != nil {
 		return nil, err
 	}
@@ -108,7 +155,7 @@ func Pack(s Set, passphrase string, work int) ([]byte, error) {
 
 // Encrypted says whether a backup needs a passphrase. The oldest ones were plain archives.
 func Encrypted(data []byte) (bool, error) {
-	if bytes.HasPrefix(data, []byte(ageMark)) {
+	if bytes.HasPrefix(data, []byte(ageMark)) || bytes.HasPrefix(data, []byte(lockMark)) {
 		return true, nil
 	}
 	if bytes.HasPrefix(data, []byte{0x1f, 0x8b}) {
@@ -125,15 +172,8 @@ func Open(data []byte, passphrase string) (Set, error) {
 	}
 	var from io.Reader = bytes.NewReader(data)
 	if encrypted {
-		id, err := age.NewScryptIdentity(passphrase)
-		if err != nil {
-			return Set{}, ErrPassphrase
-		}
-		if from, err = age.Decrypt(from, id); err != nil {
-			if _, ok := errors.AsType[*age.NoIdentityMatchError](err); ok {
-				return Set{}, ErrPassphrase
-			}
-			return Set{}, ErrDamaged
+		if from, err = unlock(data, passphrase); err != nil {
+			return Set{}, err
 		}
 	}
 	gz, err := gzip.NewReader(from)
@@ -148,6 +188,48 @@ func Open(data []byte, passphrase string) (Set, error) {
 		return Set{}, fmt.Errorf("the backup holds more than %d MB, so it isn't one Relay made", limit>>20)
 	}
 	return read(tar.NewReader(bytes.NewReader(plain)))
+}
+
+func unlock(data []byte, passphrase string) (io.Reader, error) {
+	id, err := age.NewScryptIdentity(passphrase)
+	if err != nil {
+		return nil, ErrPassphrase
+	}
+	head, body, locked := bytes.Cut(bytes.TrimPrefix(data, []byte(lockMark)), []byte("\n"))
+	if !bytes.HasPrefix(data, []byte(lockMark)) {
+		return decrypt(data, id)
+	}
+	sealed, err := base64.StdEncoding.DecodeString(string(head))
+	if err != nil || !locked {
+		return nil, ErrDamaged
+	}
+	r, err := decrypt(sealed, id)
+	if err != nil {
+		return nil, err
+	}
+	text, err := io.ReadAll(io.LimitReader(r, 1000))
+	if err != nil {
+		return nil, ErrDamaged
+	}
+	key, err := age.ParseX25519Identity(string(text))
+	if err != nil {
+		return nil, ErrDamaged
+	}
+	if r, err = decrypt(body, key); err != nil {
+		return nil, ErrDamaged // the passphrase was right
+	}
+	return r, nil
+}
+
+func decrypt(data []byte, id age.Identity) (io.Reader, error) {
+	r, err := age.Decrypt(bytes.NewReader(data), id)
+	if err != nil {
+		if _, ok := errors.AsType[*age.NoIdentityMatchError](err); ok {
+			return nil, ErrPassphrase
+		}
+		return nil, ErrDamaged
+	}
+	return r, nil
 }
 
 func read(tr *tar.Reader) (Set, error) {

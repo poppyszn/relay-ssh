@@ -47,7 +47,7 @@ Also:
   importing them. `internal/vault`: the encrypted file and what each entry may be used for.
   `internal/backup`: the backup file, and which keys to write when restoring one.
 - `app/`: the window, the menu, and what the page may ask Go for (`core.go`, `connections.go`,
-  `vault.go`, `backup.go`; `prompt.go` works out which program is asking for a password). `app/web/src/session`: one tab;
+  `vault.go`, `backup.go`, `settings.go`; `prompt.go` works out which program is asking for a password). `app/web/src/session`: one tab;
   `recorder.ts` and `harvest.ts` turn finished output into page records. `app/web/src/views`: tables, logs, JSON,
   YAML and Markdown (`detect.ts` decides, `show.svelte.ts` swaps them in). `app/web/src/ui`: everything around it.
 - `make run` builds and opens "Relay Preview", separate from the installed app.

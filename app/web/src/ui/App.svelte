@@ -1,9 +1,10 @@
 <script lang="ts">
   import { app, label } from "../app.svelte";
   import { elapsed, plural } from "../format";
-  import { isLight, settings } from "../settings.svelte";
+  import { fontFamily, isLight, settings } from "../settings.svelte";
   import Backup from "./Backup.svelte";
   import MergeVault from "./MergeVault.svelte";
+  import Weekly from "./Weekly.svelte";
   import Restore from "./Restore.svelte";
   import Dialog from "./Dialog.svelte";
   import Import from "./Import.svelte";
@@ -13,10 +14,13 @@
   import SessionView from "./SessionView.svelte";
   import Shortcuts from "./Shortcuts.svelte";
   import { vault } from "../vault.svelte";
+  import Settings from "./Settings.svelte";
   import Tabs from "./Tabs.svelte";
 
   $effect.pre(() => {
     document.documentElement.classList.toggle("light", isLight());
+    document.documentElement.classList.toggle("contrast", settings.contrast);
+    document.documentElement.style.setProperty("--mono", fontFamily());
     document.documentElement.style.setProperty("--k", String(settings.scale));
   });
   function oncopycapture(e: ClipboardEvent) {
@@ -30,6 +34,7 @@
   app.open();
   void app.load();
   void vault.load();
+  app.tellGo();
   let reset = $state(""), merge: MergeVault | undefined = $state();
   $effect(() => { if (!vault.resetting) reset = ""; });
 </script>
@@ -46,6 +51,7 @@
     {#if app.finding && app.current}<Find session={app.current} />{/if}
   </main>
   {#if app.sidebar}<Sidebar />{/if}
+  {#if app.settings}<Settings />{/if}
   </div>
 </div>
 
@@ -83,6 +89,14 @@
       <p>Its entries are added to your vault. Nothing in your vault changes. Discarding it leaves the backup file as it is.</p>
       <MergeVault bind:this={merge} done={(w) => { app.dismiss(); app.current?.say(w); }} />
     </div>
+  </Dialog>
+{:else if app.weekly}
+  <Weekly />
+{:else if app.current?.pasted}
+  {@const s = app.current}
+  <Dialog title={`Paste ${plural(s.pasted.trimEnd().split(/\r\n|\r|\n/).length, "line")}?`} action="Paste" keys="⌘↵" confirm={() => s.paste()}>
+    <p>What is running here may act on each line as soon as it arrives.</p>
+    <pre class="what">{s.pasted}</pre>
   </Dialog>
 {:else if app.checking}
   {@const c = app.checking}

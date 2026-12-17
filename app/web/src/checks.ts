@@ -3,6 +3,7 @@
 import { app } from "./app.svelte";
 import { blank } from "./connections";
 import { ask } from "./control";
+import { isLight, save, settings } from "./settings.svelte";
 import { vault } from "./vault.svelte";
 import type { Rec } from "./session/recorder";
 import type { Session } from "./session/session.svelte";
@@ -604,6 +605,79 @@ const all: Record<string, () => Promise<unknown>> = {
     await until("that it can't be read", () => /can't be read/.test(says()));
     press("Escape");
     await ask("vault-reset", { text: "reset vault" }); await vault.load();
+  },
+
+  async settings() {
+    const until = async (what: string, ok: () => unknown) => { for (const end = Date.now() + 8000; !ok(); await sleep(20)) must(Date.now() < end, `never: ${what}`); };
+    const here = <T extends HTMLElement>(q: string) => document.querySelector<T>(`.settings ${q}`)!;
+    const press = (key: string, mod: KeyboardEventInit = {}, at: Element = document.activeElement!) => at.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...mod }));
+    const label = (t: string) => [...document.querySelectorAll<HTMLElement>(".settings label")].find((l) => l.textContent!.trim().startsWith(t))!;
+    const type = (name: string, v: string) => { const i = here<HTMLInputElement>(`[aria-label="${name}"]`); i.value = v; i.dispatchEvent(new Event("change", { bubbles: true })); return i.value; };
+    const before = JSON.stringify(settings), s = await fresh();
+    try {
+      await exec(s, "echo hello");
+      const rows = s.term.rows;
+      app.do("settings"); await sleep(50);
+      must(document.activeElement?.textContent === "Appearance", "the keyboard isn't in the settings");
+      for (const p of ["Terminal", "Views", "Connections", "Vault", "Shortcuts", "About"]) { press("ArrowRight"); await sleep(40); same(here("[aria-selected=true]").textContent, p, "the page"); must(here(".sheet").textContent!.length > 60 && /Relay/.test(here("footer").textContent!), `${p} is empty`); }
+      await until("the version", () => /Preview dev/.test(here("footer").textContent!));
+
+      // Each change shows at once, and nonsense is put right.
+      app.settings = "Appearance"; await sleep(30);
+      same([type("Line height", "9"), type("Line height", "x")], ["2", "2"], "a line height");
+      await until("taller lines", () => Math.round(s.ch) === 27 && s.term.rows < rows);
+      label("More contrast").querySelector("input")!.click(); await sleep(50);
+      same(getComputedStyle(document.documentElement).getPropertyValue("--text").trim(), isLight() ? "#000" : "#fff", "more contrast");
+
+      // A shortcut: one in use is refused, also when it arrives as the menu's own action, and a free one is taken.
+      app.settings = "Shortcuts"; await sleep(50);
+      const row = () => [...document.querySelectorAll<HTMLElement>(".settings .key")].find((k) => /Find in session/.test(k.textContent!))!;
+      row().querySelector<HTMLElement>(".keys")!.click(); await sleep(30);
+      app.do("new-tab"); await sleep(30);
+      must(/⌘T is already used by New tab/.test(here("[role=status]").textContent!) && app.settings, "it didn't say which action has ⌘T");
+      press("k", { code: "KeyK", ctrlKey: true }); await sleep(30);
+      must(/can't be a shortcut/.test(here("[role=status]").textContent!), "a Control key was accepted");
+      press("e", { code: "KeyE", metaKey: true, shiftKey: true }); await sleep(50);
+      must(/⌘⇧E/.test(row().textContent!) && settings.keys.find === "⌘⇧E", "the new shortcut isn't there");
+      app.do("palette"); await sleep(50);
+      must(/⌘⇧E/.test(document.querySelector(".box")!.textContent!), "the palette shows the old one");
+      press("Escape"); await sleep(30);
+      must(app.settings === "Shortcuts", "Esc in the palette closed the settings too");
+      [...row().querySelectorAll("button")].find((b) => b.textContent === "Reset")!.click(); await sleep(30);
+      same(settings.keys, {}, "after resetting");
+
+      // A weekly backup makes its first one while it is being turned on.
+      app.settings = "Connections"; await sleep(50);
+      label("Back up every week").querySelector("input")!.click();
+      await until("the passphrase", () => document.activeElement?.matches(".dialog input[type=password]"));
+      document.querySelectorAll<HTMLInputElement>(".dialog input[type=password]").forEach((i) => { i.value = "a long backup passphrase"; i.dispatchEvent(new Event("input", { bubbles: true })); });
+      press("Enter", { metaKey: true });
+      await until("the first backup", () => !app.weekly && /Last one/.test(here(".sheet").textContent!));
+      label("Back up every week").querySelector("input")!.click();
+      await until("it to be off", () => !/Last one/.test(here(".sheet").textContent!));
+      press("Escape", {}, here("")); await sleep(50);
+      must(!app.settings && !app.covered, "the settings are still there");
+      same(text(await exec(s, "ls $RELAY_SSH_HOME/Documents/'Relay Backups' | wc -l")).trim(), "1", "backups made");
+
+      // Several lines are asked about only where they would run at once.
+      const paste = (t: string) => { const d = new DataTransfer(); d.setData("text/plain", t); $(".host textarea").dispatchEvent(new ClipboardEvent("paste", { clipboardData: d, bubbles: true, cancelable: true })); };
+      s.send("cat > /dev/null\r"); await until("cat", () => s.running && !s.term.modes.bracketedPasteMode);
+      paste("one line"); must(!s.pasted, "one line was asked about");
+      paste("one\ntwo\n"); await sleep(50);
+      must(/Paste 2 lines/.test(document.querySelector(".dialog")?.textContent ?? ""), "two lines went straight in");
+      press("Escape"); await sleep(30);
+      must(!s.pasted, "they still wait");
+      s.send("\x03"); await until("the prompt", () => !s.running);
+      s.term.write("\x07"); await until("the flash", () => document.querySelector(".tab.rang"));
+
+      // Views that are off, or only offered.
+      settings.hidden = { table: true };
+      let r = await exec(s, "printf 'NAME  STATUS  AGE\\na     Up      1d\\nb     Up      2d\\n'");
+      must(!s.guesses.has(r), "a table was offered while tables are off");
+      settings.hidden = {}; settings.views = "offer";
+      r = await exec(s, "printf 'NAME  STATUS  AGE\\na     Up      1d\\nb     Up      2d\\n'");
+      must(s.guesses.has(r) && !s.shown.has(r), "it wasn't only offered");
+    } finally { Object.assign(settings, JSON.parse(before)); save(); app.settings = ""; app.tellGo(); }
   },
 
   async typedSsh() {

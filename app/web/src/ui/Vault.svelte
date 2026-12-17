@@ -1,5 +1,6 @@
 <script lang="ts">
   import { untrack } from "svelte";
+  import { keysOf } from "../shortcuts.svelte";
   import { app } from "../app.svelte";
   import { plural } from "../format";
   import { found, isEnv, lastUsed, uses, type Entry } from "../vault";
@@ -70,7 +71,7 @@
           <h2>No entries yet</h2>
           <p>Add a password to have Relay offer it at a matching prompt, or a secret to pass to a command as an environment variable.</p>
           <p>When you type a password at a prompt Relay can check, it also offers to save it.</p>
-          <button class="b primary" onclick={() => app.do("new-entry")}>Add entry <kbd>⌘N</kbd></button>
+          <button class="b primary" onclick={() => app.do("new-entry")}>Add entry <kbd>{keysOf("new-connection")}</kbd></button>
         </div>
       {:else if !rows.length}<p>Nothing matches “{text.trim()}”</p>{/if}
       {#each rows as e (e.id)}
@@ -90,8 +91,8 @@
       {/each}
     </div>
     <div class="row foot">
-      {#if v.entries.length}<button class="b" onclick={() => app.do("new-entry")}>Add entry <kbd>⌘N</kbd></button>{/if}
-      <button class="b" onclick={() => app.do("vault-lock")}>Lock now <kbd>⌘L</kbd></button>
+      {#if v.entries.length}<button class="b" onclick={() => app.do("new-entry")}>Add entry <kbd>{keysOf("new-connection")}</kbd></button>{/if}
+      <button class="b" onclick={() => app.do("vault-lock")}>Lock now <kbd>{keysOf("vault-lock")}</kbd></button>
       <button class="b" onclick={() => (vault.changing = true)}>Change master…</button>
     </div>
   </div>

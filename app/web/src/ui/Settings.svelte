@@ -1,0 +1,208 @@
+<script lang="ts">
+  import { onMount } from "svelte";
+  import { actions, app } from "../app.svelte";
+  import { day } from "../backup";
+  import { ask } from "../control";
+  import { plural } from "../format";
+  import { pressed, reserved } from "../keys";
+  import { save, settings, within } from "../settings.svelte";
+  import { holder, keysOf, usual } from "../shortcuts.svelte";
+  import { vault, words } from "../vault.svelte";
+  import { names, type ViewKind } from "../views/detect";
+
+  const pages = ["Appearance", "Terminal", "Views", "Connections", "Vault", "Shortcuts", "About"];
+  interface About { version: string; commit: string; shell: string; shells: string[] }
+  interface Weekly { on: boolean; dir: string; last?: string }
+  let about: About | undefined = $state(), weekly: Weekly | undefined = $state(), problem = $state("");
+  let body: HTMLElement, tabs: HTMLElement;
+  void ask<About>("about").then((a) => { about = a; });
+  void vault.load();
+  $effect(() => { if (!app.weekly) void ask<Weekly>("weekly", {}).then((w) => { weekly = w; problem = ""; }, (e) => { problem = words(e); }); });
+  onMount(() => { tabs.querySelector<HTMLElement>("[aria-selected=true]")?.focus(); return () => stop(); });
+  $effect(() => { void app.settings; body.scrollTop = 0; stop(); });
+
+  // Saved as they are changed; Go hears about the ones it acts on.
+  function set<K extends keyof typeof settings>(key: K, value: (typeof settings)[K]) {
+    settings[key] = value;
+    save();
+    if (key === "lockAfter" || key === "stayOpen" || key === "keys") app.tellGo();
+  }
+  function number(e: Event, key: "scale" | "line" | "lines" | "viewMax" | "retries" | "lockAfter", low: number, high: number, per = 1) {
+    const i = e.currentTarget as HTMLInputElement, n = within(i.value, low, high, settings[key] * per) / per;
+    set(key, key === "lines" || key === "retries" || key === "lockAfter" ? Math.round(n) : n);
+    i.value = shown(key, per);
+  }
+  const shown = (key: "scale" | "line" | "lines" | "viewMax" | "retries" | "lockAfter", per = 1) => (Math.round(settings[key] * per * 100) / 100).toLocaleString("en-GB");
+
+  // A font the page can use is wider or narrower than both stand-ins.
+  const fonts = ["SF Mono", ...["Menlo", "Monaco", "Andale Mono", "Cascadia Code", "Courier New", "Fira Code", "FiraCode Nerd Font", "Hack", "Hack Nerd Font", "IBM Plex Mono", "Inconsolata", "Iosevka", "JetBrains Mono", "JetBrainsMono Nerd Font", "MesloLGS NF", "Source Code Pro"].filter((f) => {
+    const c = document.createElement("canvas").getContext("2d")!, width = (font: string) => { c.font = `40px ${font}`; return c.measureText("mmwil10@").width; };
+    return ["serif", "sans-serif"].every((s) => width(`"${f}", ${s}`) !== width(s));
+  })];
+
+  // --- shortcuts ---
+  let text = $state(""), recording = $state(""), refused = $state("");
+  const rows = $derived(actions.filter((a) => a.id in usual && a.id !== "settings" && `${a.title} ${keysOf(a.id)}`.toLowerCase().includes(text.trim().toLowerCase())));
+  const title = (id: string) => actions.find((a) => a.id === id)?.title ?? id;
+  function stop() { recording = refused = ""; app.recording = undefined; }
+  function record(id: string) {
+    recording = id; refused = "";
+    app.recording = (other) => take(/^tab-\d$/.test(other) ? `⌘${other[4]}` : other === "quit" ? "⌘Q" : keysOf(other));
+  }
+  function take(keys: string) {
+    const other = holder(keys), theirs = reserved(keys);
+    if (!keys) return;
+    if (other === recording) return stop();
+    if (theirs || other) { refused = `${keys} is already used by ${theirs ?? title(other!)}.`; return; }
+    set("keys", tidied({ ...settings.keys, [recording]: keys }));
+    stop();
+  }
+  const tidied = (all: Record<string, string>) => Object.fromEntries(Object.entries(all).filter(([id, k]) => k !== usual[id]));
+  function reset(id: string) {
+    const other = holder(usual[id]);
+    if (other && other !== id) { recording = ""; refused = `${usual[id]} is used by ${title(other)} now. Change that one first.`; return; }
+    set("keys", tidied({ ...settings.keys, [id]: usual[id] })); stop();
+  }
+  function recordKey(e: KeyboardEvent) {
+    if (!recording) return;
+    e.preventDefault(); e.stopPropagation();
+    if (e.key === "Escape") return stop();
+    if (e.key === "Backspace" && !e.metaKey) { set("keys", { ...settings.keys, [recording]: "" }); return stop(); }
+    const keys = pressed(e);
+    if (keys === undefined) refused = "That can't be a shortcut: it needs ⌘, without Control.";
+    else take(keys);
+  }
+
+  function onkeydown(e: KeyboardEvent) {
+    if (e.key === "Escape") { e.preventDefault(); app.dismiss(); }
+    const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key], at = pages.indexOf(app.settings);
+    if (step && (e.target as Element).matches("[role=tab]")) { app.settings = pages[(at + step + pages.length) % pages.length]; requestAnimationFrame(() => tabs.querySelector<HTMLElement>("[aria-selected=true]")?.focus()); }
+    e.stopPropagation();
+  }
+  async function weeklyOff() { try { await ask("weekly-off", {}); weekly = { ...weekly!, on: false }; } catch (e) { problem = words(e); } }
+</script>
+
+<svelte:window onkeydowncapture={recordKey} />
+
+{#snippet choice(key: "theme" | "contrast" | "views" | "remote" | "bell" | "optionIsMeta", options: [any, string][])}
+  <div class="pick" role="radiogroup">{#each options as [value, label] (label)}<label><input type="radio" name={key} checked={settings[key] === value} onchange={() => set(key, value as never)} />{label}</label>{/each}</div>
+{/snippet}
+{#snippet tick(on: boolean, label: string, change: (on: boolean) => void)}
+  <label><input type="checkbox" checked={on} onchange={(e) => change(e.currentTarget.checked)} />{label}</label>
+{/snippet}
+
+<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+<section class="settings" aria-label="Settings" {onkeydown}>
+  <div class="tabs" role="tablist" bind:this={tabs}>
+    {#each pages as p (p)}<button role="tab" aria-selected={app.settings === p} tabindex={app.settings === p ? 0 : -1} onclick={() => (app.settings = p)}>{p}</button>{/each}
+    <button class="close" onclick={() => app.dismiss()}>Done <kbd>Esc</kbd></button>
+  </div>
+  <div class="body" bind:this={body}>
+    <div class="sheet" role="tabpanel" aria-label={app.settings}>
+      {#if app.settings === "Appearance"}
+        <div class="row"><h3>Theme</h3><div>{@render choice("theme", [["system", "Match the system"], ["dark", "Dark"], ["light", "Light"]])}</div></div>
+        <div class="row"><h3>Terminal font</h3><div>
+          <select value={settings.font} aria-label="Terminal font" onchange={(e) => set("font", e.currentTarget.value)}><option value="">Geist Mono</option>{#each fonts as f (f)}<option value={f}>{f}</option>{/each}</select>
+          <small>Commands and output use this font. The interface uses Geist.</small></div></div>
+        <div class="row"><h3>Text size</h3><div><div class="line"><input class="n" value={shown("scale", 13)} aria-label="Text size" onchange={(e) => number(e, "scale", 10.4, 26, 13)} /><span>pt, for the whole window. {keysOf("zoom-in")} and {keysOf("zoom-out")} change it too</span></div></div></div>
+        <div class="row"><h3>Line height</h3><div><div class="line"><input class="n" value={shown("line")} aria-label="Line height" onchange={(e) => number(e, "line", 1.2, 2)} /><span>for commands and output</span></div></div></div>
+        <div class="row"><h3>Contrast</h3><div>{@render choice("contrast", [[false, "Standard"], [true, "More contrast"]])}<small>More contrast makes quiet text and lines stand out in both themes.</small></div></div>
+      {:else if app.settings === "Terminal"}
+        <div class="row"><h3>Shell</h3><div>
+          <select value={settings.shell} aria-label="Shell" onchange={(e) => set("shell", e.currentTarget.value)}><option value="">{about?.shell ?? ""} (login shell)</option>{#each (about?.shells ?? []).filter((s) => s !== about?.shell) as s (s)}<option value={s}>{s}</option>{/each}</select>
+          <small>From the next tab. Blocks and views work in zsh and bash; other shells open as a plain terminal.</small></div></div>
+        <div class="row"><h3>Keep my prompt</h3><div>{@render tick(settings.keepPrompt, "Show my shell's own prompt before each command", (on) => set("keepPrompt", on))}<small>From the next tab. Relay's caption line stays above it.</small></div></div>
+        <div class="row"><h3>Scrollback</h3><div><div class="line"><input class="n wide" value={shown("lines")} aria-label="Scrollback" onchange={(e) => number(e, "lines", 5000, 1_000_000)} /><span>lines per tab</span></div><small>Older lines are dropped and the session says how many. 80,000 lines take about 430 MB of memory.</small></div></div>
+        <div class="row"><h3>Option key</h3><div>{@render choice("optionIsMeta", [[false, "Types special characters, as elsewhere on a Mac"], [true, "Acts as Meta in the shell"]])}</div></div>
+        <div class="row"><h3>Paste</h3><div>{@render tick(settings.askPaste, "Ask before pasting more than one line", (on) => set("askPaste", on))}<small>Only where the lines could run straight away. zsh and other modern shells wait for Return, so there Relay doesn't ask.</small></div></div>
+        <div class="row"><h3>Bell</h3><div>{@render choice("bell", [["flash", "Flash the tab"], ["sound", "Flash the tab and play a sound"], ["off", "Off"]])}</div></div>
+      {:else if app.settings === "Views"}
+        <div class="row"><h3>Show a view</h3><div>{@render choice("views", [["auto", "Automatically when Relay is sure, otherwise offer it"], ["offer", "Only offer it"], ["never", "Never; always show original text"]])}<small>For output from now on. {keysOf("view")} always switches between a view and the original.</small></div></div>
+        <div class="row"><h3>Kinds</h3><div class="pick">{#each Object.keys(names) as k (k)}{@render tick(!settings.hidden[k], { table: "Tables", log: "Logs" }[k] ?? names[k as ViewKind], (on) => set("hidden", { ...settings.hidden, [k]: !on }))}{/each}</div></div>
+        <div class="row"><h3>Format by itself</h3><div><div class="line"><span>up to</span><input class="n" value={shown("viewMax")} aria-label="Largest output formatted by itself, in MB" onchange={(e) => number(e, "viewMax", 1, 100)} /><span>MB. Larger output stays original text until you ask</span></div></div></div>
+        <div class="row"><h3>Always original</h3><div>
+          {#each Object.keys(settings.original).filter((p) => settings.original[p]) as p (p)}
+            <div class="line"><code>{p}</code><button class="link" onclick={() => set("original", Object.fromEntries(Object.entries(settings.original).filter(([k]) => k !== p)))}>Remove</button></div>
+          {:else}<span>None</span>{/each}
+          <small>Added from the view menu of a command.</small></div></div>
+      {:else if app.settings === "Connections"}
+        <div class="row"><h3>Blocks on other machines</h3><div>{@render choice("remote", [["ask", "Ask each time"], ["always", "Always turn on"], ["never", "Never"]])}<small>Relay types one line into the session there. What you chose for one connection or host comes first.</small>
+          {#each Object.keys(settings.blocks).filter((h) => settings.blocks[h]) as h (h)}
+            <div class="line"><span>Always on for <code>{app.connections.find((c) => c.id === h)?.name ?? h}</code></span><button class="link" onclick={() => set("blocks", Object.fromEntries(Object.entries(settings.blocks).filter(([k]) => k !== h)))}>Remove</button></div>
+          {/each}</div></div>
+        <div class="row"><h3>When a connection drops</h3><div>{@render tick(settings.retries > 0, "Reconnect automatically", (on) => set("retries", on ? 5 : 0))}
+          {#if settings.retries}<div class="line"><input class="n" value={shown("retries")} aria-label="Attempts" onchange={(e) => number(e, "retries", 1, 50)} /><span>attempts, waiting longer each time</span></div>{/if}
+          <small>Only where signing in needs nothing typed.</small></div></div>
+        <div class="row"><h3>Backups</h3><div>{@render tick(!!weekly?.on, `Back up every week to ${weekly?.dir ?? "Documents"}`, (on) => { if (on) app.weekly = true; else void weeklyOff(); })}
+          {#if weekly?.on && weekly.last}<small>Last one {day(weekly.last)}. Your passphrase isn't kept on this Mac.</small>{/if}
+          {#if problem}<small class="bad" role="alert">{problem}</small>{/if}
+          <div class="line"><button class="b" onclick={() => app.do("backup")}>Back up now…</button><button class="b" onclick={() => app.do("restore")}>Restore…</button></div></div></div>
+      {:else if app.settings === "Vault"}
+        <div class="row"><h3>Lock the vault</h3><div>{@render tick(settings.lockAfter > 0, "When it hasn't been used for a while", (on) => set("lockAfter", on ? 15 : 0))}
+          {#if settings.lockAfter}<div class="line"><input class="n" value={shown("lockAfter")} aria-label="Minutes" onchange={(e) => number(e, "lockAfter", 1, 1440)} /><span>minutes after its last use</span></div>{/if}
+          {@render tick(!settings.stayOpen, "When the Mac sleeps or the screen locks", (on) => set("stayOpen", !on))}</div></div>
+        <div class="row"><h3>At prompts</h3><div>{@render tick(settings.offerFill, "Offer entries at password prompts", (on) => set("offerFill", on))}{@render tick(settings.offerSave, "Offer to save passwords that worked, where Relay can check the prompt", (on) => set("offerSave", on))}
+          {#each Object.keys(settings.neverSave) as k (k)}<div class="line"><span>Never offers to save for <code>{k}</code></span><button class="link" onclick={() => set("neverSave", Object.fromEntries(Object.entries(settings.neverSave).filter(([x]) => x !== k)))}>Remove</button></div>{/each}</div></div>
+        {#if vault.state.exists}
+          <div class="row"><h3>Master password</h3><div><div class="line"><button class="b" disabled={!vault.state.unlocked} onclick={() => { app.do("vault"); vault.changing = true; }}>Change master password…</button></div>{#if !vault.state.unlocked}<small>Unlock the vault first.</small>{/if}</div></div>
+          <div class="row"><h3>Reset</h3><div><div class="line"><button class="b bad" onclick={() => (vault.resetting = true)}>Reset the vault…</button></div><small>Deletes every entry on this Mac. It can't be undone.</small></div></div>
+        {:else}
+          <div class="row"><h3>Vault</h3><div><div class="line"><button class="b" onclick={() => app.do("vault")}>Create a vault…</button></div><small>There isn't one on this Mac yet.</small></div></div>
+        {/if}
+      {:else if app.settings === "Shortcuts"}
+        <div class="line find"><input bind:value={text} aria-label="Search shortcuts" placeholder="Search shortcuts" spellcheck="false" autocomplete="off" /><button class="b" disabled={!Object.keys(settings.keys).length} onclick={() => { set("keys", {}); stop(); }}>Reset all</button></div>
+        <p class="ui" role="status">{#if refused}<span class="bad">{refused}</span> {/if}{recording ? "Press the new shortcut. Esc keeps the old one, ⌫ leaves it without." : "Click a shortcut to change it. Control keys stay with your shell."}</p>
+        <div class="cols">
+          {#each [...new Set(rows.map((r) => r.group))] as g (g)}
+            <section><div class="ui">{g}</div>
+              {#each rows.filter((r) => r.group === g) as r (r.id)}
+                <div class="key"><span>{r.title}</span>
+                  {#if r.id in settings.keys}<button class="link" onclick={() => reset(r.id)}>Reset</button>{/if}
+                  <button class="keys" class:on={recording === r.id} aria-label={`Change the shortcut for ${r.title}, now ${keysOf(r.id) || "none"}`} onclick={() => record(r.id)}>{recording === r.id ? "Press new shortcut…" : keysOf(r.id) || "None"}</button></div>
+              {/each}</section>
+          {:else}<p>Nothing matches “{text.trim()}”</p>{/each}
+        </div>
+      {:else}
+        <div class="row"><h3>Version</h3><div><span>Relay Preview {about?.version}{about?.commit ? ` (${about.commit})` : ""}</span><small>This preview doesn't update itself. Build the newest one to get changes.</small></div></div>
+        <div class="row"><h3>Your data</h3><div><span>{plural(app.connections.length, "connection")} in a file you can read and edit, and {vault.state.exists ? "a vault only your master password opens" : "no vault"}</span><small>Relay has no account and sends nothing anywhere. Your own tools make the connections.</small></div></div>
+        <div class="row"><h3>Licence</h3><div><span>MIT</span><small>The Geist fonts come under the SIL Open Font License.</small></div></div>
+      {/if}
+    </div>
+    <footer>
+      <svg viewBox="0 0 80 96" aria-hidden="true"><path d="M0 0h40v8h-40z" /><path d="M0 96V40Q0 24 16 24H80V40H16V96z" /></svg>
+      <span>Relay</span><span class="v">{about ? `Preview ${about.version}` : ""}</span>
+    </footer>
+  </div>
+</section>
+
+<style>
+  .settings { position: absolute; inset: 0; z-index: 6; background: var(--bg); display: flex; flex-direction: column; }
+  .tabs { flex: none; position: relative; display: flex; justify-content: center; flex-wrap: wrap; gap: 4px 20px; padding: 8px 100px 14px; border-bottom: 1px solid var(--line); }
+  .tabs button { color: var(--muted); } .tabs button:hover { color: var(--text); }
+  .tabs [aria-selected="true"] { color: var(--text); font-weight: 500; }
+  .close { position: absolute; right: 24px; top: 8px; }
+  .body { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; }
+  .sheet { width: 100%; max-width: 820px; margin: 0 auto; padding: 28px 32px; display: flex; flex-direction: column; gap: 26px; color: var(--text); }
+  .row { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 20px; margin: 0; }
+  .row > div { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+  h3 { margin: 0; font: inherit; color: var(--text); }
+  small { font-size: calc(12px * var(--k)); line-height: calc(16px * var(--k)); color: var(--muted); }
+  label { display: flex; align-items: center; gap: 8px; } input[type="radio"] { accent-color: var(--accent); margin: 0; width: 14px; height: 14px; flex: none; }
+  .pick { display: flex; flex-direction: column; gap: 8px; }
+  .line { display: flex; align-items: center; gap: 8px; } .line > span { color: var(--muted); }
+  .n, .find input, select { all: unset; box-sizing: border-box; background: var(--l1); border-radius: 4px; padding: 5px 10px; color: var(--text); user-select: text; -webkit-user-select: text; }
+  .n { width: 64px; text-align: right; font-family: var(--mono); } .n.wide { width: 96px; }
+  .find input { flex: 1; } ::placeholder { color: var(--muted); }
+  .n:focus, .find input:focus, select:focus { outline: 1px solid var(--accent); }
+  select { width: 280px; max-width: 100%; padding-right: 26px; background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(-45deg, transparent 50%, var(--muted) 50%); background-size: 4px 4px; background-position: right 14px center, right 10px center; background-repeat: no-repeat; }
+  .link { color: var(--muted); font-size: calc(12px * var(--k)); } .link:hover { color: var(--text); text-decoration: underline; text-underline-offset: 3px; }
+  .bad { color: var(--err); } .b.bad { border-color: var(--err); } button:disabled { opacity: 0.5; }
+  p { margin: 0; }
+  .cols { columns: 2; column-gap: 40px; } .cols section { margin-bottom: 20px; }
+  .key { display: flex; align-items: center; gap: 10px; padding: 5px 0; border-bottom: 1px solid var(--line); break-inside: avoid; } .key > span { flex: 1; min-width: 0; }
+  .keys { padding: 1px 6px; margin-right: -6px; border-radius: 4px; white-space: nowrap; } .keys:hover { background: var(--l2); } .keys.on { outline: 2px solid var(--accent); outline-offset: 0; }
+  /* The brand, quiet, at the foot of every page. */
+  footer { margin-top: auto; padding: 24px 0 28px; display: flex; justify-content: center; align-items: center; gap: 10px; color: var(--muted); opacity: 0.6; font-weight: 500; }
+  footer svg { height: 18px; fill: currentColor; } footer .v { font-weight: 400; font-size: calc(12px * var(--k)); }
+  @media (max-width: 720px) { .row { grid-template-columns: 1fr; gap: 8px; } .cols { columns: 1; } .tabs { padding: 8px 24px 40px; } .close { top: auto; bottom: 12px; } }
+</style>

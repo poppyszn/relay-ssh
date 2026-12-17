@@ -18,7 +18,7 @@ web: app/web/node_modules ## Build the page
 
 app: web ## Build the macOS app into build/
 	rm -rf $(APP) && mkdir -p $(APP)/Contents/MacOS $(APP)/Contents/Resources
-	go build -tags production -trimpath -ldflags="-w -s" -o $(APP)/Contents/MacOS/relay ./app
+	go build -tags production -trimpath -ldflags="-w -s -X main.version=$$(plutil -extract CFBundleShortVersionString raw app/macos/Info.plist) -X main.commit=$$(git rev-parse --short HEAD)" -o $(APP)/Contents/MacOS/relay ./app
 	cp app/macos/Info.plist $(APP)/Contents/ && cp app/macos/icons.icns $(APP)/Contents/Resources/
 	codesign --force --sign - $(APP)
 

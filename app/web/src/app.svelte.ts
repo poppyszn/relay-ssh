@@ -1,5 +1,7 @@
 // The window: its tabs, what each is called, and every action a menu item or shortcut can name.
 import { ask } from "./control";
+import { usual } from "./shortcuts.svelte";
+import { accelerator } from "./keys";
 import { blank } from "./connections";
 import { day, type Chosen } from "./backup";
 import { base, elapsed } from "./format";
@@ -21,8 +23,11 @@ class App {
   editing: Connection | undefined = $state.raw(); // in the sidebar's form; without an id it is new
   deleting: Connection | undefined = $state.raw();
   importing = $state(false);
+  settings = $state(""); // the page of the settings that is open
+  recording: ((id: string) => void) | undefined; // a new shortcut is being pressed; a menu item's own arrives as its action
   backing = $state(false);
   restoring: Chosen | undefined = $state.raw(); // the file that was chosen
+  weekly = $state(false); // turning the weekly backup on
   merging = $state(false); // a vault that came in a backup
   checking: Connection | undefined = $state.raw(); // a restored command, before it runs the first time
   missing: string[] = $state.raw([]); // programs a saved connection needs that aren't installed
@@ -52,7 +57,7 @@ class App {
   }
 
   async restore() {
-    if (this.restoring || this.covered) return;
+    if (this.asked) return;
     try { this.restoring = (await ask<Chosen | null>("restore-choose", {})) ?? undefined; }
     catch (e) { this.current?.say(`That file can't be opened: ${(e as Error).message}`); }
   }
@@ -133,17 +138,33 @@ class App {
   }
 
   /** Something in front is waiting for an answer, so keys aren't for the session. */
-  get covered() { return !!(this.overlay || this.closing || this.quitting || this.finding || this.deleting || this.importing || this.backing || this.restoring || this.merging || this.checking || vault.deleting || vault.resetting); }
+  get covered() { return !!this.settings || this.asked || this.finding; }
+  /** A dialog or list is open, also above the settings. */
+  get asked() { return !!(this.overlay || this.current?.pasted || this.closing || this.quitting || this.deleting || this.importing || this.backing || this.weekly || this.restoring || this.merging || this.checking || vault.deleting || vault.resetting); }
 
   show(o: typeof this.overlay) {
     if (o === "open") void this.load();
     this.overlay = this.overlay === o ? "" : o;
     if (!this.overlay) this.current?.focus();
   }
-  dismiss() { const side = !!(this.deleting || this.merging || this.checking || vault.deleting || vault.resetting); vault.deleting = undefined; vault.resetting = false; this.overlay = ""; this.closing = this.deleting = undefined; this.quitting = this.importing = this.backing = this.merging = false; this.checking = undefined; if (this.restoring) { this.restoring = undefined; void ask("restore-close", {}); } if (!side) this.current?.focus(); }
+  dismiss() {
+    if (this.settings && !this.asked) { this.settings = ""; this.current?.focus(); return; }
+    const side = !!(this.deleting || this.merging || this.checking || vault.deleting || vault.resetting); vault.deleting = undefined; vault.resetting = false; this.overlay = ""; this.closing = this.deleting = undefined; this.quitting = this.importing = this.backing = this.weekly = this.merging = false; this.checking = undefined; if (this.restoring) { this.restoring = undefined; void ask("restore-close", {}); }
+    if (this.current) this.current.pasted = "";
+    if (!side && !this.settings) this.current?.focus();
+  }
   stopFinding() { this.finding = false; this.current?.endFind(); }
 
+  /** Sends Go the settings it acts on. */
+  tellGo() {
+    const keys = Object.fromEntries(Object.keys(settings.keys).filter((id) => id in usual).map((id) => [id, settings.keys[id] && accelerator(settings.keys[id])]));
+    void ask("prefs", { lock: settings.lockAfter, stayOpen: settings.stayOpen, keys });
+  }
+
   do(id: string) {
+    if (this.recording) return this.recording(id);
+    // Anything that shows something in the window leaves the settings; what opens above them doesn't.
+    if (this.settings && !/^(settings|about|zoom-|theme-|quit|backup|restore|vault-lock|palette|shortcuts|views|offer-|keep-prompt|import)/.test(id)) { this.settings = ""; if (id === "close-tab") return this.current?.focus(); }
     const s = this.current, n = this.tabs.length;
     const go = (i: number) => this.select(this.tabs[(i + n) % n]);
     const at = this.tabs.findIndex((t) => t.id === this.active);
@@ -167,7 +188,7 @@ class App {
       case "offer-save-reset": settings.neverSave = {}; save(); break;
       case "new-connection": if (this.sidebar && this.side === "vault" && vault.state.unlocked) this.do("new-entry"); else if (!this.editing) this.edit(); break;
       case "import": this.overlay = ""; this.importing = true; break;
-      case "backup": if (!this.covered || this.overlay) { this.overlay = ""; this.backing = true; } break;
+      case "backup": if (!this.asked || this.overlay) { this.overlay = ""; this.backing = true; } break;
       case "restore": this.overlay = ""; void this.restore(); break;
       case "palette": this.show("palette"); break;
       case "shortcuts": this.show("shortcuts"); break;
@@ -184,7 +205,9 @@ class App {
       case "copy-output": s?.copyOutput(); break;
       case "run-again": s?.runAgain(); break;
       case "view": s?.toggleView(); break;
-      case "views": settings.views = !settings.views; save(); break;
+      case "settings": this.overlay = ""; if (!this.settings) { (document.activeElement as HTMLElement | null)?.blur(); this.settings = "Appearance"; } break;
+      case "about": this.overlay = ""; this.settings = "About"; break;
+      case "views": settings.views = settings.views === "never" ? "auto" : "never"; save(); break;
       case "views-reset": settings.original = {}; save(); break;
       case "clear": s?.clear(); s?.follow(); break;
       case "blocks-on": if (s?.plain) void s.turnOnBlocks(false); break;
@@ -214,44 +237,45 @@ export function label(s: Session, active: boolean): { name: string; state: strin
 }
 
 /** One list for the palette, the shortcut sheet and, in Go, the menu. */
-export const actions: { id: string; title: string; keys: string; group: string; note?: () => string }[] = [
-  { group: "Tabs", id: "new-tab", title: "New tab", keys: "⌘T" },
-  { group: "Tabs", id: "close-tab", title: "Close tab", keys: "⌘W" },
-  { group: "Tabs", id: "next-tab", title: "Next tab", keys: "⌘⇧]" },
-  { group: "Tabs", id: "prev-tab", title: "Previous tab", keys: "⌘⇧[" },
-  { group: "Session", id: "find", title: "Find in session", keys: "⌘F" },
-  { group: "Session", id: "prev-command", title: "Previous command", keys: "⌘↑" },
-  { group: "Session", id: "next-command", title: "Next command", keys: "⌘↓" },
-  { group: "Session", id: "latest", title: "Jump to latest output", keys: "⌘⇧↓" },
-  { group: "Session", id: "view", title: "Switch between view and original", keys: "⌘R" },
-  { group: "Session", id: "copy-command", title: "Copy command", keys: "⌘⇧C" },
-  { group: "Session", id: "copy-output", title: "Copy output", keys: "⌥⌘C" },
-  { group: "Session", id: "run-again", title: "Run the last command again", keys: "" },
-  { group: "Session", id: "clear", title: "Clear session", keys: "⌘⇧K" },
-  { group: "Session", id: "fill", title: "Choose a password from the vault", keys: "⌘⇧L" },
-  { group: "Session", id: "blocks-on", title: "Turn on blocks for this session", keys: "" },
-  { group: "Window", id: "quick-open", title: "Quick open", keys: "⌘K" },
-  { group: "Window", id: "sidebar", title: "Show or hide the sidebar", keys: "⌘J" },
-  { group: "Window", id: "connections", title: "Connections", keys: "⌥⌘2" },
-  { group: "Window", id: "vault", title: "Vault", keys: "⌥⌘3" },
-  { group: "Window", id: "new-connection", title: "New connection, or vault entry", keys: "⌘N" },
-  { group: "Window", id: "import", title: "Import from ~/.ssh/config", keys: "" },
-  { group: "Window", id: "backup", title: "Back up connections, keys and vault", keys: "", note: () => (settings.lastBackup ? `last ${day(settings.lastBackup)}` : "") },
-  { group: "Window", id: "restore", title: "Restore from a backup", keys: "" },
-  { group: "Window", id: "palette", title: "Command palette", keys: "⌘⇧P" },
-  { group: "Window", id: "shortcuts", title: "Keyboard shortcuts", keys: "⌘/" },
-  { group: "Window", id: "zoom-in", title: "Larger text", keys: "⌘+" },
-  { group: "Window", id: "zoom-out", title: "Smaller text", keys: "⌘−" },
-  { group: "Window", id: "zoom-reset", title: "Normal text size", keys: "⌘0" },
-  { group: "Window", id: "vault-lock", title: "Lock the vault", keys: "⌘L" },
-  { group: "Window", id: "new-entry", title: "New vault entry", keys: "" },
-  { group: "Settings", id: "offer-fill", title: "Offer vault entries at password prompts", keys: "", note: () => (settings.offerFill ? "on" : "off") },
-  { group: "Settings", id: "offer-save", title: "Offer to save passwords that worked", keys: "", note: () => (settings.offerSave ? "on" : "off") },
-  { group: "Settings", id: "offer-save-reset", title: "Forget where never to offer saving", keys: "", note: () => Object.keys(settings.neverSave).join(", ") },
-  { group: "Settings", id: "theme-system", title: "Theme: follow the system", keys: "", note: () => (settings.theme === "system" ? "in use" : "") },
-  { group: "Settings", id: "theme-dark", title: "Theme: dark", keys: "", note: () => (settings.theme === "dark" ? "in use" : "") },
-  { group: "Settings", id: "theme-light", title: "Theme: light", keys: "", note: () => (settings.theme === "light" ? "in use" : "") },
-  { group: "Settings", id: "views", title: "Show tables, logs and JSON in their own shape", keys: "", note: () => (settings.views ? "on" : "off") },
-  { group: "Settings", id: "views-reset", title: "Forget which commands always show the original", keys: "", note: () => Object.keys(settings.original).join(", ") },
-  { group: "Settings", id: "keep-prompt", title: "Keep my prompt", keys: "", note: () => (settings.keepPrompt ? "on, from the next tab" : "off") },
+export const actions: { id: string; title: string; group: string; note?: () => string }[] = [
+  { group: "Tabs", id: "new-tab", title: "New tab" },
+  { group: "Tabs", id: "close-tab", title: "Close tab" },
+  { group: "Tabs", id: "next-tab", title: "Next tab" },
+  { group: "Tabs", id: "prev-tab", title: "Previous tab" },
+  { group: "Session", id: "find", title: "Find in session" },
+  { group: "Session", id: "prev-command", title: "Previous command" },
+  { group: "Session", id: "next-command", title: "Next command" },
+  { group: "Session", id: "latest", title: "Jump to latest output" },
+  { group: "Session", id: "view", title: "Switch between view and original" },
+  { group: "Session", id: "copy-command", title: "Copy command" },
+  { group: "Session", id: "copy-output", title: "Copy output" },
+  { group: "Session", id: "run-again", title: "Run the last command again" },
+  { group: "Session", id: "clear", title: "Clear session" },
+  { group: "Session", id: "fill", title: "Choose a password from the vault" },
+  { group: "Session", id: "blocks-on", title: "Turn on blocks for this session" },
+  { group: "Window", id: "quick-open", title: "Quick open" },
+  { group: "Window", id: "sidebar", title: "Show or hide the sidebar" },
+  { group: "Window", id: "connections", title: "Connections" },
+  { group: "Window", id: "vault", title: "Vault" },
+  { group: "Window", id: "new-connection", title: "New connection, or vault entry" },
+  { group: "Window", id: "import", title: "Import from ~/.ssh/config" },
+  { group: "Window", id: "backup", title: "Back up connections, keys and vault", note: () => (settings.lastBackup ? `last ${day(settings.lastBackup)}` : "") },
+  { group: "Window", id: "restore", title: "Restore from a backup" },
+  { group: "Window", id: "settings", title: "Settings" },
+  { group: "Window", id: "palette", title: "Command palette" },
+  { group: "Window", id: "shortcuts", title: "Keyboard shortcuts" },
+  { group: "Window", id: "zoom-in", title: "Larger text" },
+  { group: "Window", id: "zoom-out", title: "Smaller text" },
+  { group: "Window", id: "zoom-reset", title: "Normal text size" },
+  { group: "Window", id: "vault-lock", title: "Lock the vault" },
+  { group: "Window", id: "new-entry", title: "New vault entry" },
+  { group: "Settings", id: "offer-fill", title: "Offer vault entries at password prompts", note: () => (settings.offerFill ? "on" : "off") },
+  { group: "Settings", id: "offer-save", title: "Offer to save passwords that worked", note: () => (settings.offerSave ? "on" : "off") },
+  { group: "Settings", id: "offer-save-reset", title: "Forget where never to offer saving", note: () => Object.keys(settings.neverSave).join(", ") },
+  { group: "Settings", id: "theme-system", title: "Theme: follow the system", note: () => (settings.theme === "system" ? "in use" : "") },
+  { group: "Settings", id: "theme-dark", title: "Theme: dark", note: () => (settings.theme === "dark" ? "in use" : "") },
+  { group: "Settings", id: "theme-light", title: "Theme: light", note: () => (settings.theme === "light" ? "in use" : "") },
+  { group: "Settings", id: "views", title: "Show tables, logs and JSON in their own shape", note: () => ({ auto: "on", offer: "only offered", never: "off" })[settings.views] },
+  { group: "Settings", id: "views-reset", title: "Forget which commands always show the original", note: () => Object.keys(settings.original).join(", ") },
+  { group: "Settings", id: "keep-prompt", title: "Keep my prompt", note: () => (settings.keepPrompt ? "on, from the next tab" : "off") },
 ];

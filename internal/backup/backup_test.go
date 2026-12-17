@@ -193,3 +193,33 @@ func TestKeysNeverReplaceOthers(t *testing.T) {
 		t.Errorf("no folder: %v, %v", got, err)
 	}
 }
+
+func TestALockMakesBackupsWithoutThePassphrase(t *testing.T) {
+	l, err := NewLock(pass, 8)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(l.Recipient+l.Sealed, "AGE-SECRET") {
+		t.Error("the lock gives its key away")
+	}
+	data, err := PackLocked(Set{Store: store(t), Keys: map[string][]byte{"deploy": []byte("PRIVATE KEY")}}, l)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if enc, err := Encrypted(data); !enc || err != nil || bytes.Contains(data, []byte("PRIVATE")) {
+		t.Errorf("Encrypted = %v, %v", enc, err)
+	}
+	if got, err := Open(data, pass); err != nil || string(got.Keys["deploy"]) != "PRIVATE KEY" {
+		t.Errorf("%+v, %v", got, err)
+	}
+	if _, err := Open(data, "something else"); !errors.Is(err, ErrPassphrase) {
+		t.Errorf("wrong passphrase: %v", err)
+	}
+	other, _ := NewLock(pass, 8)
+	_, body, _ := bytes.Cut(data, []byte("\n"))
+	for name, bad := range map[string][]byte{"cut short": data[:len(data)-9], "only the first line": data[:40], "another key": append([]byte(lockMark+other.Sealed+"\n"), body...)} {
+		if _, err := Open(bad, pass); !errors.Is(err, ErrDamaged) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}

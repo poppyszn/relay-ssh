@@ -72,6 +72,13 @@ func (c *core) backups(kind string, body json.RawMessage) (any, error) {
 		return c.short(path), nil
 	case "backup-make":
 		return c.backupMake(in.Passphrase, in.Vault)
+	case "weekly":
+		w, err := c.weekly()
+		return c.weeklyShown(w), err
+	case "weekly-on":
+		return c.weeklyOn(in.Passphrase)
+	case "weekly-off":
+		return nil, c.weeklyOff()
 	case "restore-choose":
 		return c.restoreChoose()
 	case "restore-open":
@@ -119,6 +126,20 @@ func folders(s config.Store) int {
 	return len(seen)
 }
 
+// freeName is where a backup made that day can go without replacing another.
+func freeName(dir string, day time.Time) string {
+	for n := 1; ; n++ {
+		name := "relay-backup-" + day.Format(time.DateOnly)
+		if n > 1 {
+			name += fmt.Sprintf("-%d", n)
+		}
+		path := filepath.Join(dir, name+".relay")
+		if _, err := os.Lstat(path); err != nil {
+			return path
+		}
+	}
+}
+
 // backupContents says what a backup made now would hold and what not, and suggests where to put it.
 func (c *core) backupContents() (any, error) {
 	v := c.vault.Status()
@@ -149,16 +170,7 @@ func (c *core) backupContents() (any, error) {
 		dir = c.user
 	}
 	c.backupOver = false
-	for n := 1; ; n++ {
-		name := "relay-backup-" + time.Now().Format(time.DateOnly)
-		if n > 1 {
-			name += fmt.Sprintf("-%d", n)
-		}
-		c.backupTo = filepath.Join(dir, name+".relay")
-		if _, err := os.Lstat(c.backupTo); err != nil {
-			break
-		}
-	}
+	c.backupTo = freeName(dir, time.Now())
 	names := privateNames(keys)
 	slices.Sort(names)
 	return map[string]any{
@@ -167,30 +179,35 @@ func (c *core) backupContents() (any, error) {
 	}, nil
 }
 
+func (c *core) gather(withVault bool) (set backup.Set, err error) {
+	set.Created = time.Now().Truncate(time.Second)
+	if withVault {
+		entries, _ := c.vault.List()
+		if set.Vault, err = c.vault.File(); err != nil {
+			return set, err
+		}
+		set.VaultEntries = len(entries)
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if set.Store, err = c.book.Load(); err != nil {
+		return set, err
+	}
+	set.Keys, err = backup.ReadKeys(c.managed())
+	return set, err
+}
+
 func (c *core) backupMake(passphrase string, withVault bool) (any, error) {
 	if len([]rune(passphrase)) < minPassphrase {
 		return nil, fmt.Errorf("a backup passphrase needs at least %d characters", minPassphrase)
 	}
-	set := backup.Set{Created: time.Now().Truncate(time.Second)}
-	if withVault {
-		entries, _ := c.vault.List()
-		sealed, err := c.vault.File()
-		if err != nil {
-			return nil, err
-		}
-		set.Vault, set.VaultEntries = sealed, len(entries)
-	}
-	c.mu.Lock()
-	to, over := c.backupTo, c.backupOver
-	s, err := c.book.Load()
-	if err == nil {
-		set.Store = s
-		set.Keys, err = backup.ReadKeys(c.managed())
-	}
-	c.mu.Unlock()
+	set, err := c.gather(withVault)
 	if err != nil {
 		return nil, err
 	}
+	c.mu.Lock()
+	to, over := c.backupTo, c.backupOver
+	c.mu.Unlock()
 	if to == "" {
 		return nil, errors.New("choose where to save it first")
 	}
