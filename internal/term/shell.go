@@ -20,6 +20,11 @@ var marks []byte
 //go:embed gift.zsh
 var gift string
 
+// suggest.zsh says when the user has suggestions of their own.
+//
+//go:embed suggest.zsh
+var suggests string
+
 // zsh reads its startup files from ZDOTDIR, so Relay points that at its own folder and sources the
 // user's files from there. The user's .zshenv may move ZDOTDIR; .zshrc puts it back before anything
 // else runs, including the history file that macOS has by then placed in Relay's folder.
@@ -53,7 +58,7 @@ func Shell(shell, dir string, keepPrompt bool) Command {
 	var files map[string]string
 	switch filepath.Base(shell) {
 	case "zsh":
-		files = map[string]string{".zshenv": zshenv, ".zprofile": zprofile, ".zshrc": zshrc + string(marks) + gift + agentShell}
+		files = map[string]string{".zshenv": zshenv, ".zprofile": zprofile, ".zshrc": zshrc + string(marks) + gift + suggests + agentShell}
 		c.Gifts, c.Agent = true, true
 		c.Env = []string{"ZDOTDIR=" + dir, "RELAY_ORIG_ZDOTDIR=" + os.Getenv("ZDOTDIR")}
 	case "bash":

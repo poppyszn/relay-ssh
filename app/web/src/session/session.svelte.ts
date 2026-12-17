@@ -14,6 +14,7 @@ import type { Chat } from "../assist/assist.svelte";
 import { flushSync, untrack } from "svelte";
 import { asksPassword, asksRemotely, type Offer } from "../vault";
 import { detect, names, noun, program, type ViewKind } from "../views/detect";
+import { learn, remember, suggestion, word } from "./suggest";
 import { agentOf, mark } from "../agent/agents";
 import { dialogOn, drop, empty, modeOn, next, sent, unsent, type Heard, type Talk } from "../agent/talk";
 import { LiveLog } from "../views/live.svelte";
@@ -463,8 +464,12 @@ export class Session {
     });
     this.recorder.host = this.name;
     // ssh prints this once it has logged in (see ssh's LocalCommand in Go); the terminal swallows it.
-    term.parser.registerOscHandler(7771, (d) => { if (d === "auth") this.loggedIn(); return true; });
+    term.parser.registerOscHandler(7771, (d) => { if (d === "auth") this.loggedIn(); else if (d === "suggests") this.ownHints = true; return true; });
     term.onData((d) => this.typed(d));
+    this.ghost.className = "ghost";
+    this.ghost.setAttribute("aria-hidden", "true");
+    this.host.append(this.ghost);
+    term.attachCustomKeyEventHandler((e) => !this.takesHint(e));
     term.onBell(() => this.rang());
     page.addEventListener("paste", (e) => this.pasting(e), true);
     term.onBinary((d) => this.raw(Uint8Array.from(d, (c) => c.charCodeAt(0))));
@@ -487,6 +492,8 @@ export class Session {
     this.authed = this.needed = this.offer = this.integrated = this.plain = false;
     this.recorder.marked = false;
     this.asking = undefined;
+    this.ownHints = false;
+    if (!this.remote && settings.suggest) ask<string[]>("history", settings.shell).then(learn, () => {});
     this.phase = this.through ? "connecting" : this.remote ? "live" : "starting";
     this.tab = `${this.id}.${++dialsMade}`;
     this.card = this.saving = this.gift = undefined;
@@ -555,6 +562,7 @@ export class Session {
       // Answered on Claude Code's own screen: it doesn't say so until what it asked about is done.
       if (this.talk?.asks.length && /^(\r|\x1b|[1-9yn])$/i.test(d)) for (const a of this.talk.asks) this.decide(a.id);
       this.card = undefined;
+      this.echoed = false;
       this.lookups++;
       this.follow();
     }
@@ -774,6 +782,7 @@ export class Session {
     const t0 = performance.now(), v = this.views.get(r)!;
     this.command = "";
     this.above = "";
+    if (!this.remote && !r.host && r.kind === "command" && !this.by.has(r)) remember(r);
     this.judged(r.exitCode === 0);
     if (this.dialled) { this.dialled = ""; this.offer = this.plain = false; }
     if (!r.command && !r.lines) { v.el.remove(); this.views.delete(r); } // `clear`
@@ -1095,6 +1104,7 @@ export class Session {
 
   private queue() {
     this.quiet = performance.now();
+    this.echoed = true;
     if (this.queued || !this.visible) return;
     this.queued = true;
     requestAnimationFrame(() => { this.queued = false; this.followLog(); this.lookAtLogin(); this.lookRemotely(); this.layout(); });
@@ -1119,6 +1129,31 @@ export class Session {
     if (this.following) this.page.scrollTop = this.page.scrollHeight;
     else this.fresh = Math.max(0, this.printed() - this.freshFrom);
     this.place();
+    this.suggest();
+  }
+
+  // --- the rest of an earlier command, in grey after the cursor ------------------------------------------
+
+  private ghost = document.createElement("span");
+  private hint = "";
+  private ownHints = false; // zsh-autosuggestions is on in this shell
+  private echoed = true; // the screen shows the last key, as far as can be told
+  private suggest() {
+    const r = this.recorder.cur, on = settings.suggest && this.integrated && !this.ownHints && this.phase === "live" && !this.remote && !this.command && r && !r.host && !r.user;
+    const typed = on ? this.recorder.typed : undefined, hint = typed ? suggestion(typed, r!.cwd) : "";
+    if (hint !== this.hint) this.ghost.textContent = this.hint = hint;
+    if (!hint) return;
+    const b = this.term.buffer.active;
+    Object.assign(this.ghost.style, { left: `${b.cursorX * this.cw}px`, top: `${(b.baseY + b.cursorY - b.viewportY) * this.ch}px`, maxWidth: `${(this.term.cols - b.cursorX) * this.cw}px` });
+  }
+  /** → takes the suggestion and ⌥→ its next word. Until the last key shows, what is grey may be out of date. */
+  private takesHint(e: KeyboardEvent): boolean {
+    if (e.type !== "keydown" || !this.hint || !this.echoed || e.key !== "ArrowRight" || e.metaKey || e.ctrlKey || e.shiftKey || e.isComposing) return false;
+    e.preventDefault();
+    this.echoed = false;
+    this.send(e.altKey ? word(this.hint) : this.hint);
+    this.follow();
+    return true;
   }
 
   private printed() { return this.recs.reduce((n, r) => n + r.lines + r.dropped, 0) + this.recorder.trimmed + (this.recorder.running ? this.recorder.used() : 0); }

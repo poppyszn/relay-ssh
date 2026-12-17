@@ -86,6 +86,8 @@ button, .item { transition: background-color 0.12s, border-color 0.12s, color 0.
 .rec.focus::before, .page:focus-within:not(.browsing) .rec.waiting::before { color: var(--accent); }
 .live { position: relative; }
 .host { position: sticky; top: 0; overflow: hidden; }
+.ghost { position: absolute; z-index: 3; color: var(--muted); white-space: pre; overflow: hidden; text-overflow: ellipsis; line-height: var(--row, 20px); pointer-events: none; user-select: none; -webkit-user-select: none; }
+.ghost:empty { display: none; }
 .host .scrollbar { display: none !important; }
 .host .xterm-viewport { background: transparent !important; }
 /* A full-screen program covers the page, which keeps its place underneath. */

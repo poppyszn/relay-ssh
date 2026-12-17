@@ -27,7 +27,7 @@ test("wrong values are refused with the right ones", () => {
 });
 
 test("what matters for safety asks, and its own limits aren't there", () => {
-  expect(all.filter((c) => !c.asks).map((c) => c.name)).toEqual(["theme", "text_size", "line_height", "terminal_font", "motion", "more_contrast", "bell", "views", "views_off", "views_up_to_mb", "keep_my_prompt", "option_is_meta"]);
+  expect(all.filter((c) => !c.asks).map((c) => c.name)).toEqual(["theme", "text_size", "line_height", "terminal_font", "motion", "more_contrast", "bell", "views", "views_off", "views_up_to_mb", "keep_my_prompt", "command_suggestions", "option_is_meta"]);
   expect(all.filter((c) => /read|share|approv|assist|model/i.test(c.name))).toEqual([]);
 });
 

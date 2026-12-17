@@ -78,6 +78,15 @@ This is the riskiest part. The prototype compares two methods:
 - **Swap:** split the stream at the D marker, keep the finished terminal until it has been read in
   small pieces, and send later bytes to a new terminal.
 
+### Suggestions at the prompt
+
+While a command is typed in a local tab, the rest of an earlier one shows in grey. → takes it and ⌥→ takes one word.
+
+- It is the newest command that starts the same: from this folder, then any folder, then the shell's history file. Commands
+  that weren't found, or that the assistant ran, don't count. Folders are only known for what ran since Relay started.
+- Nothing is sent anywhere or written. It is drawn over the terminal, so it is never part of what is run or copied.
+- Where zsh-autosuggestions is loaded, Relay suggests nothing. Sessions on other machines have none for now.
+
 ## 4. Views
 
 A view is a separate unit: `detect(sample) -> confidence` and `render(record)`. It can't change the record.
@@ -214,12 +223,25 @@ there isn't documented, and ⌘R would have had to start the session again.)
   a view once Claude Code ends.
 - Relay never shows a login form for an agent, and never reads its credentials.
 - Not shown: how much of the context is used (hooks don't say), and earlier messages of a resumed session.
-- Later: Codex, and find inside a running conversation.
+- Next: Antigravity (`agy`), then find inside a running conversation. Codex later.
 
-**Policy, to confirm before a public release:** the user signs in to and runs the unmodified CLI themselves,
-which https://code.claude.com/docs/en/legal-and-compliance doesn't prevent. Relay handles no credentials and
-sends no requests of its own. The sidebar starts the same CLI with `claude -p`, which that page doesn't speak of
-directly, so it needs the same confirmation.
+**Policy** (https://code.claude.com/docs/en/legal-and-compliance, read 2026-12-17). Others, T3 Code among them, drive the
+user's own signed-in Claude Code too. Anthropic's page allows a user to sign in to the unmodified program with their own
+subscription, and sets conditions for products that run it. Relay keeps to them, and a change that breaks one is a defect:
+
+- The program is the user's own, as published. Relay doesn't bundle, change or update it.
+- Signing in happens in Claude Code's own flow. Relay has no Claude login, never reads, keeps or passes on its tokens, and
+  doesn't look up plan usage with them.
+- No sign-in method is turned off: `--bare`, which would drop the account, isn't used, and the user's API key
+  settings reach it as they are.
+- Each user's use is billed to that user. Relay sells, shares and routes nothing.
+
+Still open: the page doesn't name an app that starts a program the user installed, and running Claude Code "in your
+products" asks for agreement to the Commercial Terms. Ask Anthropic in writing before a public release.
+
+Antigravity is settled: https://antigravity.google/terms (section 6, read 2026-12-17) permits the unmodified `agy` behind
+another interface through the Agent Client Protocol, and headless. Using its tokens outside it is not allowed. `agy acp` is
+therefore the way in. Its hooks can't be given for one run, and Relay doesn't write to its settings.
 
 ## 8. Assistant sidebar
 

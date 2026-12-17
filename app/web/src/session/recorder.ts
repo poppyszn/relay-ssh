@@ -142,6 +142,20 @@ export class Recorder {
     return !this.running && y >= 0 && y === this.cursor && this.buf.cursorX === this.inputCol && !this.buf.getLine(y)?.translateToString(true, this.inputCol, this.inputCol + 12).trim();
   }
 
+  /** What is typed on one line at the prompt, with the cursor at its end; undefined where that isn't so. */
+  get typed(): string | undefined {
+    const from = this.input?.line ?? -1, end = this.cursor;
+    if (this.running || !this.cur || from < 0 || end < from) return;
+    let text = "";
+    for (let y = from; y <= end; y++) {
+      const l = this.buf.getLine(y);
+      if (!l || (y > from && !l.isWrapped)) return;
+      text += l.translateToString(false, y === from ? this.inputCol : 0, y === end ? this.buf.cursorX : undefined);
+    }
+    if (this.buf.getLine(end)!.translateToString(true, this.buf.cursorX).trim() || this.row(end + 1)) return;
+    return text;
+  }
+
   /** Logical lines of [from, end): text with wrapped rows joined, and the row each starts on. */
   private logical(from: number, end: number) {
     const out: { y: number; text: string }[] = [];

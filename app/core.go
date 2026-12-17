@@ -101,6 +101,10 @@ func (c *core) handle(kind string, body json.RawMessage) (any, error) {
 			return nil, err
 		}
 		return nil, c.terms.Answer(in.Tab, in.ID, in.Decision)
+	case "history":
+		var shell string
+		_ = json.Unmarshal(body, &shell)
+		return c.history(shell), nil
 	case "about":
 		return map[string]any{"version": version, "commit": commit, "shell": c.shell, "shells": c.shells()}, nil
 	case "missing":

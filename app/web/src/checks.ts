@@ -160,6 +160,27 @@ const all: Record<string, () => Promise<unknown>> = {
     sel.removeAllRanges();
   },
 
+  async suggest() {
+    const s = await fresh(), ghost = () => $(".ghost"), line = () => s.recorder.typed;
+    const until = async (what: string, ok: () => unknown) => { for (const end = Date.now() + 4000; !ok(); await sleep(10)) must(Date.now() < end, `never: ${what} (${JSON.stringify([line(), ghost().textContent])})`); };
+    const press = (more = {}) => s.term.textarea!.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", code: "ArrowRight", keyCode: 39, bubbles: true, cancelable: true, ...more }));
+    const type = (t: string) => s.term.input(t);
+    await exec(s, "cd /tmp"); await exec(s, "echo suggest-me in tmp"); await exec(s, "cd /"); await exec(s, "echo suggest-me elsewhere"); await exec(s, "suggest-nothing-like-it");
+    type("echo sugg"); await until("the newest from here", () => ghost().textContent === "est-me elsewhere");
+    const at = ghost().getBoundingClientRect(), host = $(".host").getBoundingClientRect();
+    must(Math.abs(at.left - host.left - 9 * s.cw) < 1.5 && at.bottom <= host.bottom + 1, `it isn't after the cursor: ${JSON.stringify([at, host])}`);
+    press({ altKey: true }); await until("one word", () => line() === "echo suggest-me" && ghost().textContent === " elsewhere");
+    press(); await until("all of it", () => line() === "echo suggest-me elsewhere" && !ghost().textContent);
+    type("\x15"); await until("an empty line", () => line() === "");
+    type("suggest-n"); await sleep(150); same(ghost().textContent, "", "a command that doesn't exist"); type("\x15");
+    type("relay-old"); await until("the shell's history", () => ghost().textContent === "-command --with options");
+    type("\x1b[D"); await until("nothing inside the line", () => !ghost().textContent); type("\x15"); await until("cleared", () => line() === "");
+    // It is never part of what was run or copied.
+    type("echo sugg"); await until("again", () => ghost().textContent); type("\r"); await until("it ran", () => s.recs.at(-1)!.command === "echo sugg"); same(text(s.recs.at(-1)!), "sugg", "the output");
+    settings.suggest = false; type("echo sugg"); await sleep(150); same(ghost().textContent, "", "while turned off"); settings.suggest = true; type("\x15"); await sleep(50);
+    await exec(s, "_zsh_autosuggest_start() { }; true"); type("echo sugg"); await sleep(200); same(ghost().textContent, "", "beside zsh-autosuggestions"); type("\x15");
+  },
+
   async find() {
     const s = await fresh();
     await exec(s, "seq 1 3000");

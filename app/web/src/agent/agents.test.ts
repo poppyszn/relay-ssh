@@ -5,6 +5,7 @@ test("an agent is known by the program a command starts", () => {
   expect(agentOf("claude")).toBe("claude");
   expect(agentOf("/opt/homebrew/bin/codex --full-auto 'fix it'")).toBe("codex");
   expect(agentOf("DEBUG=1 gemini -m pro")).toBe("gemini");
+  expect(agentOf("agy --mode plan")).toBe("antigravity");
   expect(agentOf("cd shop && codex")).toBe("codex");
   expect(agentOf('claude "fix a; then b"')).toBe("claude");
   for (const other of ["", "git commit -m claude", "claude-squad", "cat codex"]) expect(agentOf(other), other).toBeUndefined();

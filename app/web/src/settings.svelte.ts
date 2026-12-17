@@ -10,6 +10,7 @@ export interface Settings {
   contrast: boolean; // more of it
   shell: string; // for local tabs; "" is the login shell
   lines: number; // kept by one tab
+  suggest: boolean; // show the rest of an earlier command while typing
   optionIsMeta: boolean;
   askPaste: boolean; // before pasting several lines where they would run at once
   bell: "flash" | "sound" | "off";
@@ -36,7 +37,7 @@ export interface Settings {
 }
 
 const KEY = "relay.settings";
-const defaults: Settings = { theme: "system", scale: 1, motion: "system", keepPrompt: false, welcomed: false, font: "", line: 1.5, contrast: false, shell: "", lines: 200_000, optionIsMeta: false, askPaste: true, bell: "flash",
+const defaults: Settings = { theme: "system", scale: 1, motion: "system", keepPrompt: false, welcomed: false, font: "", line: 1.5, contrast: false, shell: "", lines: 200_000, suggest: true, optionIsMeta: false, askPaste: true, bell: "flash",
   views: "auto", hidden: {}, viewMax: 20, remote: "ask", retries: 5, lockAfter: 15, stayOpen: false, keys: {}, original: {}, blocks: {}, folded: {}, offerFill: true, offerSave: true, neverSave: {}, share: { host: true, last: true, earlier: false }, readAsk: false, connected: false, model: "", lastBackup: 0 };
 function load(): Settings {
   try {

@@ -36,6 +36,7 @@ export function controls(actions: { id: string; title: string }[]): Control[] {
       get: () => Object.keys(settings.hidden).filter((x) => settings.hidden[x]), set: (v: string[]) => change("hidden", Object.fromEntries(v.map((x) => [x, true]))) },
     { name: "views_up_to_mb", title: "Largest output formatted by itself, in MB", asks: false, ...num(1, 100), ...s("viewMax") },
     { name: "keep_my_prompt", title: "Keep my shell's own prompt (from the next tab)", asks: false, ...yes, ...s("keepPrompt") },
+    { name: "command_suggestions", title: "Suggest earlier commands while typing", asks: false, ...yes, ...s("suggest") },
     { name: "option_is_meta", title: "Option key acts as Meta", asks: false, ...yes, ...s("optionIsMeta") },
     { name: "scrollback_lines", title: "Scrollback lines per tab", asks: true, ...num(5000, 1_000_000, "", true), ...s("lines") },
     { name: "ask_before_pasting_lines", title: "Ask before pasting several lines", asks: true, ...yes, ...s("askPaste") },

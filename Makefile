@@ -40,7 +40,7 @@ checks: app/web/node_modules ## Drive the real window and shell; make checks ONL
 	cd app/web && npx vite build --mode dev --logLevel warn
 	go build -tags production,dev -o build/relay-dev ./app
 	@rm -rf build/home && cp -R app/testdata/home build/home
-	PATH="$(CURDIR)/app/testdata/bin:$$PATH" RELAY_SSH_HOME=$(CURDIR)/build/home RELAY_TOOLS_SHELL=$(CURDIR)/app/testdata/bin/login-shell RELAY_CHECKS=$(or $(ONLY),all) ./build/relay-dev | tee build/checks.txt; grep -q "DONE all passed" build/checks.txt
+	PATH="$(CURDIR)/app/testdata/bin:$$PATH" RELAY_SSH_HOME=$(CURDIR)/build/home HISTFILE=$(CURDIR)/build/home/history RELAY_TOOLS_SHELL=$(CURDIR)/app/testdata/bin/login-shell RELAY_CHECKS=$(or $(ONLY),all) ./build/relay-dev | tee build/checks.txt; grep -q "DONE all passed" build/checks.txt
 
 clean: ## Remove build output
 	rm -rf build app/web/dist/*
