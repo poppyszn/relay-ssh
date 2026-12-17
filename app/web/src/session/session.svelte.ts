@@ -7,6 +7,7 @@ import { change, fontFamily, isLight, save, settings } from "../settings.svelte"
 import { keysOf } from "../shortcuts.svelte";
 import { dials, prompts, switches } from "./dial";
 import { question, refusal, type Question, type Refusal } from "./login";
+import type { TalkFind } from "../agent/find.svelte";
 import { pattern, rangeIn, search, type Match, type Query } from "./find";
 import { draw, rowsAt, type Piece } from "./harvest";
 import { Recorder, type Rec } from "./recorder";
@@ -92,6 +93,8 @@ export class Session {
   above = $state(""); // the running command, while its heading is off screen
   selection = $state({ lines: 0, commands: 0 });
   unseen: "" | "done" | "failed" = $state(""); // finished while another tab was in front
+  finder: TalkFind | undefined = $state.raw(); // searches the conversation, while there is one
+  get found() { const f = this.finder; return f ? { at: f.at, of: f.spots.length } : { at: this.match, of: this.matches.length }; }
   matches: Match[] = $state.raw([]);
   match = $state(-1);
 
@@ -1343,7 +1346,7 @@ export class Session {
     if (this.askAbout) add("Ask", "", () => this.askAbout!(r));
   }
   private acting?: Rec;
-  private found = new Map<Rec, ViewKind>(); // views find has set aside
+  private aside = new Map<Rec, ViewKind>(); // views find has set aside
   private offerActions(r: Rec) {
     const v = this.views.get(r);
     if (!v || (!this.recs.includes(r) && !this.guesses.has(r))) return;
@@ -1443,6 +1446,7 @@ export class Session {
   }
 
   find(q: Query) {
+    if (this.finder) return this.finder.find(q);
     const re = pattern(q), b = this.term.buffer.normal;
     const live = re && this.phase !== "ended" ? Array.from({ length: this.recorder.used() }, (_, y) => b.getLine(y)?.translateToString(true) ?? "") : [];
     this.matches = re ? search(this.recs, live, re) : [];
@@ -1451,6 +1455,7 @@ export class Session {
   }
 
   step(by: number) {
+    if (this.finder) return this.finder.step(by);
     if (!this.matches.length) return;
     this.match = (this.match + by + this.matches.length) % this.matches.length;
     this.goTo();
@@ -1460,7 +1465,7 @@ export class Session {
     this.term.clearSelection();
     const m = this.matches[this.match];
     if (m?.rec) {
-      if (m.piece >= 0 && this.shown.has(m.rec)) { this.found.set(m.rec, this.shown.get(m.rec)!.kind); this.original(m.rec); } // find searches what was printed
+      if (m.piece >= 0 && this.shown.has(m.rec)) { this.aside.set(m.rec, this.shown.get(m.rec)!.kind); this.original(m.rec); } // find searches what was printed
       const v = this.views.get(m.rec);
       const el = m.piece < 0 ? v?.el.querySelector<HTMLElement>(".cmd") : v?.chunks[m.piece];
       if (el) {
@@ -1472,7 +1477,7 @@ export class Session {
       }
     } else if (m) {
       const cur = this.recorder.cur;
-      if (cur && this.shown.has(cur)) { this.found.set(cur, "log"); this.original(cur); }
+      if (cur && this.shown.has(cur)) { this.aside.set(cur, "log"); this.original(cur); }
       const y = this.live.offsetTop + m.piece * this.ch;
       if (y < this.page.scrollTop || y > this.page.scrollTop + this.page.clientHeight - this.ch) { this.leave(); this.page.scrollTop = y - this.page.clientHeight / 2; this.place(); }
       this.term.select(m.start, m.piece, m.end - m.start);
@@ -1481,11 +1486,12 @@ export class Session {
   }
 
   endFind() {
+    this.finder?.end();
     this.matches = []; this.match = -1;
     this.term.clearSelection();
     this.paintMatches();
-    for (const [r, kind] of this.found) this.view(r, kind);
-    this.found.clear();
+    for (const [r, kind] of this.aside) this.view(r, kind);
+    this.aside.clear();
     this.focus();
   }
 

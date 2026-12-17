@@ -1040,6 +1040,18 @@ const all: Record<string, () => Promise<unknown>> = {
     await until(has("You said: one\ntwo"), "several lines");
     same(page().innerText.split("one\ntwo").length, 3, "shown once");
 
+    // Find goes through the conversation, and opens a tool that holds a match.
+    if (line("docker ps").getAttribute("aria-expanded") === "true") line("docker ps").click();
+    app.do("find"); await sleep(50);
+    const query = async (v: string) => { const i = document.querySelector<HTMLInputElement>(".find input")!; i.value = v; i.dispatchEvent(new Event("input", { bubbles: true })); await sleep(300); };
+    const now = () => [...(CSS.highlights.get("found-now") ?? [])][0] as Range | undefined;
+    const inView = () => { const r = now()!.getBoundingClientRect(), p = page().getBoundingClientRect(); return r.top >= p.top && r.bottom <= p.bottom; };
+    await query("NEVER USED"); same([s.found.of, String(now()), inView()], [s.talk!.items.filter((i) => i.kind === "reply" && /never used/.test(i.text)).length, "never used", true], "in a reply");
+    const n = s.talk!.items.filter((i) => i.kind === "tool" && JSON.stringify(i.result ?? "").includes("9b2e41c07a55")).length;
+    await query("9b2e41c07a55"); await sleep(200); same([s.found.of, String(now()), inView(), n > 0], [n, "9b2e41c07a55", true, true], "inside a closed tool");
+    await query("nowhere to be found"); same(s.found.of, 0, "what isn't there");
+    app.stopFinding(); await sleep(50); same([CSS.highlights.get("found-now")?.size, document.activeElement === field()], [0, true], "after find");
+
     // Its own screen is a key away, at the same size, and answers there count.
     const cols = s.term.cols;
     app.do("view"); await sleep(100);

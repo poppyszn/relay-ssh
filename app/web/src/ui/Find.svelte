@@ -9,7 +9,7 @@
   let text = $state(""), matchCase = $state(false), regex = $state(false), input: HTMLInputElement;
   $effect(() => { input.focus(); });
   $effect(() => {
-    const q = { text, matchCase, regex };
+    const q = { text, matchCase, regex }; void s.finder; // a conversation that begins or ends is searched instead
     const t = setTimeout(() => untrack(() => s.find(q)), 80); // a full tab takes a moment to search
     return () => clearTimeout(t);
   });
@@ -23,7 +23,7 @@
 <div class="float find" role="search" {onkeydown} {@attach fromTop}>
   <div class="line">
     <input bind:this={input} bind:value={text} aria-label="Find in session" placeholder="Find" spellcheck="false" autocomplete="off" />
-    <span class="ui" aria-live="polite">{text ? (s.matches.length ? `${count(s.match + 1)} of ${count(s.matches.length)}` : "No matches") : ""}</span>
+    <span class="ui" aria-live="polite">{text ? (s.found.of ? `${count(s.found.at + 1)} of ${count(s.found.of)}` : "No matches") : ""}</span>
     <button class="b" aria-label="Previous match" onclick={() => s.step(-1)}>↑</button>
     <button class="b" aria-label="Next match" onclick={() => s.step(1)}>↓</button>
   </div>

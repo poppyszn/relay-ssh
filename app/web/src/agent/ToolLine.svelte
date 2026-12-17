@@ -10,9 +10,10 @@
   import { guess, show, type Shown } from "../views/show.svelte";
   import Diff from "./Diff.svelte";
   import { diff, helper, output, tell, type Tool } from "./talk";
-  let { tool: t, cwd, frame, now }: { tool: Tool; cwd: string; frame: Frame; now: number } = $props();
+  let { tool: t, cwd, frame, now, look }: { tool: Tool; cwd: string; frame: Frame; now: number; look?: { tool: number } } = $props();
 
   let open = $state(false), plain = $state(false), viewed = $state(false);
+  $effect(() => { if (look?.tool === t.key) open = plain = true; }); // find has a match in it
   const w = $derived(tell(t, cwd)), lines = $derived(open && !t.error ? diff(t) : []);
   // eslint-disable-next-line no-control-regex
   const text = $derived(open && !lines.length ? output(t).replace(/\x1b\[[0-9;?]*[A-Za-z]/g, "") : "");
@@ -32,11 +33,11 @@
   }
 </script>
 
-<button class="line" aria-expanded={open} onclick={() => (open = !open)}>
+<button class="line" data-tools={t.key} aria-expanded={open} onclick={() => (open = !open)}>
   <i class:up={open} class:busy={t.state === "running"}>▸</i><span class="say"><span class="did">{w.did}</span> {w.what}</span>{#if more}<span class="more" class:bad={t.state === "failed"}>· {more}</span>{/if}
 </button>
 {#if open}
-  <div class="what">
+  <div class="what" data-in={t.key}>
     {#if command}<pre class="cmd">{command}</pre>{/if}
     {#if lines.length}<Diff {lines} />
     {:else if todos.length}<ul>{#each todos as d, i (i)}<li class:done={d.status === "completed"}>{d.status === "completed" ? "☑" : d.status === "in_progress" ? "▸" : "☐"} {d.content}</li>{/each}</ul>

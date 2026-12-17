@@ -223,7 +223,7 @@ there isn't documented, and ⌘R would have had to start the session again.)
   a view once Claude Code ends.
 - Relay never shows a login form for an agent, and never reads its credentials.
 - Not shown: how much of the context is used (hooks don't say), and earlier messages of a resumed session.
-- Next: find inside a running conversation. Codex later.
+- Find goes through a running conversation as it is drawn, and opens a closed tool that holds a match. Codex later.
 
 **Policy** (https://code.claude.com/docs/en/legal-and-compliance, read 2026-12-17). Others, T3 Code among them, drive the
 user's own signed-in Claude Code too. Anthropic's page allows a user to sign in to the unmodified program with their own

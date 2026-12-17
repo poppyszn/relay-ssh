@@ -236,6 +236,15 @@ export function output(x: Pick<Tool, "name" | "input" | "result" | "error">): st
   return JSON.stringify(r, null, 2);
 }
 
+/** What a tool shows once it is opened, beside its own line. */
+export function hidden(t: Tool): string {
+  const command = t.name === "Bash" ? String(t.input.command ?? "").trim() : "", lines = t.error ? [] : diff(t);
+  const todos = t.name === "TodoWrite" ? ((t.input.todos as { content: string }[]) ?? []).map((d) => d.content) : [];
+  // eslint-disable-next-line no-control-regex
+  const rest = lines.length ? lines.filter((l) => l[0] !== "@").map((l) => l.slice(1)).join("\n") : todos.length ? todos.join("\n") : t.name === "ExitPlanMode" ? String(t.input.plan ?? "") : output(t).replace(/\x1b\[[0-9;?]*[A-Za-z]/g, "");
+  return [/\n/.test(command) ? command : "", rest].filter(Boolean).join("\n");
+}
+
 /** Items as the page shows them: files read one after another share a line. */
 export type Row = { key: number; item: Item } | { key: number; reads: Tool[] };
 export function rows(items: Item[]): Row[] {

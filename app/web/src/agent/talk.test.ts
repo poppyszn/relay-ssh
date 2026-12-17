@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { choices, dialogOn, diff, drop, empty, modelName, next, output, refuse, replies, rows, sent, suggest, tell, tellReads, type Hook, type Reply, type Talk, type Tool } from "./talk";
+import { choices, dialogOn, diff, drop, empty, hidden, modelName, next, output, refuse, replies, rows, sent, suggest, tell, tellReads, type Hook, type Reply, type Talk, type Tool } from "./talk";
 
 const play = (events: [number, Partial<Hook> & { hook_event_name: string }, string?][], from: Talk = empty) => events.reduce((t, [at, event, id]) => next(t, { tab: "1", id, event }, at), from);
 const line = (t: Talk) => t.items.map((i) => (i.kind === "tool" ? `${i.name}:${i.state}` : i.kind === "note" ? `(${i.title})` : `${i.kind}:${i.text}`));
@@ -113,6 +113,17 @@ describe("tools in words", () => {
     const r = rows(t.items);
     expect(r.length).toBe(3);
     expect("reads" in r[1] && tellReads(r[1].reads, "/w")).toBe("Read 2 files · searched for “x”");
+  });
+});
+
+describe("what a closed tool holds", () => {
+  const tool = (name: string, input: object, result: unknown = "", error = "") => hidden({ ...(play([[0, pre("1", name, input)]]).items[0] as Tool), result, error });
+  it("is what it would show", () => {
+    expect(tool("Bash", { command: "docker ps" }, { stdout: "\x1b[1mnginx\x1b[0m\n" })).toBe("nginx");
+    expect(tool("Bash", { command: "a\nb" }, { stdout: "c" })).toBe("a\nb\nc");
+    expect(tool("Edit", { old_string: "x\n", new_string: "y\n" })).toBe("x\ny");
+    expect(tool("Edit", { old_string: "x", new_string: "y" }, "", "no such file")).toBe("no such file");
+    expect(tool("TodoWrite", { todos: [{ content: "one", status: "done" }] })).toBe("one");
   });
 });
 

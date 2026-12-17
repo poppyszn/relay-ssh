@@ -4,7 +4,7 @@ import type { Event as Assisted } from "./assist/chat";
 import { agentOf, agents } from "./agent/agents";
 import type { Heard } from "./agent/talk";
 import { ask } from "./control";
-import { keysOf, usual } from "./shortcuts.svelte";
+import { usual } from "./shortcuts.svelte";
 import { accelerator } from "./keys";
 import { blank } from "./connections";
 import { day, type Chosen, type Plan } from "./backup";
@@ -221,7 +221,7 @@ class App {
       case "restore": this.overlay = ""; void this.restore(); break;
       case "palette": this.show("palette"); break;
       case "shortcuts": this.show("shortcuts"); break;
-      case "find": if (s?.talking) s.say(`Find works on Claude Code's own screen, ${keysOf("view")}, and once the conversation has ended`); else this.finding = true; break;
+      case "find": this.finding = true; break;
       case "find-next": s?.step(1); break;
       case "find-prev": s?.step(-1); break;
       case "zoom-in": zoom(1); break;

@@ -10,8 +10,9 @@
   import type { Frame } from "../views/Rows.svelte";
   import { agents } from "./agents";
   import { heading } from "./acp";
+  import { TalkFind } from "./find.svelte";
   import AskCard from "./AskCard.svelte";
-  import { modelName, modeName, type You } from "./talk";
+  import { modelName, modeName, type Tool, type You } from "./talk";
   import TalkView from "./TalkView.svelte";
   import Thinking from "./Thinking.svelte";
   let { session: s, active, top }: { session: Session; active: boolean; top: number } = $props();
@@ -24,7 +25,7 @@
   const said = $derived(t.items.filter((i): i is You => i.kind === "you").map((i) => i.text));
 
   // Between one thing that can be read and the next. Text that has stopped growing counts after a moment.
-  let quiet = $state(false);
+  let quiet = $state(false), look: { tool: number } | undefined = $state.raw();
   $effect(() => {
     const last = t.items.at(-1), busy = t.state === "working" && !ask && !t.elsewhere && !(last?.kind === "tool" && last.state === "running");
     if (!busy) { quiet = false; return; }
@@ -39,8 +40,9 @@
     const seen = new ResizeObserver(end);
     seen.observe(inner); seen.observe(page);
     s.toField = () => { if (closed) page.querySelector<HTMLElement>("[role=listbox]")?.focus({ preventScroll: true }); else field.focus(); };
+    const find = (s.finder = new TalkFind(inner, page, () => t.items.filter((i): i is Tool => i.kind === "tool"), (tool) => (look = { tool }), () => (following = false)));
     if (active && !app.covered) s.focus();
-    return () => { seen.disconnect(); s.toField = undefined; };
+    return () => { seen.disconnect(); find.end(); if (s.finder === find) s.finder = undefined; s.toField = undefined; };
   });
   // A question takes the field; what was being written comes back after it.
   let asking = "";
@@ -92,7 +94,7 @@
     <div class="inner" bind:this={inner}>
       {#if !t.items.length}<p class="start">Type a task below. Your prompts and {who}'s replies appear here as you work. {bare ? `^D ends the conversation. ${who}'s own screen can't show it; to use that instead, see Settings → Assistant.` : `${keysOf("view")} shows ${who}'s own screen for the same session at any time.`}</p>{/if}
       {#if frame}
-        <TalkView talk={t} {frame} now={s.now} live original={() => (bare ? s.ownScreen() : s.showOwn(true))} />
+        <TalkView talk={t} {frame} now={s.now} live {look} original={() => (bare ? s.ownScreen() : s.showOwn(true))} />
         {#if ask}{#key ask.id}<AskCard session={s} {ask} {active} {frame} left={t.asks.length - 1} words={say} />{/key}
         {:else if t.elsewhere}<div class="else"><span>{t.elsewhere}</span><button class="b" onclick={() => s.showOwn(true)}>Answer on Claude Code's screen <kbd>{keysOf("view")}</kbd></button></div>
         {:else if quiet}<Thinking of={t.agent} about={heading(t.thought)} />{/if}

@@ -1,5 +1,6 @@
 <script lang="ts">
   // The conversation itself, while it goes on and once it has ended.
+  import { untrack } from "svelte";
   import { agents } from "./agents";
   import Mark from "./Mark.svelte";
   import { count } from "../format";
@@ -9,7 +10,7 @@
   import MarkdownView from "../views/MarkdownView.svelte";
   import { rows, tellReads, type Reply, type Talk } from "./talk";
   import ToolLine from "./ToolLine.svelte";
-  let { talk, frame, now = 0, live = false, original }: { talk: Talk; frame: Frame; now?: number; live?: boolean; original?: () => void } = $props();
+  let { talk, frame, now = 0, live = false, look, original }: { talk: Talk; frame: Frame; now?: number; live?: boolean; look?: { tool: number } /* opened by find */; original?: () => void } = $props();
 
   const who = $derived(agents[talk.agent].name);
   const all = $derived(rows(talk.items));
@@ -22,6 +23,7 @@
   const come = (el: HTMLElement) => { if (live && drawn >= all.length) rise(el); };
   let opened: Set<number> = $state.raw(new Set());
   const flip = (k: number) => { const s = new Set(opened); if (!s.delete(k)) s.add(k); opened = s; };
+  $effect(() => { const r = look && all.find((r) => "reads" in r && r.reads.some((t) => t.key === look.tool)); if (r) untrack(() => { if (!opened.has(r.key)) flip(r.key); }); });
 
   export function search() {}
   export const lines = () => "";
@@ -33,10 +35,10 @@
   {#each all.slice(-drawn) as r, i (r.key)}
     {#if "reads" in r}
       <div class="tools" {@attach come}>
-        {#if r.reads.length === 1}<ToolLine tool={r.reads[0]} cwd={talk.cwd} {frame} {now} />
+        {#if r.reads.length === 1}<ToolLine tool={r.reads[0]} cwd={talk.cwd} {frame} {now} {look} />
         {:else}
-          <button class="line" aria-expanded={opened.has(r.key)} onclick={() => flip(r.key)}><i class:up={opened.has(r.key)}>▸</i><span>{tellReads(r.reads, talk.cwd)}</span></button>
-          {#if opened.has(r.key)}<div class="in">{#each r.reads as t (t.key)}<ToolLine tool={t} cwd={talk.cwd} {frame} {now} />{/each}</div>{/if}
+          <button class="line" data-tools={r.reads.map((t) => t.key).join(" ")} aria-expanded={opened.has(r.key)} onclick={() => flip(r.key)}><i class:up={opened.has(r.key)}>▸</i><span>{tellReads(r.reads, talk.cwd)}</span></button>
+          {#if opened.has(r.key)}<div class="in">{#each r.reads as t (t.key)}<ToolLine tool={t} cwd={talk.cwd} {frame} {now} {look} />{/each}</div>{/if}
         {/if}
       </div>
     {:else if r.item.kind === "you"}
@@ -48,7 +50,7 @@
         {#if doc}<MarkdownView {doc} source={r.item.text.split("\n")} {frame} leave={() => {}} />{:else}<div class="plain">{r.item.text}</div>{/if}
       </section>
     {:else if r.item.kind === "tool"}
-      <div class="tools" {@attach come}><ToolLine tool={r.item} cwd={talk.cwd} {frame} {now} /></div>
+      <div class="tools" {@attach come}><ToolLine tool={r.item} cwd={talk.cwd} {frame} {now} {look} /></div>
     {:else}
       <div class="note" class:bad={r.item.tone === "bad"} {@attach come}>
         <b>{r.item.title}</b>{#if r.item.text}<span>{r.item.tone === "bad" ? "" : "· "}{r.item.text}</span>{/if}
