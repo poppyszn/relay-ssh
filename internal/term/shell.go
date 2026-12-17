@@ -20,6 +20,11 @@ var marks []byte
 //go:embed gift.zsh
 var gift string
 
+// past.sh tells the page the last commands of a shell on another machine, which it can't read from a file.
+//
+//go:embed past.sh
+var past []byte
+
 // suggest.zsh says when the user has suggestions of their own.
 //
 //go:embed suggest.zsh
@@ -86,14 +91,18 @@ func Shell(shell, dir string, keepPrompt bool) Command {
 
 // RemoteLine is what the page types into a remote shell to turn markers on for that session, and
 // RemoteScript is what that line runs, to show to anyone who asks. The leading space keeps it out of
-// history in shells set up that way.
-func RemoteLine() string {
-	return ` eval "$(printf %s '` + base64.StdEncoding.EncodeToString(RemoteScript()) + `' | base64 -d)"`
+// history in shells set up that way. history adds that shell's own last commands, for the suggestions.
+func RemoteLine(history bool) string {
+	return ` eval "$(printf %s '` + base64.StdEncoding.EncodeToString(RemoteScript(history)) + `' | base64 -d)"`
 }
 
-func RemoteScript() []byte { // without the comments, which would only make the line longer
+func RemoteScript(history bool) []byte { // without the comments, which would only make the line longer
+	script := marks
+	if history {
+		script = append(bytes.Clone(marks), past...)
+	}
 	var out []byte
-	for _, line := range bytes.SplitAfter(marks, []byte("\n")) {
+	for _, line := range bytes.SplitAfter(script, []byte("\n")) {
 		if t := bytes.TrimSpace(line); len(t) > 0 && t[0] != '#' {
 			out = append(out, line...)
 		}

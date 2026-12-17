@@ -30,4 +30,5 @@ case $name in
 esac
 [ -e "$RELAY_SSH_HOME/down" ] && { echo "ssh: connect to host 192.0.2.1 port 22: Operation timed out"; exit 255; }
 printf '\033]7771;auth\007Welcome to %s\n\n' "$name"
-cd /usr && USER=me PS1='me@web:\w$ ' HISTFILE='' BASH_SILENCE_DEPRECATION_WARNING=1 exec -a "stand-in ssh $name" /bin/bash --norc -i
+printf 'relay-far --in its history\n' > "$RELAY_SSH_HOME/far-history"
+cd /usr && USER=me PS1='me@web:\w$ ' HISTFILE="$RELAY_SSH_HOME/far-history" BASH_SILENCE_DEPRECATION_WARNING=1 exec -a "stand-in ssh $name" /bin/bash --norc -i

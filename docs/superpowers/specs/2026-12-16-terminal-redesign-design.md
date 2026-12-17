@@ -80,12 +80,15 @@ This is the riskiest part. The prototype compares two methods:
 
 ### Suggestions at the prompt
 
-While a command is typed in a local tab, the rest of an earlier one shows in grey. → takes it and ⌥→ takes one word.
+While a command is typed, the rest of an earlier one shows in grey. → takes it and ⌥→ takes one word.
 
 - It is the newest command that starts the same: from this folder, then any folder, then the shell's history file. Commands
   that weren't found, or that the assistant ran, don't count. Folders are only known for what ran since Relay started.
+- On another machine, where blocks are on, they come from what ran there since Relay started and from that shell's own last
+  500 commands. The line that turns blocks on reads those once and tells them to the page, which believes it only while a
+  prompt is being drawn. Each host and user has its own: nothing typed on one is offered on another, or on this Mac.
 - Nothing is sent anywhere or written. It is drawn over the terminal, so it is never part of what is run or copied.
-- Where zsh-autosuggestions is loaded, Relay suggests nothing. Sessions on other machines have none for now.
+- Where zsh-autosuggestions is loaded, Relay suggests nothing.
 
 ## 4. Views
 

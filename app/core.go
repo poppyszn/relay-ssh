@@ -133,7 +133,13 @@ func (c *core) handle(kind string, body json.RawMessage) (any, error) {
 		path, err := c.pickKey(filepath.Join(c.user, ".ssh"))
 		return c.short(path), err
 	case "blocks":
-		return map[string]string{"line": term.RemoteLine(), "script": string(term.RemoteScript())}, nil
+		var history bool
+		if len(body) > 0 {
+			if err := json.Unmarshal(body, &history); err != nil {
+				return nil, err
+			}
+		}
+		return map[string]string{"line": term.RemoteLine(history), "script": string(term.RemoteScript(history))}, nil
 	case "copy":
 		var text string
 		if err := json.Unmarshal(body, &text); err != nil {

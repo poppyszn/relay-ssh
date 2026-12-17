@@ -40,6 +40,7 @@ if [ -n "$ZSH_VERSION" ]; then
   # zsh's own mark for a missing final newline would end up inside the output.
   unsetopt PROMPT_SP
   __relay_ps1() {
+    [ -n "$__relay_past" ] && { unset __relay_past; __relay_tell; }
     if [ -n "$RELAY_KEEP_PROMPT" ]; then
       case $PS1 in *133\;B*) ;; *) PS1="$PS1%{"$'\033]133;B\007'"%}";; esac
     else PS1=$'%{\033]133;B\007%}'; RPS1=; fi
@@ -53,6 +54,7 @@ if [ -n "$ZSH_VERSION" ]; then
   preexec_functions=($preexec_functions __relay_preexec)
 elif [ -n "$BASH_VERSION" ]; then
   __relay_ps1() {
+    [ -n "$__relay_past" ] && { unset __relay_past; __relay_tell; }
     if [ -n "$RELAY_KEEP_PROMPT" ]; then
       case $PS1 in *133\;B*) ;; *) PS1="$PS1\[\033]133;B\007\]";; esac
     else PS1='\[\033]133;B\007\]'; fi

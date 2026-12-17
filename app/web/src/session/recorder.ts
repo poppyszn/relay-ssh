@@ -53,6 +53,8 @@ export class Recorder {
   trimmed = 0;
   private first = true;
   private reading = false;
+  /** A prompt is being drawn: only the shell prints now. */
+  prompting = false;
   private input?: IMarker; // where typing began
   private inputCol = 0;
   private cut?: IMarker;
@@ -125,11 +127,13 @@ export class Recorder {
       this.first = false;
     }
     Object.assign(this.cur, { branch, cwd, ...this.shells.get(who) });
+    this.prompting = true;
     this.on.prompt(this.cur);
   }
 
   private ready() {
     if (this.running || !this.cur) return;
+    this.prompting = false;
     this.input?.dispose();
     this.input = this.term.registerMarker(0);
     this.inputCol = this.buf.cursorX;
@@ -172,6 +176,7 @@ export class Recorder {
     const r = this.cur;
     if (!r || this.running) return;
     this.running = true;
+    this.prompting = false;
     const from = this.input && this.input.line >= 0 ? this.input.line : 0;
     const typed = this.logical(from, this.cursor);
     const told = hint.replace(/%0A/g, "\n").replace(/%25/g, "%");

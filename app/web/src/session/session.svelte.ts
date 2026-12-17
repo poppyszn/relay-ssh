@@ -15,7 +15,7 @@ import type { Chat } from "../assist/assist.svelte";
 import { flushSync, untrack } from "svelte";
 import { asksPassword, asksRemotely, type Offer } from "../vault";
 import { detect, names, noun, program, type ViewKind } from "../views/detect";
-import { learn, remember, suggestion, word } from "./suggest";
+import { learn, past, remember, suggestion, word } from "./suggest";
 import { Acp } from "../agent/acp";
 import { agentOf, agents, mark, type AgentId } from "../agent/agents";
 import { dialogOn, drop, empty, modeOn, next, sent, unsent, type Heard, type Talk } from "../agent/talk";
@@ -533,7 +533,7 @@ export class Session {
     });
     this.recorder.host = this.name;
     // ssh prints this once it has logged in (see ssh's LocalCommand in Go); the terminal swallows it.
-    term.parser.registerOscHandler(7771, (d) => { if (d === "auth") this.loggedIn(); else if (d === "suggests") this.ownHints = true; return true; });
+    term.parser.registerOscHandler(7771, (d) => { if (d === "auth") this.loggedIn(); else if (d === "suggests") this.ownHints = true; else if (d.startsWith("past;")) { const r = this.recorder.cur, place = r && this.recorder.prompting ? this.placeOf(r) : ""; if (place) learn(place, past(d.slice(5))); } return true; });
     term.onData((d) => this.typed(d));
     this.ghost.className = "ghost";
     this.ghost.setAttribute("aria-hidden", "true");
@@ -562,7 +562,7 @@ export class Session {
     this.recorder.marked = false;
     this.asking = undefined;
     this.ownHints = false;
-    if (!this.remote && settings.suggest) ask<string[]>("history", settings.shell).then(learn, () => {});
+    if (!this.remote && settings.suggest) ask<string[]>("history", settings.shell).then((h) => learn("", h), () => {});
     this.phase = this.through ? "connecting" : this.remote ? "live" : "starting";
     this.tab = `${this.id}.${++dialsMade}`;
     this.card = this.saving = this.gift = undefined;
@@ -711,7 +711,7 @@ export class Session {
     const r = this.recorder.cur, dialled = this.dialled;
     this.offer = this.plain = false;
     if (!dialled) this.agreed = true;
-    const { line } = await ask<{ line: string }>("blocks");
+    const { line } = await ask<{ line: string }>("blocks", settings.suggest);
     if (this.recorder.cur !== r) return; // ssh ended meanwhile: this would reach another shell
     this.recorder.cutHere(dialled);
     this.send(line + "\r");
@@ -851,7 +851,7 @@ export class Session {
     const t0 = performance.now(), v = this.views.get(r)!;
     this.command = "";
     this.above = "";
-    if (!this.remote && !r.host && r.kind === "command" && !this.by.has(r)) remember(r);
+    if (r.kind === "command" && !this.by.has(r)) remember(this.placeOf(r), r);
     this.judged(r.exitCode === 0);
     if (this.dialled) { this.dialled = ""; this.offer = this.plain = false; }
     if (!r.command && !r.lines) { v.el.remove(); this.views.delete(r); } // `clear`
@@ -1210,9 +1210,14 @@ export class Session {
   private hint = "";
   private ownHints = false; // zsh-autosuggestions is on in this shell
   private echoed = true; // the screen shows the last key, as far as can be told
+  /** Where a command ran, as the suggestions are kept: "" is this Mac as its own user. */
+  private placeOf(r: Rec) {
+    const host = this.remote && r.host === this.name ? this.conn?.alias || r.host : r.host;
+    return host || r.user ? `${r.user}@${host}` : "";
+  }
   private suggest() {
-    const r = this.recorder.cur, on = settings.suggest && this.integrated && !this.ownHints && this.phase === "live" && !this.remote && !this.command && r && !r.host && !r.user;
-    const typed = on ? this.recorder.typed : undefined, hint = typed ? suggestion(typed, r!.cwd) : "";
+    const r = this.recorder.cur, place = r ? this.placeOf(r) : "", on = settings.suggest && this.integrated && !(this.ownHints && !place) && this.phase === "live" && !this.command && r;
+    const typed = on ? this.recorder.typed : undefined, hint = typed ? suggestion(place, typed, r!.cwd) : "";
     if (hint !== this.hint) this.ghost.textContent = this.hint = hint;
     if (!hint) return;
     const b = this.term.buffer.active;

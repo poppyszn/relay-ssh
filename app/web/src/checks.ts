@@ -260,6 +260,11 @@ const all: Record<string, () => Promise<unknown>> = {
     same(text(await exec(s, "echo over there")), "over there", "a remote command");
     same((await exec(s, "false")).exitCode, 1, "a remote exit code");
 
+    // Suggestions at its prompt are its own: what ran there, then its history, and nothing from this Mac.
+    const ghost = () => $(".ghost").textContent, hints = async (t: string, want: string) => { s.send(t); await until(`“${want}” after “${t}” (${ghost()})`, () => ghost() === want); s.send("\x15"); await until("an empty line", () => s.recorder.blank); };
+    await hints("echo ov", "er there"); await hints("relay-f", "ar --in its history");
+    s.send("relay-old"); await sleep(300); same(ghost(), "", "this Mac's history on a server"); s.send("\x15"); await until("an empty line", () => s.recorder.blank);
+
     // The server stays away for longer than the first try, so the second has to follow by itself.
     s.send("touch $RELAY_SSH_HOME/down; exit 255\r");
     await until("the drop", () => s.ending?.why === "dropped");

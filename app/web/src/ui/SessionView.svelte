@@ -79,12 +79,12 @@
     {#if s.offer}
       <div {@attach rise} class="panel float" role="dialog" aria-label="Turn on blocks and views?">
         <h2>Turn on blocks and views for this session?</h2>
-        <p>Relay will type one line into the shell on {s.server}. It marks where each command starts and ends, for this session only. Nothing is installed or saved on the server.</p>
+        <p>Relay will type one line into the shell on {s.server}. It marks where each command starts and ends, for this session only{settings.suggest ? ", and reads that shell's last commands to suggest them at its prompt" : ""}. Nothing is installed or saved on the server.</p>
         {#if script}<pre>{script}</pre>{/if}
         <label><input type="checkbox" bind:checked={always} /> Always turn on for {s.server}</label>
         <div class="row">
           <button class="b primary" onclick={() => s.turnOnBlocks(always)}>Turn on <kbd>⌘↵</kbd></button>
-          {#if !script}<button class="b" onclick={async () => (script = (await ask<{ script: string }>("blocks")).script)}>Show what it runs</button>{/if}
+          {#if !script}<button class="b" onclick={async () => (script = (await ask<{ script: string }>("blocks", settings.suggest)).script)}>Show what it runs</button>{/if}
           <button class="b" onclick={() => s.declineBlocks()}>Not for this session</button>
         </div>
       </div>

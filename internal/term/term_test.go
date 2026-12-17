@@ -2,6 +2,7 @@ package term
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -302,11 +303,48 @@ func TestTheRemoteLineTurnsMarksOn(t *testing.T) {
 		} else {
 			p.until("old> ")
 		}
-		p.send(RemoteLine() + "\r")
+		p.send(RemoteLine(false) + "\r")
 		p.until("133;B\a")
 		p.send("echo $((40+2))x\r")
 		p.until("42x")
 		inOrder(t, p.out.String(), "133;A;", "133;B\a", "133;C")
+	}
+}
+
+// Between the marks for a prompt nothing but the shell prints, which is how the page knows it is the shell's.
+func TestARemoteShellTellsItsHistoryOnce(t *testing.T) {
+	for _, sh := range shells(t) {
+		home := t.TempDir()
+		for _, f := range []string{".zsh_history", ".bash_history"} {
+			if err := os.WriteFile(filepath.Join(home, f), []byte("uptime -p\necho 'caf\u00e9 100%'\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		file := filepath.Join(home, map[bool]string{true: ".zsh_history", false: ".bash_history"}[strings.HasSuffix(sh, "zsh")])
+		p := run(t, true, Command{Argv: []string{sh, "-i"}, Env: []string{"HOME=" + home, "PS1=old> ", "ZDOTDIR=/nowhere", "HISTFILE=" + file}})
+		if strings.HasSuffix(sh, "zsh") {
+			p.until("\x1b[?2004h")
+			p.send("fc -R " + file + "; echo $((20+1))r\r") // /etc/zshrc names another file
+			p.until("21r")
+		} else {
+			p.until("old> ")
+		}
+		p.send(RemoteLine(true) + "\r")
+		p.until("133;B\a")
+		p.send("echo $((40+2))x\r")
+		p.until("42x")
+		p.until("133;B\a")
+		out := p.out.String()
+		inOrder(t, out, "133;A;", "7771;past;", "133;B\a")
+		_, told, _ := strings.Cut(out, "\x1b]7771;past;")
+		told, _, _ = strings.Cut(told, "\a")
+		got, err := base64.StdEncoding.DecodeString(told)
+		if err != nil || !strings.Contains(string(got), "uptime -p\necho 'caf\u00e9 100%'\n") {
+			t.Errorf("%s: %q %v", sh, got, err)
+		}
+		if n := strings.Count(out, "7771;past;"); n != 1 {
+			t.Errorf("%s: told %d times", sh, n)
+		}
 	}
 }
 
@@ -320,7 +358,7 @@ func TestOtherShellsStartPlain(t *testing.T) {
 func TestMarksScriptParses(t *testing.T) {
 	for _, sh := range shells(t) {
 		cmd := exec.Command(sh, "-n")
-		cmd.Stdin = strings.NewReader(string(RemoteScript()))
+		cmd.Stdin = strings.NewReader(string(RemoteScript(true)))
 		if out, err := cmd.CombinedOutput(); err != nil {
 			t.Errorf("%s: %v %s", sh, err, out)
 		}

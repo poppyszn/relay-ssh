@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { rest, word } from "./suggest";
+import { learn, past, remember, rest, suggestion, word } from "./suggest";
 
 const ran = [{ command: "make test", cwd: "~/a" }, { command: "make run", cwd: "~/b" }, { command: "git push", cwd: "~/b" }];
 
@@ -16,4 +16,14 @@ test("a word at a time stops after spaces and inside paths", () => {
   expect(word(" origin main")).toBe(" origin");
   expect(word("rc/ui/App.svelte")).toBe("rc/");
   expect(word("/ui")).toBe("/");
+});
+test("each place has its own", () => {
+  remember("@web", { command: "systemctl restart app", cwd: "~", exitCode: 0 });
+  learn("root@web", ["systemctl stop app"]);
+  expect(["@web", "root@web", "", "@db"].map((p) => suggestion(p, "systemctl ", "~"))).toEqual(["restart app", "stop app", "", ""]);
+});
+test("a server's history is taken newest first, without what can't be suggested", () => {
+  const told = (s: string) => past(btoa(String.fromCharCode(...new TextEncoder().encode(s))));
+  expect(told("ls\n secret\necho caf\u00e9\nls\nfor a\\ndone\nbad\x1b[31m\n\n")).toEqual(["ls", "echo caf\u00e9"]);
+  expect(past("%%")).toEqual([]);
 });
