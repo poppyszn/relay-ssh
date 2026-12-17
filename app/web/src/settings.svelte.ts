@@ -31,6 +31,7 @@ export interface Settings {
   folded: Record<string, boolean>; // folders closed in the sidebar
   share: { host: boolean; last: boolean; earlier: boolean }; // what goes to the assistant with a message
   readAsk: boolean; // the assistant asks before commands that only read, too
+  agy: "" | "relay" | "own"; // how Antigravity starts in a tab; "" asks
   connected: boolean; // the user said yes to the assistant
   model: string; // the assistant's; "" is what Claude Code itself would take
   lastBackup: number; // when one was last made here; 0 is never
@@ -38,7 +39,7 @@ export interface Settings {
 
 const KEY = "relay.settings";
 const defaults: Settings = { theme: "system", scale: 1, motion: "system", keepPrompt: false, welcomed: false, font: "", line: 1.5, contrast: false, shell: "", lines: 200_000, suggest: true, optionIsMeta: false, askPaste: true, bell: "flash",
-  views: "auto", hidden: {}, viewMax: 20, remote: "ask", retries: 5, lockAfter: 15, stayOpen: false, keys: {}, original: {}, blocks: {}, folded: {}, offerFill: true, offerSave: true, neverSave: {}, share: { host: true, last: true, earlier: false }, readAsk: false, connected: false, model: "", lastBackup: 0 };
+  views: "auto", hidden: {}, viewMax: 20, remote: "ask", retries: 5, lockAfter: 15, stayOpen: false, keys: {}, original: {}, blocks: {}, folded: {}, offerFill: true, offerSave: true, neverSave: {}, share: { host: true, last: true, earlier: false }, readAsk: false, agy: "", connected: false, model: "", lastBackup: 0 };
 function load(): Settings {
   try {
     const s = { ...defaults, ...JSON.parse(localStorage.getItem(KEY) ?? "{}") };

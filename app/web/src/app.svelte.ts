@@ -1,7 +1,7 @@
 // The window: its tabs, what each is called, and every action a menu item or shortcut can name.
 import { Chat } from "./assist/assist.svelte";
 import type { Event as Assisted } from "./assist/chat";
-import { agentOf } from "./agent/agents";
+import { agentOf, agents } from "./agent/agents";
 import type { Heard } from "./agent/talk";
 import { ask } from "./control";
 import { keysOf, usual } from "./shortcuts.svelte";
@@ -242,7 +242,7 @@ class App {
 export const app = new App();
 
 /** The agent that is running in a tab, or undefined. */
-export const agentIn = (s: Session) => (s.talk ? "claude" : s.running && s.phase === "live" ? agentOf(s.command) : undefined);
+export const agentIn = (s: Session) => (s.talk ? s.talk.agent : s.running && s.phase === "live" ? agentOf(s.command) : undefined);
 
 /** A tab's name and what it is doing, in words. */
 export function label(s: Session, active: boolean): { name: string; state: string; bad: boolean } {
@@ -255,7 +255,7 @@ export function label(s: Session, active: boolean): { name: string; state: strin
   if (s.chat?.ask) return out("needs your OK");
   if (s.talk) {
     const waits = s.talk.asks.length > 0 || !!s.talk.elsewhere;
-    return waits ? { name: "claude", state: "waiting", bad: false } : { name: `claude · ${base(s.cwd)}`, state: s.unseen && !active ? (s.unseen === "done" ? "done ✓" : "failed") : active || s.talk.state !== "working" ? "" : "working", bad: s.unseen === "failed" && !active };
+    return waits ? { name: agents[s.talk.agent].runs, state: "waiting", bad: false } : { name: `${agents[s.talk.agent].runs} · ${base(s.cwd)}`, state: s.unseen && !active ? (s.unseen === "done" ? "done ✓" : "failed") : active || s.talk.state !== "working" ? "" : "working", bad: s.unseen === "failed" && !active };
   }
   if (s.full && !s.where && !s.dialled) return { name: `${s.command.trim().split(/\s+/)[0]} · ${base(s.cwd)}`, state: "", bad: false };
   if (s.running && !(s.remote && s.command === s.heading) && !s.dialled) {

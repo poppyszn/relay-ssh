@@ -223,7 +223,7 @@ there isn't documented, and ⌘R would have had to start the session again.)
   a view once Claude Code ends.
 - Relay never shows a login form for an agent, and never reads its credentials.
 - Not shown: how much of the context is used (hooks don't say), and earlier messages of a resumed session.
-- Next: Antigravity (`agy`), then find inside a running conversation. Codex later.
+- Next: find inside a running conversation. Codex later.
 
 **Policy** (https://code.claude.com/docs/en/legal-and-compliance, read 2026-12-17). Others, T3 Code among them, drive the
 user's own signed-in Claude Code too. Anthropic's page allows a user to sign in to the unmodified program with their own
@@ -242,6 +242,22 @@ products" asks for agreement to the Commercial Terms. Ask Anthropic in writing b
 Antigravity is settled: https://antigravity.google/terms (section 6, read 2026-12-17) permits the unmodified `agy` behind
 another interface through the Agent Client Protocol, and headless. Using its tokens outside it is not allowed. `agy acp` is
 therefore the way in. Its hooks can't be given for one run, and Relay doesn't write to its settings.
+
+### Antigravity
+
+`agy` opens as the same conversation in the same tab, but by another route. It has no hooks like Claude Code's; it
+speaks the Agent Client Protocol (`agy acp`, JSON lines on stdin and stdout).
+
+- The first `agy` in a tab asks: Relay's conversation, or its own screen. The answer is kept, and Settings → Assistant
+  changes it or asks again. "End and use its own screen" above a conversation goes back too.
+- **Its conversation has no original screen.** This is the one exception to rule 3, and the question says so before
+  the choice is made.
+- Only a plain `agy` at a terminal is asked about. With arguments, in a pipe or in a script it runs untouched.
+- The shell starts the user's own `agy`, so it has the tab's folder and environment. Go passes its lines to the page
+  unread; the page is the client (`agent/acp.ts`).
+- Relay offers it no file or terminal access of its own. Its tools, questions, models and modes are Antigravity's.
+- Not signed in: Relay says so and points to its own screen. It shows no login form.
+- ^D ends it, Esc stops the turn.
 
 ## 8. Assistant sidebar
 
@@ -492,7 +508,7 @@ are in use. The rules:
 
 The app has the new brand's dark icon.
 
-Steps 4, 5 (for Claude Code, as section 7 says) and 6 (as section 8 says) are done.
+Steps 4, 5 (for Claude Code and Antigravity, as section 7 says) and 6 (as section 8 says) are done.
 
 ### Asked for since
 

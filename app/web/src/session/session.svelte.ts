@@ -3,7 +3,7 @@ import { WebglAddon } from "@xterm/addon-webgl";
 import { Terminal } from "@xterm/xterm";
 import { ask, copyText, socketBase, token } from "../control";
 import { count, duration, elapsed } from "../format";
-import { fontFamily, isLight, save, settings } from "../settings.svelte";
+import { change, fontFamily, isLight, save, settings } from "../settings.svelte";
 import { keysOf } from "../shortcuts.svelte";
 import { dials, prompts, switches } from "./dial";
 import { question, refusal, type Question, type Refusal } from "./login";
@@ -15,6 +15,7 @@ import { flushSync, untrack } from "svelte";
 import { asksPassword, asksRemotely, type Offer } from "../vault";
 import { detect, names, noun, program, type ViewKind } from "../views/detect";
 import { learn, remember, suggestion, word } from "./suggest";
+import { Acp } from "../agent/acp";
 import { agentOf, mark } from "../agent/agents";
 import { dialogOn, drop, empty, modeOn, next, sent, unsent, type Heard, type Talk } from "../agent/talk";
 import { LiveLog } from "../views/live.svelte";
@@ -326,7 +327,63 @@ export class Session {
   /** The conversation covers the terminal. */
   get talking() { return !!this.talk && !this.own; }
 
+  choice: string | undefined = $state.raw(); // an agent waits to be told how to start
+  private folder = "";
+  private acp?: Acp;
+
+  /** An agent that can work without a screen is about to start. */
+  private async starting(id: string, folder: string) {
+    for (let i = 0; i < 100 && !this.running; i++) await new Promise((r) => setTimeout(r, 20)); // the news can be ahead of the terminal
+    if (!this.running || this.gone) return this.decide(id);
+    this.folder = folder;
+    if (settings.agy === "own") this.decide(id);
+    else if (settings.agy === "relay") void this.converse(id);
+    else { this.choice = id; this.layoutSoon(); }
+  }
+  /** The answer to the question of how, which is kept for the next time. */
+  choose(how: "relay" | "own") {
+    const id = this.choice;
+    if (!id) return;
+    change("agy", how);
+    this.choice = undefined;
+    if (how === "relay") void this.converse(id); else this.decide(id);
+    this.focus();
+  }
+  private async converse(id: string) {
+    const tab = this.tab;
+    const acp = this.acp = new Acp((line) => void ask("agent-line", { tab, line }).catch(() => {}), (f) => {
+      if (this.acp !== acp || !this.talk) return;
+      const was = this.talk;
+      this.talk = f(was);
+      if (!this.visible && was.state === "working" && this.talk.state === "ready") this.unseen = "done";
+    }, "antigravity");
+    this.talk = { ...empty, agent: "antigravity", cwd: this.folder };
+    this.own = false;
+    if (this.visible) queueMicrotask(() => { if (!document.activeElement?.closest(".side, .dialog")) this.focus(); });
+    try { await ask("agent-open", { tab, id }); } catch { this.acp = this.talk = undefined; return; }
+    void acp.start(this.folder);
+  }
+  /** Ends an agent without a screen, as closing its window would. */
+  leaveAgent() {
+    const was = this.acp;
+    if (!was) return;
+    void ask("agent-close", { tab: this.tab }).catch(() => {});
+    // macOS doesn't always tell a program that its pipe has closed.
+    setTimeout(() => { if (this.acp === was && this.running && !this.gone) this.send("\x03"); }, 1200);
+  }
+  /** Ends it and starts it again on its own screen. */
+  ownScreen() {
+    if (!this.acp) return;
+    const was = this.onReady;
+    this.onReady = () => { this.onReady = was; was?.(); this.send("command agy\r"); };
+    this.leaveAgent();
+  }
+  pickFor(id: string, value: string) { void this.acp?.pick(id, value); }
+
   hear(h: Heard) {
+    if (h.start !== undefined && h.id) return void this.starting(h.id, h.start);
+    if (h.line) return this.acp?.hear(h.line);
+    if (h.gone && h.gone === this.choice) { this.choice = undefined; return; }
     if (!this.running || this.gone) { if (h.id) this.decide(h.id); return; }
     if (!this.talk) {
       if (h.gone || h.event?.hook_event_name === "SessionEnd") return;
@@ -341,11 +398,13 @@ export class Session {
 
   /** Answers a question; without a decision it is left to Claude Code's own screen. */
   decide(id: string, decision?: object) {
+    if (this.acp) { const d = decision as { option: string; behavior: string } | undefined; if (d) this.acp.decide(id, d.option, d.behavior === "deny"); return; }
     if (this.talk) this.talk = drop(this.talk, id, (decision as { behavior?: string })?.behavior === "deny" ? "denied" : "running");
     ask("agent", { tab: this.tab, id, decision }).catch(() => { if (decision) this.say("Claude Code already has an answer to that"); });
   }
   /** As Esc on its own screen: the question goes away and Claude Code stops. */
   escape() {
+    if (this.acp) return this.acp.cancel();
     const asks = this.talk?.asks ?? [];
     this.send("\x1b");
     for (const a of asks) this.decide(a.id);
@@ -353,6 +412,7 @@ export class Session {
 
   /** Types a message into Claude Code, as a paste so that it stays in one piece. */
   async message(text: string): Promise<boolean> {
+    if (this.acp) { if (this.talk?.asks.length) return false; void this.acp.prompt(text); return true; }
     for (let i = 0; i < 8 && dialogOn(this.foot); i++) await new Promise((r) => setTimeout(r, 100)); // one just answered takes a moment to go
     if (!this.talk || this.talk.asks.length) return false;
     if (dialogOn(this.foot)) { this.talk = { ...this.talk, elsewhere: DIALOG }; return false; }
@@ -381,6 +441,11 @@ export class Session {
 
   /** Asks Claude Code for its next mode, and reads which it is from the foot of its screen. */
   async nextMode() {
+    if (this.acp) {
+      const p = this.talk?.picks?.find((x) => x.kind === "mode");
+      if (p) await this.acp.pick(p.id, p.all[(p.all.findIndex(([v]) => v === p.now) + 1) % p.all.length][0]);
+      return;
+    }
     if (dialogOn(this.foot)) return;
     this.send("\x1b[Z");
     await new Promise((r) => setTimeout(r, 250));
@@ -390,6 +455,7 @@ export class Session {
 
   private visit = false; // its own screen is in front only for a command that shows something there
   showOwn(on: boolean) {
+    if (this.acp) return this.say("Antigravity has no original screen in this conversation. Settings → Assistant can bring its own back");
     this.own = on;
     this.visit = false;
     flushSync(); // what is covered can't take the keyboard
@@ -405,7 +471,7 @@ export class Session {
   private dialogs = 0;
   private lookForDialog() {
     const t = this.talk;
-    if (!t || t.asks.length) { this.dialogs = 0; return; }
+    if (!t || this.acp || t.asks.length) { this.dialogs = 0; return; }
     if (this.visit && this.dialogs && !dialogOn(this.foot)) this.showOwn(false);
     this.dialogs = dialogOn(this.foot) ? this.dialogs + 1 : 0;
     if (this.dialogs === 2 && !t.elsewhere) this.talk = { ...t, elsewhere: DIALOG };
@@ -819,10 +885,13 @@ export class Session {
   // --- views: the same output in a shape of its own ----------------------------------------------------
 
   private endTalk(r?: Rec) {
+    this.choice = undefined;
     const t = this.talk;
     if (!t) return;
     for (const a of t.asks) this.decide(a.id);
     const had = this.talking;
+    this.leaveAgent();
+    this.acp = undefined;
     if (r && t.items.length) this.talks.set(r, next(this.talk!, { tab: "", event: { hook_event_name: "SessionEnd" } }, Date.now()));
     this.talk = undefined;
     flushSync();

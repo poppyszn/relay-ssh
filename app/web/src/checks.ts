@@ -1080,6 +1080,45 @@ const all: Record<string, () => Promise<unknown>> = {
     return note;
   },
 
+  async antigravity() {
+    const s = await fresh(), root = () => $(".over"), was = settings.agy;
+    const until = async (ok: () => unknown, what: string) => { for (let i = 0; i < 120; i++) { if (ok()) return; await sleep(50); } throw new Error(`${what}: ${root()?.innerText.slice(-600) ?? s.liveText(8)}`); };
+    const field = () => $<HTMLTextAreaElement>(".over textarea"), press = (key: string, more = {}) => document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...more }));
+    const say = (t: string) => { field().value = t; field().dispatchEvent(new Event("input", { bubbles: true })); field().focus(); press("Enter"); };
+    const has = (t: string) => () => root()?.innerText.includes(t), button = (t: string) => [...document.querySelectorAll<HTMLElement>(".session:not([hidden]) button")].find((b) => b.textContent!.includes(t));
+    const ends = () => new Promise<void>((r) => { s.onReady = () => { s.onReady = undefined; r(); }; });
+    await exec(s, "path=(${RELAY_TOOLS_SHELL:h} $path); cd /tmp");
+    must(text(await exec(s, "whence -p agy")).includes("testdata/bin/agy"), "the real Antigravity would run");
+    try {
+      // The first time it asks, and remembers.
+      settings.agy = ""; s.send("agy\r");
+      await until(() => button("Relay's conversation") && document.activeElement === button("Relay's conversation"), "it didn't ask");
+      let over = ends(); press("Escape"); await over; must(!s.choice && !s.talk, "cancelled, but it went on");
+      s.send("agy\r"); await until(() => button("Its own screen"), "it didn't ask again");
+      over = ends(); button("Its own screen")!.click(); await over;
+      same([settings.agy, text(s.recs.at(-1)!)], ["own", "its own screen: agy"], "its own screen");
+      settings.agy = "relay"; s.send("agy\r");
+      await until(() => document.activeElement === field() && has("Model: Fast")(), "no conversation");
+
+      await say("work"); await until(has("I'll look first."), "no reply");
+      await until(has("Antigravity wants to edit a.txt"), "no question"); must(root().querySelector(".ask .mark-of, .mark-of") && has("Allow always")(), "its own choices aren't there");
+      await sleep(650); press("1"); await until(has("Done: ok."), "not answered");
+      must(has("Ran echo hi")() && has("Read a.txt")() && has("1 of 2 done")(), "a step is missing");
+      say("work"); await until(() => s.talk!.asks.length, "no second question"); await sleep(650); press("3"); await until(has("Done: no."), "not refused"); must(has("you said no")(), "it doesn't say so");
+      say("wait"); await until(has("Working"), "not working"); press("Escape"); await until(has("Interrupted by you"), "not stopped"); await until(() => s.talk!.state === "ready", "still working");
+      const model = root().querySelector<HTMLSelectElement>(".pick select")!; model.value = "deep"; model.dispatchEvent(new Event("change", { bubbles: true })); await until(has("Model: Deep"), "the model");
+      press("Tab", { shiftKey: true }); await until(has("Mode: plan"), "the mode");
+      say("hello"); await until(has("You said: hello (deep, plan)"), "the choices weren't used");
+      app.do("view"); await sleep(50); must(s.talking && /no original screen/.test(s.notice), "it doesn't say there is no original");
+
+      // It ends as a program does, and the conversation stays in its block.
+      over = ends(); field().focus(); press("d", { ctrlKey: true }); await over; await sleep(100);
+      must(!s.talk && el(s, s.recs.at(-1)!).el.innerText.includes("You said: hello"), "the conversation is gone");
+      await exec(s, "export AGY_SIGNED_OUT=1"); s.send("agy\r"); await until(has("isn't signed in"), "no word on signing in");
+      button("Use Antigravity's own screen")!.click(); await until(() => /its own screen/.test(s.recs.map(text).at(-1) ?? "") && !s.talk, "its own screen didn't open");
+    } finally { settings.agy = was; save(); }
+  },
+
   async assist() {
     const s = await fresh(), side = () => document.querySelector<HTMLElement>(".assist")!, field = () => side().querySelector<HTMLTextAreaElement>(".foot textarea")!, card = () => side()?.querySelector<HTMLElement>(".card");
     const until = async (ok: () => unknown, what: string) => { for (let i = 0; i < 120; i++) { if (ok()) return; await sleep(50); } throw new Error(`${what}: ${side()?.innerText.slice(-1400) ?? "no sidebar"}`); };

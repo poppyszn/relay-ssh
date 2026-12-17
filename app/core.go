@@ -91,6 +91,23 @@ func (c *core) handle(kind string, body json.RawMessage) (any, error) {
 		return c.assist(kind, body)
 	case "prefs":
 		return nil, c.prefs(body)
+	case "agent-open", "agent-line", "agent-close":
+		var in struct {
+			Tab  string          `json:"tab"`
+			ID   string          `json:"id"`
+			Line json.RawMessage `json:"line"`
+		}
+		if err := json.Unmarshal(body, &in); err != nil {
+			return nil, err
+		}
+		switch kind {
+		case "agent-open":
+			return nil, c.terms.OpenLine(in.Tab, in.ID)
+		case "agent-line":
+			return nil, c.terms.SendLine(in.Tab, in.Line)
+		}
+		c.terms.CloseLine(in.Tab)
+		return nil, nil
 	case "agent":
 		var in struct {
 			Tab      string          `json:"tab"`
@@ -160,7 +177,7 @@ func (c *core) resolve(q url.Values) (term.Command, error) {
 			shell = want
 		}
 		cmd := term.Shell(shell, c.shellDir, q.Get("keep") == "1")
-		cmd.Dir, cmd.Agent = c.home, cmd.Agent && q.Get("agent") == "1"
+		cmd.Dir, cmd.Hooks = c.home, q.Get("agent") == "1"
 		return cmd, nil
 	case "host":
 		host := q.Get("host")

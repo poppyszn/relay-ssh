@@ -70,6 +70,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/pty", s.guard(s.terminal))
 	mux.HandleFunc("/control", s.guard(s.control))
 	mux.HandleFunc("/agent", s.agent) // checks a secret of its own
+	mux.HandleFunc("/agent/line", s.begin)
 	if s.Assist != nil {
 		mux.Handle("/assist", s.Assist)
 	}

@@ -22,6 +22,9 @@ type terminals interface {
 	Give(tab, name string, programs []string, value string) error
 	TakeBack(tab string)
 	Answer(tab, id string, decision json.RawMessage) error
+	OpenLine(tab, id string) error
+	SendLine(tab string, text json.RawMessage) error
+	CloseLine(tab string)
 }
 
 // seen is the prompt a tab's card is about. Filling goes by this, not by what the page says.

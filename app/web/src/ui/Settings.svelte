@@ -80,7 +80,7 @@
 
 <svelte:window onkeydowncapture={recordKey} />
 
-{#snippet choice(key: "theme" | "motion" | "contrast" | "views" | "remote" | "bell" | "optionIsMeta" | "readAsk", options: [any, string][])}
+{#snippet choice(key: "theme" | "motion" | "contrast" | "views" | "remote" | "bell" | "optionIsMeta" | "readAsk" | "agy", options: [any, string][])}
   <div class="pick" role="radiogroup">{#each options as [value, label] (label)}<label><input type="radio" name={key} checked={settings[key] === value} onchange={() => set(key, value as never)} />{label}</label>{/each}</div>
 {/snippet}
 {#snippet tick(on: boolean, label: string, change: (on: boolean) => void)}
@@ -158,6 +158,7 @@
           <small>You can review and change this before each message. Environment variables, vault entries and typed passwords are never sent.</small></div></div>
         <div class="row"><h3>Read-only commands on this Mac</h3><div>{@render choice("readAsk", [[false, "Run without asking"], [true, "Ask first"]])}<small>Commands on other machines, that change something, may read secrets, or aren't recognised always ask. A connection's own form can allow read-only commands there.</small></div></div>
         <div class="row"><h3>Claude Code in a tab</h3><div>{@render tick(!settings.hidden.agent, "Show it as a conversation", (on) => set("hidden", { ...settings.hidden, agent: !on }))}<small>From the next tab. {keysOf("view")} always shows its own screen.</small></div></div>
+        <div class="row"><h3>Antigravity in a tab</h3><div>{@render choice("agy", [["", "Ask the next time"], ["relay", "Show it as a conversation"], ["own", "Use its own screen"]])}<small>When you run <code>agy</code> by itself. The conversation has no original screen to switch to.</small></div></div>
       {:else if app.settings === "Backups"}
         {#if problem}<p class="bad" role="alert">{problem}</p>{/if}
         {#if plan}

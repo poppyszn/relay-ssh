@@ -1,0 +1,38 @@
+#!/bin/sh
+':' //; [ "$1" = acp ] || { echo "its own screen: agy${*:+ }$*"; exit 0; }; exec "${RELAY_NODE:-node}" "$0" "$@"
+// A stand-in for Antigravity without a screen: the Agent Client Protocol from a small script. It asks no model.
+const print = (o) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...o }) + "\n"), wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const told = new Map(); let ids = 100, stop = false, mode = "default", model = "fast", buffer = "";
+const up = (update) => print({ method: "session/update", params: { sessionId: "s1", update } }), say = (text, messageId) => up({ sessionUpdate: "agent_message_chunk", messageId, content: { type: "text", text } });
+const ask = (toolCall) => new Promise((r) => { const id = ids++; told.set(id, r); print({ id, method: "session/request_permission", params: { sessionId: "s1", toolCall, options: [{ optionId: "ok", name: "Allow", kind: "allow_once" }, { optionId: "always", name: "Allow always", kind: "allow_always" }, { optionId: "no", name: "Deny", kind: "reject_once" }] } }); });
+const options = () => [{ id: "model", name: "Model", category: "model", type: "select", currentValue: model, options: [{ value: "fast", name: "Fast" }, { value: "deep", name: "Deep" }] }, { id: "mode", name: "Mode", category: "mode", type: "select", currentValue: mode, options: [{ value: "default", name: "Default" }, { value: "plan", name: "Plan" }] }];
+async function turn(id, text) {
+  stop = false;
+  if (text === "work") {
+    say("I'll **look** ", "m1"); await wait(60); say("first.", "m1");
+    up({ sessionUpdate: "plan", entries: [{ content: "look", priority: "high", status: "completed" }, { content: "change", priority: "high", status: "pending" }] });
+    up({ sessionUpdate: "tool_call", toolCallId: "t1", title: "Read a.txt", kind: "read", status: "completed", locations: [{ path: "/tmp/a.txt" }] });
+    const edit = { toolCallId: "t2", title: "Edit a.txt", kind: "edit", status: "pending", content: [{ type: "diff", path: "/tmp/a.txt", oldText: "one\ntwo\nthree\n", newText: "one\n2\nthree\n" }] };
+    up({ sessionUpdate: "tool_call", ...edit });
+    const a = await ask(edit);
+    up({ sessionUpdate: "tool_call_update", toolCallId: "t2", status: a.optionId === "no" ? "failed" : "completed" });
+    up({ sessionUpdate: "tool_call", toolCallId: "t3", title: "echo hi", kind: "execute", status: "in_progress", rawInput: { command: "echo hi" } }); await wait(40);
+    up({ sessionUpdate: "tool_call_update", toolCallId: "t3", status: "completed", content: [{ type: "content", content: { type: "text", text: "hi" } }] });
+    say(`Done: ${a.optionId}.`, "m2");
+  } else if (text === "wait") { for (let i = 0; i < 200 && !stop; i++) await wait(50); }
+  else say(`You said: ${text} (${model}, ${mode})`, `m${id}`);
+  print({ id, result: { stopReason: stop ? "cancelled" : "end_turn" } });
+}
+process.stdin.on("data", (d) => {
+  buffer += d; const lines = buffer.split("\n"); buffer = lines.pop();
+  for (const l of lines) {
+    const m = JSON.parse(l), p = m.params;
+    if (!m.method) { told.get(m.id)?.(m.result.outcome); told.delete(m.id); }
+    else if (m.method === "initialize") print({ id: m.id, result: { protocolVersion: 1, agentCapabilities: {} } });
+    else if (m.method === "session/new") { if (process.env.AGY_SIGNED_OUT) print({ id: m.id, error: { code: -32000, message: "Authentication required" } }); else print({ id: m.id, result: { sessionId: "s1", cwd: p.cwd, configOptions: options() } }); }
+    else if (m.method === "session/set_config_option") { if (p.configId === "mode") mode = p.value; else model = p.value; print({ id: m.id, result: { configOptions: options() } }); }
+    else if (m.method === "session/cancel") { stop = true; }
+    else if (m.method === "session/prompt") void turn(m.id, p.prompt[0].text);
+  }
+});
+process.stdin.on("end", () => process.exit(0));

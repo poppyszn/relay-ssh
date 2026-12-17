@@ -47,6 +47,9 @@ func (f *fakeTerms) Give(_, name string, programs []string, value string) error 
 }
 func (f *fakeTerms) TakeBack(string)                              { f.given = nil }
 func (f *fakeTerms) Answer(string, string, json.RawMessage) error { return nil }
+func (f *fakeTerms) OpenLine(string, string) error                { return nil }
+func (f *fakeTerms) SendLine(string, json.RawMessage) error       { return nil }
+func (f *fakeTerms) CloseLine(string)                             {}
 
 func proc(pid, parent int, args ...string) term.Proc {
 	return term.Proc{PID: pid, Parent: parent, Path: args[0], Args: args}

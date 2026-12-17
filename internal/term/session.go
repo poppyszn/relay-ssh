@@ -34,8 +34,10 @@ type Command struct {
 	Integrated bool
 	// Gifts says the shell can be handed a variable for one command.
 	Gifts bool
-	// Agent says the shell starts Claude Code so that it reports to Relay. See agent.go.
+	// Agent says the shell can start coding agents so that they talk to Relay, and Hooks that this goes for
+	// Claude Code too. See agent.go and line.go.
 	Agent    bool
+	Hooks    bool
 	agentURL string
 }
 
@@ -67,6 +69,7 @@ type session struct {
 
 	hook      string                          // what its Claude Code signs its events with
 	questions map[string]chan json.RawMessage // that wait for the page, by id
+	line      *line                           // to an agent without a screen
 }
 
 func start(c Command, cols, rows uint16) (*session, error) {
@@ -83,7 +86,10 @@ func start(c Command, cols, rows uint16) (*session, error) {
 	if c.agentURL != "" {
 		if hook, err := secret(); err == nil {
 			s.hook = hook
-			cmd.Env = append(cmd.Env, "RELAY_HOOK="+hook, "RELAY_AGENT="+agentSettings(c.agentURL))
+			cmd.Env = append(cmd.Env, "RELAY_HOOK="+hook, "RELAY_LINE="+c.agentURL+"/line")
+			if c.Hooks {
+				cmd.Env = append(cmd.Env, "RELAY_AGENT="+agentSettings(c.agentURL))
+			}
 		}
 	}
 	f, err := pty.StartWithSize(cmd, &pty.Winsize{Cols: cols, Rows: rows})
@@ -102,6 +108,7 @@ func (s *session) run(ctx context.Context, c *websocket.Conn) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	defer s.gifts.close()
+	defer s.setLine(nil)
 	defer func() { s.ask.Lock(); s.asking.held.drop(); s.ask.Unlock() }()
 	stop := context.AfterFunc(ctx, s.wake)
 	defer stop()

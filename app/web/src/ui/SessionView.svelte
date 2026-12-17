@@ -54,8 +54,8 @@
   {#if s.talk}
     <div class="agent" bind:offsetHeight={head}>
       <div class="ui"><span>{s.cwd} · running {elapsed(s.now - s.since)}</span><span class="which">
-        <button aria-pressed={!s.own} onclick={() => s.showOwn(false)}>Conversation</button><button aria-pressed={s.own} title="Claude Code's own screen" onclick={() => s.showOwn(true)}>Original {keysOf("view")}</button></span></div>
-      <div class="cmd"><Mark of="claude" />{s.command}</div>
+        {#if s.talk.agent !== "claude"}<button title="It can't show this conversation, so this one ends" onclick={() => s.ownScreen()}>End and use its own screen</button>{:else}<button aria-pressed={!s.own} onclick={() => s.showOwn(false)}>Conversation</button><button aria-pressed={s.own} title="Claude Code's own screen" onclick={() => s.showOwn(true)}>Original {keysOf("view")}</button>{/if}</span></div>
+      <div class="cmd"><Mark of={s.talk.agent} />{s.command}</div>
     </div>
   {/if}
 
@@ -87,6 +87,19 @@
           {#if !script}<button class="b" onclick={async () => (script = (await ask<{ script: string }>("blocks")).script)}>Show what it runs</button>{/if}
           <button class="b" onclick={() => s.declineBlocks()}>Not for this session</button>
         </div>
+      </div>
+    {/if}
+
+    {#if s.choice}
+      <div {@attach rise} class="panel float" role="dialog" aria-label="How should Antigravity open?" tabindex="-1" onkeydown={(ev) => { if (ev.key === "Escape" || (ev.ctrlKey && ev.key === "c")) { ev.preventDefault(); s.send("\x03"); s.focus(); } }}>
+        <h2><Mark of="antigravity" />How should Antigravity open?</h2>
+        <p>Relay can show it as a conversation, like Claude Code: replies as text, edits as diffs, and questions you answer with a key. It is your own <code>agy</code>, with your sign-in and settings.</p>
+        <p>There is no original screen to switch to in that conversation, and what only its own screen has isn't there.</p>
+        <div class="row">
+          <button class="b primary" {@attach (b) => { if (active && !app.covered) b.focus(); }} onclick={() => s.choose("relay")}>Relay's conversation</button>
+          <button class="b" onclick={() => s.choose("own")}>Its own screen</button>
+        </div>
+        <p class="ui">Used from now on when you run <code>agy</code>. Esc cancels. You can change it in Settings → Assistant.</p>
       </div>
     {/if}
 

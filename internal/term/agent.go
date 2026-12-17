@@ -26,12 +26,14 @@ const (
 	agentAsk = 12 * time.Hour
 )
 
-// event is what the page hears. ID is there when Claude Code waits for an answer.
+// event is what the page hears. ID is there when an agent waits for an answer.
 type event struct {
 	Tab   string          `json:"tab"`
 	ID    string          `json:"id,omitempty"`
 	Gone  string          `json:"gone,omitempty"` // a question that no longer waits
 	Event json.RawMessage `json:"event,omitempty"`
+	Start string          `json:"start,omitempty"` // the folder an agent is about to start in
+	Line  json.RawMessage `json:"line,omitempty"`  // a message from an agent without a screen
 }
 
 // agentSettings are the hooks, as settings for one run of Claude Code. The secret isn't in them: each hook
@@ -98,35 +100,44 @@ func (s *Server) agent(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte("{}"))
 		return
 	}
-	id, err := secret()
-	answer := make(chan json.RawMessage, 1)
-	if err == nil {
-		sess.ask.Lock()
-		if sess.questions == nil {
-			sess.questions = map[string]chan json.RawMessage{}
-		}
-		sess.questions[id] = answer
-		sess.ask.Unlock()
-	}
-	if err != nil || !s.tellAgent(event{Tab: tab, ID: id, Event: body}) {
-		sess.take(id)
+	// Claude Code shows the question on its own screen too. Answered there, it hangs up here.
+	decision := s.question(r, tab, sess, event{Event: body})
+	if len(decision) == 0 {
 		_, _ = w.Write([]byte("{}"))
 		return
 	}
-	// Claude Code shows the question on its own screen too. Answered there, it hangs up here.
+	_ = json.NewEncoder(w).Encode(map[string]any{"hookSpecificOutput": map[string]any{"hookEventName": "PermissionRequest", "decision": decision}})
+}
+
+// question holds a request until the page has answered it. Without a page, or once the one who asked hangs up,
+// the answer is empty.
+func (s *Server) question(r *http.Request, tab string, sess *session, e event) json.RawMessage {
+	id, err := secret()
+	if err != nil {
+		return nil
+	}
+	answer := make(chan json.RawMessage, 1)
+	sess.ask.Lock()
+	if sess.questions == nil {
+		sess.questions = map[string]chan json.RawMessage{}
+	}
+	sess.questions[id] = answer
+	sess.ask.Unlock()
+	e.Tab, e.ID = tab, id
+	if !s.tellAgent(e) {
+		sess.take(id)
+		return nil
+	}
 	select {
 	case decision := <-answer:
-		if len(decision) == 0 {
-			_, _ = w.Write([]byte("{}"))
-			return
-		}
-		_ = json.NewEncoder(w).Encode(map[string]any{"hookSpecificOutput": map[string]any{"hookEventName": "PermissionRequest", "decision": decision}})
+		return decision
 	case <-r.Context().Done():
 	case <-s.live.Done():
 	}
 	if sess.take(id) != nil {
 		s.tellAgent(event{Tab: tab, Gone: id})
 	}
+	return nil
 }
 
 func (s *session) take(id string) chan json.RawMessage {
@@ -146,7 +157,7 @@ func (s *Server) Answer(tab, id string, decision json.RawMessage) error {
 	}
 	c := sess.take(id)
 	if c == nil {
-		return errors.New("Claude Code is no longer waiting for that answer")
+		return errors.New("the agent is no longer waiting for that answer")
 	}
 	c <- decision
 	return nil

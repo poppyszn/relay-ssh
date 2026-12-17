@@ -8,6 +8,7 @@
   import type { Frame } from "../views/Rows.svelte";
   import { markdown } from "../views/markdown";
   import MarkdownView from "../views/MarkdownView.svelte";
+  import { agents } from "./agents";
   import Diff from "./Diff.svelte";
   import { choices, diff, refuse, replies, tell, type Ask, type Option, type Question } from "./talk";
   let { session: s, ask: a, active, frame, left, words }: { session: Session; ask: Ask; active: boolean; frame: Frame; left: number; words: (w: { hint: string; done: (text: string) => void } | undefined) => void } = $props();
@@ -19,9 +20,9 @@
   const q = $derived(questions[n]), plan = untrack(() => (a.name === "ExitPlanMode" ? markdown(String(a.input.plan ?? "").split("\n")) : undefined));
   const options: Option[] = $derived(q ? [...q.options.map((o) => ({ label: o.label, note: o.description })), { label: "Type a different answer", type: "answer" as const }] : choices(a, cwd));
   const does = untrack(() => tell({ name: a.name, input: a.input, state: "asked", steps: 0 }, cwd)), change = untrack(() => diff({ name: a.name, input: a.input }));
-  const rest = untrack(() => (a.name === "Bash" || change.length || plan || questions.length || !Object.keys(a.input).length ? "" : JSON.stringify(a.input, null, 2)));
-  const who = untrack(() => (a.sub ? "A helper of Claude Code" : "Claude Code"));
-  const title = $derived(q ? `${who} has a question${questions.length > 1 ? ` · ${n + 1} of ${questions.length}` : ""}` : plan ? `${who} has a plan` : `${who} wants to ${does.did.toLowerCase()}${a.name === "Bash" ? " a command" : ` ${does.what}`}`);
+  const rest = untrack(() => (a.name === "Bash" || change.length || plan || a.name === "Step" || questions.length || !Object.keys(a.input).length ? "" : JSON.stringify(a.input, null, 2)));
+  const who = untrack(() => (a.sub ? "A helper of Claude Code" : agents[s.talk?.agent ?? "claude"].name));
+  const title = $derived(q ? `${who} has a question${questions.length > 1 ? ` · ${n + 1} of ${questions.length}` : ""}` : plan ? `${who} has a plan` : a.name === "Step" ? `${who} asks first: ${does.what}` : `${who} wants to ${does.did.toLowerCase()}${a.name === "Bash" ? " a command" : ` ${does.what}`}`);
 
   function answer(text: string) {
     answers[q.question] = text;

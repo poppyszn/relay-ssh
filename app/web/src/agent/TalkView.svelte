@@ -1,5 +1,6 @@
 <script lang="ts">
   // The conversation itself, while it goes on and once it has ended.
+  import { agents } from "./agents";
   import Mark from "./Mark.svelte";
   import { count } from "../format";
   import { rise } from "../motion";
@@ -10,6 +11,7 @@
   import ToolLine from "./ToolLine.svelte";
   let { talk, frame, now = 0, live = false, original }: { talk: Talk; frame: Frame; now?: number; live?: boolean; original?: () => void } = $props();
 
+  const who = $derived(agents[talk.agent].name);
   const all = $derived(rows(talk.items));
   const STEP = 60; // a long one is drawn from its end, and grows upwards between frames
   let drawn = $state(STEP);
@@ -38,11 +40,11 @@
         {/if}
       </div>
     {:else if r.item.kind === "you"}
-      <section {@attach come}><div class="ui">You · {at(r.item.at)}{#if r.item.sent && live && talk.state === "working"}<span> · waits until Claude Code can read it</span>{/if}</div><div class="said">{r.item.text}</div></section>
+      <section {@attach come}><div class="ui">You · {at(r.item.at)}{#if r.item.sent && live && talk.state === "working"}<span> · waits until {who} can read it</span>{/if}</div><div class="said">{r.item.text}</div></section>
     {:else if r.item.kind === "reply"}
       {@const doc = read(r.item)}{@const before = all[all.length - Math.min(drawn, all.length) + i - 1]}
       <section {@attach come}>
-        {#if !(before && "item" in before && before.item.kind === "reply")}<div class="ui"><Mark of="claude" />Claude Code</div>{/if}
+        {#if !(before && "item" in before && before.item.kind === "reply")}<div class="ui"><Mark of={talk.agent} />{who}</div>{/if}
         {#if doc}<MarkdownView {doc} source={r.item.text.split("\n")} {frame} leave={() => {}} />{:else}<div class="plain">{r.item.text}</div>{/if}
       </section>
     {:else if r.item.kind === "tool"}
@@ -50,7 +52,7 @@
     {:else}
       <div class="note" class:bad={r.item.tone === "bad"} {@attach come}>
         <b>{r.item.title}</b>{#if r.item.text}<span>{r.item.tone === "bad" ? "" : "· "}{r.item.text}</span>{/if}
-        {#if r.item.tone === "bad" && original}<button class="b" onclick={original}>Show Claude Code's screen</button>{/if}
+        {#if r.item.tone === "bad" && original && (talk.agent === "claude" || r.item.own)}<button class="b" onclick={original}>{talk.agent === "claude" ? `Show ${who}'s screen` : `Use ${who}'s own screen`}</button>{/if}
       </div>
     {/if}
   {/each}

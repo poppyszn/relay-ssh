@@ -36,7 +36,7 @@ func agentShellFor(t *testing.T, sh, rc string) *page {
 	if !c.Agent {
 		t.Fatalf("%s can't start an agent", sh)
 	}
-	c.Dir, c.Env = home, append(c.Env, "HOME="+home, "USER=me", "HISTFILE=")
+	c.Hooks, c.Dir, c.Env = true, home, append(c.Env, "HOME="+home, "USER=me", "HISTFILE=")
 	p := run(t, true, c)
 	p.until("\x1b]133;B\a")
 	p.out.Reset()
@@ -115,9 +115,18 @@ func agentRunning(t *testing.T) *agentEnd {
 	})
 	control, _ := dial(t, base, "/control?token="+s.Token(), origin)
 	a := &agentEnd{t: t, s: s, url: "http" + strings.TrimPrefix(base, "ws") + "/agent", heard: make(chan event, 100)}
+	a.listen(control)
+	conn, _ := dial(t, base, "/pty?cols=100&rows=30&tab=1.1&token="+s.Token(), origin)
+	a.tab = &page{t: t, c: conn, ack: true}
+	a.tab.until(".\r\n")
+	a.hook = regexp.MustCompile(`hook=(\w+)\.`).FindStringSubmatch(a.tab.out.String())[1]
+	return a
+}
+
+func (a *agentEnd) listen(control *websocket.Conn) {
 	go func() {
 		for {
-			_, data, err := control.Read(t.Context())
+			_, data, err := control.Read(a.t.Context())
 			if err != nil {
 				return
 			}
@@ -129,11 +138,6 @@ func agentRunning(t *testing.T) *agentEnd {
 			}
 		}
 	}()
-	conn, _ := dial(t, base, "/pty?cols=100&rows=30&tab=1.1&token="+s.Token(), origin)
-	a.tab = &page{t: t, c: conn, ack: true}
-	a.tab.until(".\r\n")
-	a.hook = regexp.MustCompile(`hook=(\w+)\.`).FindStringSubmatch(a.tab.out.String())[1]
-	return a
 }
 
 func (a *agentEnd) post(body string, change func(*http.Request)) (int, string) {

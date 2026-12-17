@@ -1,6 +1,8 @@
 // A conversation with Claude Code, built from what its hooks report. Nothing here reads its screen, and an
-// event that isn't known changes nothing.
-export interface Heard { tab: string; id?: string; gone?: string; event?: Hook }
+// event that isn't known changes nothing. acp.ts makes the same of agents without a screen.
+import type { AgentId } from "./agents";
+
+export interface Heard { tab: string; id?: string; gone?: string; event?: Hook; start?: string /* the folder an agent starts in */; line?: object /* from one without a screen */ }
 export interface Hook {
   hook_event_name: string; session_id?: string; agent_id?: string; cwd?: string; model?: string; permission_mode?: string;
   prompt?: string; source?: string; reason?: string; trigger?: string; message?: string; notification_type?: string;
@@ -14,18 +16,22 @@ export interface Change { type: string; destination?: string; mode?: string; beh
 export interface You { kind: "you"; key: number; text: string; at: number; sent?: boolean /* from here, and not heard back yet */ }
 export interface Reply { kind: "reply"; key: number; id: string; parts: string[]; text: string; done: boolean }
 export interface Tool { kind: "tool"; key: number; id: string; name: string; input: Record<string, any>; state: "running" | "asked" | "done" | "failed" | "denied" | "stopped"; at: number; ended: number; ms: number; result?: any; error: string; steps: number }
-export interface Note { kind: "note"; key: number; tone: "" | "bad"; title: string; text: string }
+export interface Note { kind: "note"; key: number; tone: "" | "bad"; title: string; text: string; own?: boolean /* its own screen helps */ }
 export type Item = You | Reply | Tool | Note;
-export interface Ask { id: string; name: string; input: Record<string, any>; suggestions: Change[]; sub: boolean }
+export interface Ask { id: string; name: string; input: Record<string, any>; suggestions: Change[]; sub: boolean; tool?: string; options?: { id: string; name: string; no: boolean }[] }
+/** Something to choose for the session, such as the model. */
+export interface Choice { id: string; name: string; kind: string; now: string; all: (readonly [string, string])[] }
 
 export interface Talk {
+  agent: AgentId;
   items: Item[]; asks: Ask[];
+  picks?: Choice[]; // only from an agent without a screen
   state: "ready" | "working" | "ended";
   cwd: string; model: string; mode: string;
   elsewhere: string; // what Claude Code asks on its own screen only
   keys: number;
 }
-export const empty: Talk = { items: [], asks: [], state: "ready", cwd: "", model: "", mode: "", elsewhere: "", keys: 0 };
+export const empty: Talk = { agent: "claude", items: [], asks: [], state: "ready", cwd: "", model: "", mode: "", elsewhere: "", keys: 0 };
 
 const LATE = 300; // ms: a reply's text can arrive just after the tool that followed it
 const KEPT = 2_000_000; // characters of one tool's output
@@ -38,7 +44,7 @@ const add = (t: Talk, item: Bare<Item>, at = t.items.length): Talk => ({ ...t, k
 const change = (t: Talk, at: number, more: object): Talk => (at < 0 ? t : { ...t, items: t.items.with(at, { ...t.items[at], ...more } as Item) });
 const note = (t: Talk, title: string, text = "", tone: Note["tone"] = "") => add(t, { kind: "note", tone, title, text });
 /** Nothing runs or waits any more. */
-const settle = (t: Talk, at: number): Talk => ({ ...t, asks: [], elsewhere: "", items: t.items.some(open) ? t.items.map((i) => (open(i) ? { ...i, state: "stopped", ended: at, ms: at - i.at } : i)) : t.items });
+export const settle = (t: Talk, at: number): Talk => ({ ...t, asks: [], elsewhere: "", items: t.items.some(open) ? t.items.map((i) => (open(i) ? { ...i, state: "stopped", ended: at, ms: at - i.at } : i)) : t.items });
 
 export function next(t: Talk, h: Heard, at: number): Talk {
   if (h.gone) return drop(t, h.gone);
@@ -128,7 +134,7 @@ function answeredThere(t: Talk, e: Hook): Talk {
 export function drop(t: Talk, id: string, state: "running" | "denied" = "running"): Talk {
   const ask = t.asks.find((a) => a.id === id);
   if (!ask) return t;
-  const i = ask.sub ? -1 : t.items.findIndex((x) => x.kind === "tool" && x.state === "asked" && x.name === ask.name && same(x.input, ask.input));
+  const i = ask.sub ? -1 : t.items.findIndex((x) => x.kind === "tool" && ask.tool !== undefined ? x.id === ask.tool : x.kind === "tool" && x.state === "asked" && x.name === ask.name && same(x.input, ask.input));
   return { ...change(t, i, { state, ended: Date.now() }), asks: t.asks.filter((a) => a !== ask) };
 }
 /** What was typed here shows at once. Claude Code confirms it when it gets to it. */
@@ -186,6 +192,7 @@ export function tell(x: Pick<Tool, "name" | "input" | "state" | "steps" | "resul
   if (x.name === "ExitPlanMode") return { did: pick("Made", "Made", "Made"), what: "a plan", more: x.state === "denied" ? "kept planning" : "" };
   if (x.name === "TodoWrite") { const l = (i.todos ?? []) as { status: string }[]; return { did: "Updated", what: "the task list", more: l.length ? `${l.filter((t) => t.status === "completed").length} of ${l.length} done` : "" }; }
   if (x.name === "Skill") return { did: pick("Using", "Used", "Use"), what: `the ${i.skill ?? i.command ?? ""} skill`, more: "" };
+  if (x.name === "Step") return { did: "", what: String(i.title ?? ""), more: "" };
   const mcp = /^mcp__(.+?)__(.+)$/.exec(x.name);
   return { did: pick("Using", "Used", "Use"), what: mcp ? `${mcp[2].replace(/_/g, " ")} from ${mcp[1].replace(/_/g, " ")}` : x.name, more: "" };
 }
@@ -260,6 +267,7 @@ export interface Option { label: string; note?: string; decision?: object; type?
 
 /** The choices for a permission question. "No" keeps Claude Code going; Esc stops it, as on its own screen. */
 export function choices(a: Ask, cwd = ""): Option[] {
+  if (a.options) return a.options.map((o) => ({ label: o.name, decision: { option: o.id, behavior: o.no ? "deny" : "allow" } }));
   if (a.name === "ExitPlanMode") {
     const yes = (mode: string) => ({ behavior: "allow", updatedInput: a.input, updatedPermissions: [{ type: "setMode", mode, destination: "session" }] });
     return [{ label: "Yes, and ask before each edit", decision: yes("default") }, { label: "Yes, and accept edits without asking", decision: yes("acceptEdits") }, { label: "No, keep planning", type: "reason" }];
