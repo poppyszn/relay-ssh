@@ -90,6 +90,8 @@ The format settles while item 1 is built. Opening it to others comes after that.
   earlier Relay had (`git show legacy:docs/releasing.md`); and an answer from Anthropic about an app that starts the user's own
   Claude Code (design, section 5).
 - **Touch ID for the vault.** Needs a signed app.
+- **Remote Desktop, in a window of its own.** Saved RDP connections open in a separate window instead of a tab, with the vault
+  filling the password and jump hosts as for SSH. The earlier Relay's working client is on `legacy`, and comes back after a review.
 
 ## Known problems
 
