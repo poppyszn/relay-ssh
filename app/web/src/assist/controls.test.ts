@@ -4,7 +4,7 @@ vi.hoisted(() => {
   Object.assign(globalThis, { matchMedia: () => ({ matches: false, addEventListener() {} }), localStorage: { getItem: () => null, setItem() {} },
     document: { createElement: () => ({ getContext: () => ({ measureText: () => ({ width: 1 }) }) }) } });
 });
-const { controls, tidy } = await import("./controls");
+const { controls, given, tidy } = await import("./controls");
 const { settings } = await import("../settings.svelte");
 
 const all = controls([{ id: "new-tab", title: "New tab" }, { id: "find", title: "Find" }, { id: "quit", title: "Quit" }]);
@@ -37,4 +37,14 @@ test("shortcuts", () => {
   expect(() => of("shortcut:find").read("⌘Q")).toThrow("Quit");
   of("shortcut:find").set(of("shortcut:find").read("⌥⌘F"));
   expect(settings.keys).toEqual({ find: "⌥⌘F" });
+});
+
+test("a value may come as text", () => {
+  expect(given(of("theme"), "light")).toBe("light");
+  expect(given(of("bell"), "off")).toBe("off");
+  expect(given(of("lock_vault_after_minutes"), "14")).toBe(14);
+  expect(given(of("more_contrast"), "true")).toBe(true);
+  expect(given(of("views_off"), "[\"json\"]")).toEqual(["json"]);
+  expect(() => given(of("more_contrast"), "perhaps")).toThrow("true or false");
+  expect(() => given(of("lock_vault_after_minutes"), "9999")).toThrow("0 to 1440");
 });

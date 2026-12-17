@@ -13,6 +13,15 @@ export interface Control {
   set(v: any): void;
 }
 
+/** A value as the assistant gave it: its tool takes text, so a number or a list can come as JSON. */
+export function given(c: Pick<Control, "read">, v: unknown): unknown {
+  try { return c.read(v); } catch (e) {
+    let parsed: unknown;
+    try { parsed = JSON.parse(v as string); } catch { throw e; }
+    return c.read(parsed);
+  }
+}
+
 const bad = (c: string): never => { throw new Error(`That value can't be used. Possible: ${c}`); };
 const one = (all: readonly string[]) => ({ values: all.map((v) => `"${v}"`).join(", "), read: (v: unknown) => (all.includes(v as string) ? v : bad(all.join(", "))) });
 const yes = { values: "true or false", read: (v: unknown) => (typeof v === "boolean" ? v : bad("true or false")) };

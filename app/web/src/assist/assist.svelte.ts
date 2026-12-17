@@ -10,7 +10,7 @@ import type { Connection, Session } from "../session/session.svelte";
 import { agents } from "../agent/agents";
 import { settings, type Helper } from "../settings.svelte";
 import { begins, clip, context, foreign, key, next, told, trouble, type Did, type Event, type Item, type Seen, type Shares } from "./chat";
-import { controls } from "./controls";
+import { controls, given } from "./controls";
 
 export interface Place { place: "mac" | "remote" | "unknown"; doing: string; production: boolean; loose: boolean; reads: boolean; why: string; line: string }
 interface Yes { yes: boolean; command?: string }
@@ -267,6 +267,7 @@ export class Chat {
     const old = input.change ? this.find(String(input.change)) : undefined, c: Connection = { ...(old ?? blank(input.protocol ?? "ssh")) };
     if (old?.production && input.production === false) return no("Only the user can take the production mark off, in the connection's own form.");
     for (const f of ["name", "folder", "protocol", "host", "user", "port", "auth", "key", "forwardAgent", "instance", "region", "awsProfile", "command", "blocks", "production"] as const) if (f in input) (c as any)[f] = input[f];
+    if (input.blocks === "ask") c.blocks = ""; // an empty choice isn't one every model takes
     if ("jump" in input) c.jump = input.jump ? this.find(String(input.jump)).id : "";
     if ("tunnels" in input) c.tunnels = (input.tunnels as any[]).map((t) => ({ type: t.type, listen: String(t.listen), target: t.target ?? "" }));
     const p = await ask<{ run: string; problem: string }>("preview", c);
@@ -295,7 +296,7 @@ export class Chat {
   private async change(name: string, value: unknown): Promise<Result> {
     const c = controls(actions).find((x) => x.name === name);
     if (!c) return no("There is no such setting. get_settings lists them. What the assistant itself may see and do is for the user alone to change, in Settings → Assistant.");
-    const v = c.read(value), was = c.get(), say = (x: unknown) => (x === true ? "on" : x === false ? "off" : Array.isArray(x) ? x.join(", ") || "none" : String(x) || "none");
+    const v = given(c, value), was = c.get(), say = (x: unknown) => (x === true ? "on" : x === false ? "off" : Array.isArray(x) ? x.join(", ") || "none" : String(x) || "none");
     if (JSON.stringify(v) === JSON.stringify(was)) return { text: "It is set to that already." };
     if (c.asks) {
       const a = await this.approve({ why: "Changes a setting", where: "Relay", changes: [[c.title, say(was), say(v)]], action: "Change", strict: false, warn: false });

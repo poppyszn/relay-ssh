@@ -1208,9 +1208,9 @@ const all: Record<string, () => Promise<unknown>> = {
     // Relay itself: looks at once and back, the rest asks, its own limits never.
     await say(call("change_setting", { name: "theme", value: "light" })); await until(() => settings.theme === "light" && has("Changed Theme: light")(), "the theme");
     [...side().querySelectorAll<HTMLElement>(".undo")].at(-1)!.click(); same(settings.theme, theme, "undone");
-    await say(call("change_setting", { name: "lock_vault_after_minutes", value: 0 })); await asks(); must(settings.lockAfter, "changed before the answer"); await sleep(650); press("Escape");
+    await say(call("change_setting", { name: "lock_vault_after_minutes", value: "0" })); await asks(); must(settings.lockAfter, "changed before the answer"); await sleep(650); press("Escape");
     await say(call("change_setting", { name: "readAsk", value: false })); await until(has("for the user alone"), "it may change its own limits");
-    await say(call("save_connection", { name: "made", host: "192.0.2.9", user: "me", folder: "new" })); await asks();
+    await say(call("save_connection", { name: "made", host: "192.0.2.9", user: "me", folder: "new", blocks: "ask" })); await asks();
     must(has("192.0.2.9")() && has("Adds a connection")(), "the card doesn't say what"); await yes(); await until(() => app.connections.some((c) => c.name === "made"), "not saved");
     await say(call("save_connection", { change: "new/made", production: true, port: 2222 })); await yes(); await until(() => app.connections.some((c) => c.name === "made" && c.production && c.port === 2222), "not changed");
     await say(call("save_connection", { change: "made", production: false })); await until(has("Only the user can take the production mark off"), "took the mark off");

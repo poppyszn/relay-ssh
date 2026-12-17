@@ -225,3 +225,33 @@ func TestAnOldAntigravityIsRefused(t *testing.T) {
 		}
 	}
 }
+
+// Gemini's API refuses every message when one tool has a choice that is empty, or a field without a type.
+func TestEveryModelTakesTheTools(t *testing.T) {
+	var look func(at string, v any)
+	look = func(at string, v any) {
+		m, ok := v.(map[string]any)
+		if !ok {
+			return
+		}
+		if m["type"] == nil {
+			t.Errorf("%s has no type", at)
+		}
+		if all, ok := m["enum"].([]any); ok && slices.Contains(all, any("")) {
+			t.Errorf("%s has an empty choice", at)
+		}
+		if fields, ok := m["properties"].(map[string]any); ok {
+			for name, f := range fields {
+				look(at+"."+name, f)
+			}
+		}
+		look(at+"[]", m["items"])
+	}
+	for _, x := range tools {
+		var schema any
+		if err := json.Unmarshal(x.schema(), &schema); err != nil {
+			t.Fatal(err)
+		}
+		look(x.name, schema)
+	}
+}
