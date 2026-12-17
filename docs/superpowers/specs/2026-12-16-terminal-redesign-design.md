@@ -156,7 +156,8 @@ Entries today hold one password per connection. They become:
 - `env`: a variable name and the programs it may be given to, such as `PGPASSWORD` for `psql`.
 
 A prompt entry may name several hosts or a range. It is offered on remote, unverifiable prompts only if
-"Allow on remote hosts" is on for that entry.
+"Allow on remote hosts" is on for that entry. The password that logs in to that same host is shown without it,
+saying it isn't allowed there yet; the card can allow it, and filling still needs ⌘⇧↵.
 
 Existing entries are converted once, after a copy of the old file is kept. The encryption, idle lock and
 "re-enter the master password to reveal" stay as they are.

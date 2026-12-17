@@ -39,6 +39,8 @@ func develop(s *term.Server, c *core, dist fs.FS, page string) string {
 	c.standIn = func(p term.Proc) term.Proc {
 		if len(p.Args) > 1 && strings.HasSuffix(filepath.Dir(p.Args[1]), "testdata/bin") {
 			p.Path, p.Args = p.Args[1], p.Args[1:]
+		} else if len(p.Args) > 0 && strings.HasPrefix(p.Args[0], "stand-in ssh ") { // its shell, once logged in
+			p.Path, p.Args = "/usr/bin/ssh", strings.Fields(p.Args[0])[1:]
 		}
 		return p
 	}

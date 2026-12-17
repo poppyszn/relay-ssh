@@ -39,12 +39,7 @@ func (c *core) whoAsks(f term.Front) (q question, ok bool) {
 	if len(f.Procs) == 0 || f.Procs[0].Path == "" && len(f.Procs) == 1 {
 		return q, false
 	}
-	if c.standIn != nil {
-		f.Procs = slices.Clone(f.Procs)
-		for i, p := range f.Procs {
-			f.Procs[i] = c.standIn(p)
-		}
-	}
+	f.Procs = c.known(f.Procs)
 	parent := map[int]bool{}
 	for _, p := range f.Procs {
 		parent[p.Parent] = true
@@ -98,6 +93,17 @@ func (c *core) whoAsks(f term.Front) (q question, ok bool) {
 	}
 	q.Targets, q.checked = []vault.Target{t}, true
 	return q, true
+}
+
+func (c *core) known(procs []term.Proc) []term.Proc {
+	if c.standIn == nil {
+		return procs
+	}
+	out := make([]term.Proc, len(procs))
+	for i, p := range procs {
+		out[i] = c.standIn(p)
+	}
+	return out
 }
 
 // target reads from a program's own arguments what it connects to.

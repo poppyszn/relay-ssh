@@ -199,7 +199,7 @@ func TestFillingElsewhereNeedsToBeSure(t *testing.T) {
 	// Inside a session on a server nothing can be checked, and only entries that say so are offered.
 	f.front = term.Front{Group: 1, Procs: []term.Proc{proc(1, 0, "/usr/bin/ssh", "web")}}
 	remote := m{"tab": "1", "prompt": 0, "program": "sudo", "hosts": []string{"db-prod-02"}}
-	if got = ask[card](t, c, "prompt", remote); got.Checked || len(got.Fits) != 0 || got.Target != "db-prod-02" {
+	if got = ask[card](t, c, "prompt", remote); got.Checked || len(got.Fits) != 0 || got.Target != "admin@10.20.8.14" {
 		t.Errorf("%+v", got)
 	}
 	e := prompt("sudo", "db-prod-02")
@@ -214,6 +214,27 @@ func TestFillingElsewhereNeedsToBeSure(t *testing.T) {
 	ask[any](t, c, "prompt-fill", m{"tab": "1", "prompt": 0, "id": id, "sure": true})
 	if len(f.filled) != 2 {
 		t.Errorf("%q", f.filled)
+	}
+}
+
+func TestTheLoginPasswordForSudoOnThatServer(t *testing.T) {
+	c, f := vaultCore(t)
+	ask[any](t, c, "vault-create", m{"master": master})
+	id := ask[string](t, c, "vault-save", m{"entry": prompt("ssh", "admin@10.20.8.14"), "secret": "hunter22"})
+	f.front = term.Front{Group: 1, Procs: []term.Proc{proc(1, 0, "/usr/bin/ssh", "web")}}
+	there := m{"tab": "1", "prompt": 0, "program": "sudo", "hosts": []string{"web"}}
+	got := ask[card](t, c, "prompt", there)
+	if len(got.Fits) != 0 || len(got.Others) != 1 || !got.Others[0].Host {
+		t.Fatalf("%+v", got)
+	}
+	ask[any](t, c, "prompt-fill", m{"tab": "1", "prompt": 0, "id": id, "sure": true, "allow": true})
+	if got = ask[card](t, c, "prompt", there); len(got.Fits) != 1 || got.Checked {
+		t.Errorf("sudo isn't allowed there now: %+v", got)
+	}
+	// From that server on to another one, the first one's password is for neither.
+	there["hosts"], there["nested"] = []string{"inner"}, true
+	if got = ask[card](t, c, "prompt", there); len(got.Fits) != 0 || got.Others[0].Host || got.Target != "inner" {
+		t.Errorf("%+v", got)
 	}
 }
 

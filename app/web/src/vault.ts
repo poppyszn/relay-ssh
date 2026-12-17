@@ -40,6 +40,6 @@ const PASSWORD = /(password|passwd|passwort|mot de passe|contraseña|senha|wacht
 const NEVER = /(passphrase|passcode|one.?time|verification|authenticat|\botp\b|\bmfa\b|\b2fa\b|totp|\btoken\b|\bcode\b|\bpin\b|\bduo\b|new password|retype|again)/i;
 
 /** Whether the line before the cursor asks for a password Relay may deal with. */
-export const asksPassword = (line: string) => PASSWORD.test(line) && !NEVER.test(line);
+export const asksPassword = (line: string) => PASSWORD.test(line) && !NEVER.test(line.replace(/^\[sudo: authenticate\]/, "")); // how newer sudos begin
 /** The same for text from another machine, where only the words are there to go by. */
 export const asksRemotely = (line: string) => /[:：]\s*$/.test(line) && line.trim().length < 120 && asksPassword(line);

@@ -118,14 +118,12 @@ type Fit struct {
 
 // Match finds the best use an entry has for a prompt.
 func (e Entry) Match(p Prompt) (best Fit) {
-	if p.Remote && !e.Remote {
-		return
-	}
 	for _, u := range e.Uses {
 		if u.Env != "" {
 			continue
 		}
-		f := Fit{Program: u.Program == p.Program, Host: u.covers(p)}
+		// On a server an entry is only for what it says once it is allowed there. Being for the host still counts.
+		f := Fit{Program: u.Program == p.Program && (!p.Remote || e.Remote), Host: u.covers(p)}
 		f.Moved = f.Program && !p.Remote && u.Path != "" && u.Path != p.Path
 		if f.Program && f.Host {
 			return f
@@ -160,7 +158,8 @@ func (t Target) covers(x Target, program string) bool {
 		}
 		return n
 	}
-	if usual(t.Port) != usual(x.Port) {
+	// A program without ports, such as sudo, is on the host whichever port ssh used to get there.
+	if (x.Port != 0 || ports[program] != 0) && usual(t.Port) != usual(x.Port) {
 		return false
 	}
 	if r, err := netip.ParsePrefix(t.Host); err == nil {
@@ -228,9 +227,12 @@ func (e Entry) clean() (Entry, error) {
 // Allow adds a program and target to an entry's uses, or notes where the program was found.
 func (e Entry) Allow(p Prompt) Entry {
 	e.Uses = slices.Clone(e.Uses)
+	e.Remote = e.Remote || p.Remote
 	for i, u := range e.Uses {
 		if u.Env == "" && u.Program == p.Program && u.covers(p) {
-			e.Uses[i].Path = p.Path
+			if !p.Remote {
+				e.Uses[i].Path = p.Path
+			}
 			return e
 		}
 	}

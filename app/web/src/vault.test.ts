@@ -4,7 +4,7 @@ import { asksPassword, asksRemotely, found, lastUsed, uses, type Entry } from ".
 const entry = (x: Partial<Entry>): Entry => ({ id: "1", name: "Ops", purpose: "", uses: [], remote: false, lastUsed: "0001-01-01T00:00:00Z", ...x });
 
 describe("which lines ask for a password", () => {
-  it.each(["me@10.0.0.1's password: ", "(me@web) Password: ", "[sudo] password for deploy: ", "Password:", "Enter password: ", "Password for user app: ", "Passwort: "])("%s", (l) => expect(asksPassword(l)).toBe(true));
+  it.each(["me@10.0.0.1's password: ", "(me@web) Password: ", "[sudo] password for deploy: ", "Password:", "Enter password: ", "Password for user app: ", "Passwort: ", "[sudo: authenticate] Password: "])("%s", (l) => expect(asksPassword(l)).toBe(true));
   it.each(["Enter passphrase for key '/Users/me/.ssh/id_ed25519': ", "Verification code: ", "(me@web) One-time password (OATH) for me: ", "Password or OTP: ", "Duo passcode: ", "New password: ", "Retype new password: ", "Name: ", "Password + token: "])("not %s", (l) => expect(asksPassword(l)).toBe(false));
   it("needs a colon at the end when only words are there to go by", () => {
     expect(asksRemotely("[sudo] password for me: ")).toBe(true);

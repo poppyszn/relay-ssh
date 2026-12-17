@@ -436,14 +436,18 @@ const all: Record<string, () => Promise<unknown>> = {
     t.declineBlocks();
     const ask = "printf '[sudo] password for me: '; read x; echo \"got ${#x}\"\r";
     t.focus();
-    t.send(ask); await sleep(900);
-    must(!t.card?.open, "offered on a server without leave");
-    t.send("\r"); await until("its end", () => /got 0/.test(live(t, 5)));
-    const e = vault.state.entries[0];
-    await vault.run("vault-save", { entry: { ...e, remote: true, uses: [...e.uses, { program: "sudo", targets: ["locked"] }] }, secret: "" });
+    t.send(ask);
+    await until("the login's entry", () => t.card?.open);
+    must(/haven't allowed it for sudo/.test(says()), says());
+    await sleep(450); press("Enter"); await sleep(100);
+    must(t.card?.open, "Return filled an entry that isn't allowed there");
+    [...document.querySelectorAll<HTMLButtonElement>(".card button")].find((x) => /allow sudo here/.test(x.textContent!))!.click();
+    await until("the first answer", () => /got 11/.test(live(t, 5)));
+    await sleep(900); // it is saved meanwhile
+    t.send("clear\r"); await sleep(300);
     t.send(ask);
     await until("the card for sudo", () => t.card?.open);
-    must(/can't check this prompt/.test(says()), says());
+    must(/can't check this prompt/.test(says()) && /may be used/.test(says()), says());
     await sleep(450); press("Enter"); await sleep(200);
     must(t.card?.open, "Return filled a prompt on a server");
     press("Enter", { metaKey: true, shiftKey: true });

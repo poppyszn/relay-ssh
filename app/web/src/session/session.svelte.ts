@@ -147,12 +147,14 @@ export class Session {
     if (asksPassword(this.lastLine)) await this.lookUp(n);
   }
 
-  private async lookUp(n: number, open = false, program = "", hosts: string[] = []) {
+  private async lookUp(n: number, open = false, program = "", hosts: string[] = [], nested = false) {
     const turn = ++this.lookups;
-    const r = await ask<Card | null>("prompt", { tab: this.tab, prompt: n, program, hosts }).catch(() => null);
+    const r = await ask<Card | null>("prompt", { tab: this.tab, prompt: n, program, hosts, nested }).catch(() => null);
     if (!r || this.prompt !== n || this.gone || turn !== this.lookups) return;
-    const refused = !!r.fits[0] && this.lastFill === `${r.fits[0].id} ${r.program} ${r.target}`;
-    this.card = { ...r, prompt: n, refused, choosing: open && !r.fits.length && !!r.others.length, open: open ? r.locked || r.fits.length + r.others.length > 0 : r.fits.length > 0 || r.locked && r.checked, at: performance.now() };
+    // On a server the password that logs in there is the likely one, so it is shown, with what it isn't for yet.
+    const login = n || r.fits.length ? undefined : r.others.find((o) => o.host), first = r.fits[0] ?? login;
+    const refused = !!first && this.lastFill === `${first.id} ${r.program} ${r.target}`;
+    this.card = { ...r, prompt: n, refused, pick: login, choosing: open && !login && !r.fits.length && !!r.others.length, open: open ? r.locked || r.fits.length + r.others.length > 0 : !!first || r.locked && (r.checked || !n && r.program === "sudo"), at: performance.now() };
     if (this.card.open) this.layoutSoon();
   }
 
@@ -169,10 +171,12 @@ export class Session {
       void this.lookUp(0, false, ...this.remoteAsker(line));
     }, 250);
   }
-  private remoteAsker(line: string): [string, string[]] {
+  private firstHop = ""; // where the ssh typed at this Mac's own prompt went
+  private remoteAsker(line: string): [string, string[], boolean] {
     const c = this.conn, cmd = this.recorder.cur;
     const running = cmd && this.integrated && cmd.kind === "command" && cmd.command !== this.heading && !this.dialled ? program(cmd.command) : "";
-    return [/^\[sudo\]/.test(line) ? "sudo" : running, [this.away, this.dialled, ...(this.away && this.away !== this.name ? [] : [this.name, c?.host ?? "", c?.alias ?? "", c?.instance ?? ""])].filter(Boolean)];
+    const host = this.dialled || this.away, nested = !!host && host !== (this.name || this.firstHop);
+    return [/^\[sudo\b/.test(line) ? "sudo" : running, (nested ? [host] : [host, this.name, c?.host ?? "", c?.alias ?? "", c?.instance ?? ""]).filter(Boolean), nested];
   }
 
   /** Opens the vault's list at the prompt that is there now, or looks again once the vault is open. */
@@ -389,6 +393,7 @@ export class Session {
     if (switches(r.command)) return this.whenPrompted(true, () => this.recorder.cur === r, false);
     this.dialled = dials(r.command);
     if (!this.dialled) return;
+    if (!this.remote && !this.away) this.firstHop = this.dialled;
     this.whenPrompted(settings.blocks[this.consent], () => !!this.dialled && this.recorder.cur === r, false);
   }
 

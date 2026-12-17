@@ -366,12 +366,21 @@ func TestMatch(t *testing.T) {
 	}
 	remote := at("sudo", "10.0.0.1")
 	remote.Remote = true
-	if got := sudo.Match(remote); got != (Fit{}) {
+	if got := sudo.Match(remote); got != (Fit{Host: true}) {
 		t.Errorf("offered on a remote host without leave: %+v", got)
 	}
 	sudo.Remote = true
 	if got := sudo.Match(remote); got != fits {
 		t.Errorf("%+v", got)
+	}
+	login := sshEntry("x", "me@10.0.0.1:2222")
+	remote = at("sudo", "me@10.0.0.1")
+	remote.Remote = true
+	if got := login.Match(remote); got != (Fit{Host: true}) {
+		t.Errorf("the login to this host isn't recognised: %+v", got)
+	}
+	if login = login.Allow(remote); !login.Remote || login.Match(remote) != fits {
+		t.Errorf("allowing sudo there did nothing: %+v", login)
 	}
 	if got := sshEntry("x", "h").Match(Prompt{Program: "ssh"}); got.Host {
 		t.Error("an unknown target matched")

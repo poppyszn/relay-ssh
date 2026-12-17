@@ -64,14 +64,14 @@
       <div><h2>{o.name}</h2><p class="ui">Vault entry · {exact ? "may be used" : "saved"} for {uses(o)} · {lastUsed(o)}</p></div>
       {#if c.refused}<p class="warn">That password wasn't accepted. Trying it again may lock the account.</p>{/if}
       {#if !c.checked}<p class="warn">Relay can't check this prompt: {c.why}. Fill it only if you expected the question.</p>{/if}
-      {#if !exact}<p class="warn">{o.host ? `The host matches but the program doesn't. A different program may need a different password.` : o.program ? "This entry is for another host. Filling it sends that password here." : "This entry is for something else. Filling it sends that password here."}</p>
+      {#if !exact}<p class="warn">{!c.prompt && o.host ? `You use this password on this host, but haven't allowed it for ${c.program || "programs"} there.` : o.host ? `The host matches but the program doesn't. A different program may need a different password.` : o.program ? "This entry is for another host. Filling it sends that password here." : "This entry is for something else. Filling it sends that password here."}</p>
       {:else if o.moved}<p class="warn">This {what} isn't the program file that was used before. That happens after an update, and also when something pretends to be it.</p>{/if}
       <div class="row">
         {#if sure}<button class="b primary" onclick={() => s.fill(o)}>Fill <kbd>↵</kbd></button>
         {:else}
           <button class="b primary" onclick={() => s.closeCard()}>Type it myself <kbd>Esc</kbd></button>
           <button class="b" onclick={() => s.fill(o, true)}>{exact ? "Fill anyway" : "Fill once"} <kbd>⌘⇧↵</kbd></button>
-          {#if c.prompt && c.target && (!exact || o.moved) && !c.refused}<button class="b" onclick={() => s.fill(o, true, true)}>Fill and allow {what} here</button>{/if}
+          {#if c.program && c.target && (!exact || o.moved) && !c.refused}<button class="b" onclick={() => s.fill(o, true, true)}>Fill and allow {what} here</button>{/if}
         {/if}
         {#if all.length > 1}<button class="b" onclick={choose}>Choose another <kbd>⌘↓</kbd></button>{/if}
         {#if sure}<button class="b" onclick={() => s.closeCard()}>Type it myself <kbd>Esc</kbd></button>{/if}

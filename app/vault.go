@@ -129,13 +129,14 @@ func (c *core) prompts(kind string, body json.RawMessage) (any, error) {
 		// For a prompt in a remote session: the program, as the page guesses, and what the session is called.
 		Program string   `json:"program"`
 		Hosts   []string `json:"hosts"`
+		Nested  bool     `json:"nested"` // the session went on from there to Hosts with another ssh
 	}
 	if err := json.Unmarshal(body, &in); err != nil {
 		return nil, err
 	}
 	switch kind {
 	case "prompt":
-		return c.look(in.Tab, in.Prompt, in.Program, in.Hosts)
+		return c.look(in.Tab, in.Prompt, in.Program, in.Hosts, in.Nested)
 	case "prompt-fill":
 		return nil, c.fill(in.Tab, in.Prompt, in.ID, in.Sure, in.Allow)
 	case "prompt-typed":
@@ -165,7 +166,7 @@ type card struct {
 	Others  []offer `json:"others"` // the rest, for “Choose another”
 }
 
-func (c *core) look(tab string, prompt int, program string, hosts []string) (any, error) {
+func (c *core) look(tab string, prompt int, program string, hosts []string, nested bool) (any, error) {
 	f, err := c.terms.Front(tab)
 	if err != nil || f.Prompt != prompt {
 		return nil, err
@@ -178,14 +179,14 @@ func (c *core) look(tab string, prompt int, program string, hosts []string) (any
 		}
 	} else {
 		q = question{Prompt: vault.Prompt{Program: program, Remote: true}, why: "it comes from inside a remote session, where Relay can't see who is asking"}
-		for _, h := range hosts {
-			if t, err := vault.ParseTarget(h); err == nil {
+		if front := c.known(f.Procs); !nested && len(front) == 1 && nameOf(front[0]) == "ssh" {
+			if t, ok := c.target(front[0]); ok {
+				t.Port = 0
 				q.Targets = append(q.Targets, t)
 			}
 		}
-		if len(f.Procs) == 1 && nameOf(f.Procs[0]) == "ssh" {
-			if t, ok := c.target(f.Procs[0]); ok {
-				t.Port = 0
+		for _, h := range hosts {
+			if t, err := vault.ParseTarget(h); err == nil {
 				q.Targets = append(q.Targets, t)
 			}
 		}
