@@ -10,7 +10,7 @@ Nothing here is promised or dated. Each item gets its own design before it is bu
 
 1. **Output you can act on.** A row in a table offers what can be done with it: a container's logs, restart or shell; a pod's
    description; what is using a port. Relay types the real command where it can be seen, and risky ones ask first. No AI.
-   Starts with Docker, `pm2`, Git and ports.
+   Starts with Docker, `pm2`, Git and ports. Each tool is described in a file from the start, the same kind an extension uses.
 2. **Failures that explain themselves.** One key on a failed command asks the connected agent for the cause and a fix that is
    ready to run. Nothing is sent before that key.
 3. **Runbooks.** Finished blocks saved as steps with blanks to fill in, run again here or on another server, with a stop before
@@ -20,11 +20,43 @@ Nothing here is promised or dated. Each item gets its own design before it is bu
 5. **Mission control for agents.** Every agent in every tab in one place: working, finished or waiting, with a notification, its
    question answerable there, and what it changed.
 
+## Extensions
+
+A small file teaches Relay a tool it doesn't know: how to recognise its output, how to read it as a table or log, and what can be
+done with a row. Relay's own tools are described the same way, so nothing is possible for them only.
+
+- **Made by an agent, from an example.** Choose "Make an extension" on a block, or paste output or code, and the connected agent
+  writes the file. Relay tries it on that output and shows the result before it is kept.
+- **A description, not a program.** It can't run code, read files or reach the network. Its actions are commands with blanks, typed
+  where they can be seen, under the same approval rules as any other.
+- Values from output are untrusted: they are quoted as one argument and never read by a shell as part of the command.
+- Readable, and repairable by hand. One from somebody else shows its commands before it is turned on.
+
+The format settles while item 1 is built. Opening it to others comes after that.
+
+## Small, and soon
+
+- **Tell me when it's done.** A notification when a long command ends or fails in a tab that isn't in front.
+- **Pick up where you left off.** Tabs, folders and connections come back after a restart. Commands aren't run again.
+
+## Then
+
+- **Live blocks.** A pinned command refreshes in place and marks what changed. Several side by side make a dashboard. Only commands
+  that read can be pinned.
+- **Compare two runs.** What is different between two runs of a command, or between two servers.
+- **Know before you run.** What a risky command will touch, before it runs: the files, the server, or the tool's own dry run. For
+  what you type and for what an agent proposes.
+- **Project awareness.** A folder's scripts, Make targets and containers, ready to run.
+- **Share a block.** A command and its output as an image or Markdown, with likely secrets hidden.
+- **A memory you can search.** Earlier commands and their output, on every server. Off until it is turned on, encrypted, and easy to
+  wipe. It changes the promise that output is never written to disk, so it needs its own design first.
+
 ## Later
 
 - **T3 Code threads in Relay.** List, open, answer and start threads of the T3 Code that is already running, through its `t3`
   commands and its MCP server. Not through its internal connection, and without bundling its engine. First to find out: whether an
   agent's approvals can be answered from outside.
+- **Answer from your phone.** An agent's question, answered away from the desk. Needs a service outside the Mac.
 - **Codex**, in a tab and in the sidebar. It may come through T3 Code instead.
 - **What a public release needs:** see [releasing.md](releasing.md).
 - **Touch ID for the vault.** Needs a signed app.
