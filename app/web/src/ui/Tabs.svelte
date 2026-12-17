@@ -13,7 +13,7 @@
   });
   let bar: HTMLElement | undefined, before = new Map<Element, number>();
   $effect.pre(() => { void shown; before = places(bar?.querySelectorAll(".tab, .add") ?? []); });
-  $effect(() => { void shown; glide(before); });
+  $effect(() => { void shown; glide(before); before = new Map(); /* or it keeps a closed tab, and all its output */ });
   const rest = $derived(app.tabs.filter((t) => !shown.includes(t)));
   const keys = (i: number) => (i < 8 ? `⌘${i + 1}` : i === app.tabs.length - 1 ? "⌘9" : "");
 </script>
