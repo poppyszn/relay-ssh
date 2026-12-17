@@ -547,6 +547,7 @@ export class Session {
     term.buffer.onBufferChange((b) => {
       this.full = b.type === "alternate";
       page.classList.toggle("full", this.full);
+      this.cover();
       setTimeout(() => { this.fit(); this.layout(); }); // not from inside the parser
     });
     this.events();
@@ -1256,6 +1257,9 @@ export class Session {
     this.layout();
   }
 
+  /** Puts a full-screen program over the part of the page in view: it would lie at the page's top, above that. */
+  private cover() { this.host.style.top = this.full ? `${this.page.scrollTop}px` : ""; }
+
   private leave() {
     if (!this.following) return;
     this.following = false;
@@ -1267,6 +1271,7 @@ export class Session {
   private events() {
     const page = this.page;
     page.addEventListener("scroll", () => {
+      this.cover();
       if (this.full || !this.visible) return;
       const gap = page.scrollHeight - page.clientHeight - page.scrollTop;
       if (gap < 4) this.follow();

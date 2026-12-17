@@ -103,6 +103,8 @@ const all: Record<string, () => Promise<unknown>> = {
       const before = s.recs[0] && text(s.recs[0]), cols = s.term.cols, p = exec(s, cmd);
       await sleep(900);
       must(s.full && $(".host").getBoundingClientRect().height >= page.clientHeight - 1, `${cmd} doesn't fill the tab`);
+      const covers = () => Math.abs($(".host").getBoundingClientRect().top - page.getBoundingClientRect().top) < 1;
+      must(page.scrollTop > 0 && covers(), `${cmd} isn't where the tab is looking`);
       must(s.term.cols > cols, `${cmd} didn't get the full width`);
       await width("700px");
       const b = s.term.buffer.active;
@@ -116,6 +118,19 @@ const all: Record<string, () => Promise<unknown>> = {
       must(page.scrollHeight - page.clientHeight - page.scrollTop < 2, "the prompt is not in view");
       ran.push(cmd.split(" ")[0]);
     }
+    // One that opens while the command before it is shown as a log, as on a server without blocks.
+    const p = exec(s, `for i in {10..59}; do echo "2026-12-17 10:00:$i INFO request $i served"; done; sleep 1; less /etc/services; echo "2026-12-17 10:01:00 INFO done"`);
+    await sleep(800);
+    must($(".rec.viewing"), "the log isn't shown as one");
+    await sleep(1000);
+    must(s.full && Math.abs($(".host").getBoundingClientRect().top - page.getBoundingClientRect().top) < 1, "the log covers the program after it");
+    s.toggleView();
+    await sleep(100);
+    must(Math.abs($(".host").getBoundingClientRect().top - page.getBoundingClientRect().top) < 1, "the original of the log covers the program");
+    s.send("q");
+    await p;
+    await sleep(100);
+    must(page.scrollHeight - page.clientHeight - page.scrollTop < 2, "the prompt is not in view after the log");
     return ran.join(" ");
   },
 
