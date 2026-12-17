@@ -146,6 +146,10 @@ Go moves bytes between the PTY and the page and never reads what they say. The s
 and a view is built only from output that has already been shown, so formatting can't slow the terminal down. The
 [design](docs/superpowers/specs/2026-12-16-terminal-redesign-design.md) explains the decisions.
 
+## Roadmap
+
+What comes next, and what is left out on purpose: [docs/roadmap.md](docs/roadmap.md).
+
 ## Contributing
 
 [CONTRIBUTING.md](CONTRIBUTING.md) has the rules and the checks. Please report security problems privately, as
