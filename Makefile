@@ -1,4 +1,4 @@
-APP := build/Relay-Preview.app
+APP := build/Relay.app
 ifeq ($(shell uname),Darwin)
 export CGO_CFLAGS := -O2 -g -mmacosx-version-min=14.0
 export CGO_LDFLAGS := -O2 -g -mmacosx-version-min=14.0

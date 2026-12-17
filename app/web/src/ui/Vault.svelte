@@ -102,10 +102,6 @@
     {#if view === "create"}
       <h2>Create your vault</h2>
       <p>The vault keeps passwords and secrets encrypted on this Mac. Relay offers them at password prompts and to commands you choose.</p>
-      {#if v.old}
-        <p>The Relay you have installed already has a vault. You can start with a copy of it, under the same master password.</p>
-        <div class="row"><button type="button" class="b" onclick={() => run("vault-adopt", {})}>Use a copy of it</button></div>
-      {/if}
       {@render secret("Master password", master, (x) => (master = x), true)}
       {@render secret("Confirm master password", again, (x) => (again = x))}
     {:else if view === "change"}

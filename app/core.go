@@ -80,7 +80,7 @@ func (c *core) handle(kind string, body json.RawMessage) (any, error) {
 	switch kind {
 	case "connections", "save", "remove", "preview", "choices", "import-list", "import":
 		return c.saved(kind, body)
-	case "vault", "vault-create", "vault-adopt", "vault-unlock", "vault-lock", "vault-change", "vault-reset", "vault-save", "vault-delete", "vault-reveal":
+	case "vault", "vault-create", "vault-unlock", "vault-lock", "vault-change", "vault-reset", "vault-save", "vault-delete", "vault-reveal":
 		return c.secrets(kind, body)
 	case "prompt", "prompt-fill", "prompt-typed", "prompt-save", "prompt-drop", "give", "give-back":
 		return c.prompts(kind, body)
@@ -230,10 +230,6 @@ func (c *core) inShell(argv []string) term.Command {
 	return term.Command{Argv: append(run, argv...), Dir: c.home}
 }
 
-// preview is where the app keeps its data until it replaces the installed one, which would refuse the
-// kinds of connection it doesn't know.
-const preview = ".config/relay-preview"
-
 func newCore() (*core, error) {
 	home, err := os.UserHomeDir()
 	if err != nil {
@@ -248,12 +244,10 @@ func newCore() (*core, error) {
 		c.shell = "/bin/sh"
 	}
 	c.tools = c.shell
-	if root := os.Getenv("RELAY_SSH_HOME"); root != "" {
-		c.user, c.book.Paths = root, paths.New(root)
-	} else {
-		c.book = connections.Book{Paths: paths.New(filepath.Join(home, preview)), From: paths.New(home).StoreFile}
+	if root := os.Getenv("RELAY_SSH_HOME"); root != "" { // somewhere else, for the checks
+		c.user = root
 	}
-	c.book.Include = c.book.Paths.Root == home
+	c.book = connections.Book{Paths: paths.New(c.user), Include: c.user == home}
 	c.sshSettings = askSSH(home)
 	c.shellEnv = c.askShell
 	c.later = func(f func()) { go f() }

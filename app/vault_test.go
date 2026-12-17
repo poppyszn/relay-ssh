@@ -3,13 +3,9 @@ package main
 import (
 	"encoding/json"
 	"errors"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
-	"github.com/poppyszn/relay-ssh/internal/connections"
-	"github.com/poppyszn/relay-ssh/internal/paths"
 	"github.com/poppyszn/relay-ssh/internal/term"
 	"github.com/poppyszn/relay-ssh/internal/vault"
 )
@@ -296,33 +292,5 @@ func TestGiving(t *testing.T) {
 	f.front = at(proc(1, 0, "/usr/bin/ssh", "web"))
 	if got := ask[card](t, c, "prompt", m{"tab": "1", "prompt": 1}); len(got.Others) != 0 {
 		t.Error("a secret for commands was offered at a prompt")
-	}
-}
-
-func TestStartingFromTheInstalledAppsVault(t *testing.T) {
-	old, _ := vaultCore(t)
-	ask[any](t, old, "vault-create", m{"master": master})
-	ask[string](t, old, "vault-save", m{"entry": prompt("ssh", "10.0.0.1"), "secret": "hunter22"})
-	from := filepath.Join(filepath.Dir(old.book.Paths.StoreFile), "vault.age")
-	before, _ := os.ReadFile(from)
-
-	c, _ := vaultCore(t)
-	c.book = connections.Book{Paths: paths.New(t.TempDir()), From: old.book.Paths.StoreFile}
-	c.openVault(func() {}, vault.WithWork(8))
-	type status struct{ Exists, Old, Unlocked bool }
-	if got := ask[status](t, c, "vault", nil); got.Exists || !got.Old {
-		t.Errorf("%+v", got)
-	}
-	ask[any](t, c, "vault-adopt", nil)
-	ask[any](t, c, "vault-unlock", m{"master": master})
-	if got := ask[status](t, c, "vault", nil); !got.Unlocked || got.Old {
-		t.Errorf("%+v", got)
-	}
-	if _, err := try[any](t, c, "vault-reset", m{"text": "yes"}); err == nil {
-		t.Error("reset without the words")
-	}
-	ask[any](t, c, "vault-reset", m{"text": "reset vault"})
-	if after, _ := os.ReadFile(from); string(after) != string(before) {
-		t.Error("the installed app's vault was changed")
 	}
 }

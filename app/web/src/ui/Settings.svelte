@@ -205,14 +205,14 @@
           {:else}<p>Nothing matches “{text.trim()}”</p>{/each}
         </div>
       {:else}
-        <div class="row"><h3>Version</h3><div><span>Relay Preview {about?.version}{about?.commit ? ` (${about.commit})` : ""}</span><small>This preview doesn't update itself. Build the newest one to get changes.</small></div></div>
+        <div class="row"><h3>Version</h3><div><span>Relay {about?.version}{about?.commit ? ` (${about.commit})` : ""}</span><small>Relay doesn't update itself yet. Build the newest one to get changes.</small></div></div>
         <div class="row"><h3>Your data</h3><div><span>{plural(app.connections.length, "connection")} in a file you can read and edit, and {vault.state.exists ? "a vault only your master password opens" : "no vault"}</span><small>Relay has no account and sends nothing anywhere. Your own tools make the connections.</small></div></div>
         <div class="row"><h3>Licence</h3><div><span>MIT</span><small>The Geist fonts come under the SIL Open Font License.</small></div></div>
       {/if}
     </div>{/key}
     <footer>
       <svg viewBox="0 0 80 96" aria-hidden="true"><path d="M0 0h40v8h-40z" /><path d="M0 96V40Q0 24 16 24H80V40H16V96z" /></svg>
-      <span>Relay</span><span class="v">{about ? `Preview ${about.version}` : ""}</span>
+      <span>Relay</span><span class="v">{about ? about.version : ""}</span>
     </footer>
   </div>
 </section>

@@ -278,7 +278,7 @@ func TestOldVaultsAreConvertedOnceAndKept(t *testing.T) {
 		}
 		return "win", ""
 	}
-	if err := v.Adopt(from); err != nil {
+	if err := v.Adopt(before); err != nil {
 		t.Fatal(err)
 	}
 	if err := v.Unlock(master); err != nil {

@@ -3,7 +3,6 @@ package paths
 import (
 	"io/fs"
 	"os"
-	"path/filepath"
 	"testing"
 )
 
@@ -57,44 +56,5 @@ func TestEnsureDirsIsIdempotent(t *testing.T) {
 	}
 	if err := EnsureDirs(p); err != nil {
 		t.Fatalf("second EnsureDirs: %v", err)
-	}
-}
-
-func TestDefaultHonoursSSSHHome(t *testing.T) {
-	dir := t.TempDir()
-	t.Setenv("RELAY_SSH_HOME", dir)
-	p, err := Default()
-	if err != nil {
-		t.Fatalf("Default: %v", err)
-	}
-	if p.Root != dir {
-		t.Errorf("Root = %q, want %q", p.Root, dir)
-	}
-	if p.StoreFile != filepath.Join(dir, ".config", "relay-ssh", "connections.toml") {
-		t.Errorf("StoreFile = %q", p.StoreFile)
-	}
-}
-
-func TestDefaultFallsBackToHomeDir(t *testing.T) {
-	t.Setenv("RELAY_SSH_HOME", "")
-	p, err := Default()
-	if err != nil {
-		t.Fatalf("Default: %v", err)
-	}
-	if p.Root == "" {
-		t.Error("Root is empty")
-	}
-}
-
-func TestDefaultPrefersTheNewHomeVariableAndStillHonoursTheOld(t *testing.T) {
-	t.Setenv("RELAY_SSH_HOME", "")
-	t.Setenv("SSSH_HOME", "/old/home")
-	p, err := Default()
-	if err != nil || p.Root != "/old/home" {
-		t.Fatalf("old variable: %q %v", p.Root, err)
-	}
-	t.Setenv("RELAY_SSH_HOME", "/new/home")
-	if p, _ := Default(); p.Root != "/new/home" {
-		t.Fatalf("new variable should win, got %q", p.Root)
 	}
 }

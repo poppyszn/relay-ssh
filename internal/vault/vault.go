@@ -124,17 +124,8 @@ func (v *Vault) Create(master string) error {
 	return nil
 }
 
-// Adopt starts this vault as a copy of another one, which is only read. Its master password opens it.
-func (v *Vault) Adopt(from string) error {
-	data, err := os.ReadFile(from)
-	if err != nil {
-		return err
-	}
-	return v.AdoptFile(data)
-}
-
-// AdoptFile is Adopt for a vault that came in a backup.
-func (v *Vault) AdoptFile(data []byte) error {
+// Adopt starts this vault as a copy of another one, such as the one in a backup. Its master password opens it.
+func (v *Vault) Adopt(data []byte) error {
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	if _, err := os.Stat(v.path); err == nil {

@@ -2,9 +2,8 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-	<!-- A name and identifier of its own until the switch, so it can sit next to the current app. -->
-	<key>CFBundleName</key><string>Relay Preview</string>
-	<key>CFBundleIdentifier</key><string>io.github.poppyszn.relay-preview</string>
+	<key>CFBundleName</key><string>Relay</string>
+	<key>CFBundleIdentifier</key><string>io.github.poppyszn.relay</string>
 	<key>CFBundleExecutable</key><string>relay</string>
 	<key>CFBundleIconFile</key><string>icons</string>
 	<key>CFBundlePackageType</key><string>APPL</string>

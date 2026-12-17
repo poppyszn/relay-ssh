@@ -5,8 +5,6 @@ package connections
 import (
 	"errors"
 	"fmt"
-	"io/fs"
-	"os"
 	"strings"
 
 	"github.com/poppyszn/relay-ssh/internal/config"
@@ -19,24 +17,9 @@ type Book struct {
 	Paths paths.Paths
 	// Include says ssh reads its config from the same home, so typing `ssh name` should work too.
 	Include bool
-	// From is another connections.toml to start out with while this one doesn't exist. It is only read.
-	From string
 }
 
-// Load reads the connections, the first time from the file to start out with.
-func (b Book) Load() (config.Store, error) {
-	if _, err := os.Stat(b.Paths.StoreFile); b.From == "" || !errors.Is(err, fs.ErrNotExist) {
-		return config.Load(b.Paths.StoreFile)
-	}
-	s, err := config.Load(b.From)
-	if err != nil || len(s.Profiles) == 0 {
-		return s, err
-	}
-	if err := b.write(s); err != nil {
-		return config.Store{}, err
-	}
-	return config.Load(b.Paths.StoreFile)
-}
+func (b Book) Load() (config.Store, error) { return config.Load(b.Paths.StoreFile) }
 
 // write saves the store and the ssh config that follows from it.
 func (b Book) write(s config.Store) error {

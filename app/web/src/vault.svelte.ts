@@ -4,7 +4,7 @@ import { ask } from "./control";
 import type { Entry, VaultState } from "./vault";
 
 class Vault {
-  state: VaultState = $state.raw({ exists: false, unlocked: false, wait: 0, old: false, entries: [] });
+  state: VaultState = $state.raw({ exists: false, unlocked: false, wait: 0, entries: [] });
   known = $state(false); // it has been asked for at least once
   editing: Entry | undefined = $state.raw(); // in the sidebar's form; without an id it is new
   deleting: Entry | undefined = $state.raw();

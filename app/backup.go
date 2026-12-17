@@ -345,7 +345,7 @@ func (c *core) restoreDo(choices map[string]connections.Choice, withVault bool) 
 		return out, nil
 	}
 	out.Vault = "placed"
-	if err = c.vault.AdoptFile(set.Vault); errors.Is(err, vault.ErrExists) {
+	if err = c.vault.Adopt(set.Vault); errors.Is(err, vault.ErrExists) {
 		out.Vault, err = "waiting", fsutil.WriteFile(c.waiting(), set.Vault, 0o600)
 	}
 	if err != nil {

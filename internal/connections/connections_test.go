@@ -86,28 +86,6 @@ func TestARefusedSaveChangesNothing(t *testing.T) {
 }
 func second(_ config.Profile, err error) error { return err }
 
-func TestStartingFromAnotherFile(t *testing.T) {
-	old, b := book(t), book(t)
-	if _, err := old.Save("", ssh("a")); err != nil {
-		t.Fatal(err)
-	}
-	before := read(t, old.Paths.StoreFile)
-	b.From = old.Paths.StoreFile
-	s, err := b.Load()
-	if err != nil || len(s.Profiles) != 1 {
-		t.Fatalf("started with %+v, %v", s, err)
-	}
-	if err := b.Remove(s.Profiles[0].ID); err != nil {
-		t.Fatal(err)
-	}
-	if s, err = b.Load(); err != nil || len(s.Profiles) != 0 {
-		t.Errorf("a deleted connection came back: %+v, %v", s, err)
-	}
-	if read(t, old.Paths.StoreFile) != before {
-		t.Error("the file it started from was changed")
-	}
-}
-
 const sample = `# >>> relay-ssh managed block >>>
 Include ~/.ssh/relay-ssh.d/config
 # <<< relay-ssh managed block <<<

@@ -5,7 +5,7 @@ export interface Use { program?: string; path?: string; targets?: string[]; env?
 export interface Entry { id: string; name: string; purpose: string; uses: Use[]; remote: boolean; lastUsed: string }
 /** An entry at a prompt, and how well it suits it. */
 export interface Offer extends Entry { program: boolean; host: boolean; moved: boolean }
-export interface VaultState { exists: boolean; unlocked: boolean; wait: number; old: boolean; waiting?: boolean; entries: Entry[] }
+export interface VaultState { exists: boolean; unlocked: boolean; wait: number; waiting?: boolean; entries: Entry[] }
 
 export const here = (target: string) => (target === "localhost" ? "this Mac" : target);
 const list = (words: string[]) => (words.length < 3 ? words.join(" and ") : `${words.slice(0, 2).join(", ")} and ${words.length - 2} more`);

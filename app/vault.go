@@ -62,18 +62,6 @@ func (c *core) openVault(locked func(), opts ...vault.Option) {
 	}
 }
 
-// oldVault is the installed app's, if this app has none yet.
-func (c *core) oldVault() string {
-	if c.book.From == "" || c.vault.Status().Exists {
-		return ""
-	}
-	path := filepath.Join(filepath.Dir(c.book.From), "vault.age")
-	if _, err := os.Stat(path); err != nil {
-		return ""
-	}
-	return path
-}
-
 // secrets answers everything about the vault. No answer holds a secret, except the one to vault-reveal.
 func (c *core) secrets(kind string, body json.RawMessage) (any, error) {
 	var in struct {
@@ -93,14 +81,11 @@ func (c *core) secrets(kind string, body json.RawMessage) (any, error) {
 		_, none := os.Stat(c.waiting())
 		return struct {
 			vault.Status
-			Old     bool          `json:"old"`     // the installed app has one to start from
 			Waiting bool          `json:"waiting"` // one from a backup hasn't been merged
 			Entries []vault.Entry `json:"entries"`
-		}{c.vault.Status(), c.oldVault() != "", none == nil, append([]vault.Entry{}, entries...)}, nil
+		}{c.vault.Status(), none == nil, append([]vault.Entry{}, entries...)}, nil
 	case "vault-create":
 		return nil, c.vault.Create(in.Master)
-	case "vault-adopt":
-		return nil, c.vault.Adopt(c.oldVault())
 	case "vault-unlock":
 		return nil, c.vault.Unlock(in.Master)
 	case "vault-lock":
