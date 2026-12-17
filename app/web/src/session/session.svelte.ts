@@ -27,6 +27,7 @@ export interface Connection {
   id: string; name: string; alias: string; run: string; folder: string; protocol: string;
   host: string; user: string; port: number; auth: string; key: string; jump: string; forwardAgent: boolean; tunnels: Tunnel[];
   instance: string; region: string; awsProfile: string; command: string; blocks: string;
+  restored: string; // the backup a command came from, until it was checked
 }
 export type Target = { kind: "local" } | { kind: "saved"; conn: Connection } | { kind: "signin"; conn: Connection } | { kind: "host"; host: string };
 interface View { el: HTMLElement; cap: HTMLElement; chunks: HTMLElement[] }

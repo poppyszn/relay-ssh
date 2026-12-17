@@ -397,7 +397,24 @@ at a prompt, saving what was typed, and a secret for one command.
 - Left for the settings window (part 4): how long before it locks. It is 15 minutes, and when the Mac sleeps or its
   screen locks. No Touch ID.
 
-Next: backup and restore (with the question before a restored command runs, 4k), then settings.
+Backup and restore (part 3 of 4): one `.relay` file, the four steps of a restore, merging a vault, and the question
+before a restored command runs for the first time.
+
+- The file is a gzipped tar encrypted with age, like the old ones, plus a note with the date and version. Old backups
+  open, also the oldest, which weren't encrypted; the screen then says so.
+- A restored copy is called `name-restored`: a connection's name can't hold spaces or brackets.
+- Connections are matched by folder and name, then by id, so one that was renamed since is recognised. One that is
+  exactly the same is left alone and not asked about.
+- A key is never overwritten. Another key with the same name comes in as `name-restored`, and its connections follow.
+- With no vault on this Mac, the one in the backup becomes it. Otherwise it waits, still locked, until it is merged.
+  Merging only adds: an entry whose secret differs comes in beside mine.
+- The mark on a restored command is `restored` in `connections.toml`. Go refuses to run it until the command that was
+  shown is accepted, or the connection is saved from its form.
+- Scheduled backups (8d) belong to the settings window.
+
+The app has the new brand's preview icon. The final icon comes with the switch.
+
+Next: settings.
 
 ### Asked for since
 

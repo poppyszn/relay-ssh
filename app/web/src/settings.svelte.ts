@@ -12,10 +12,11 @@ export interface Settings {
   offerSave: boolean; // offer to keep a password that was typed and worked
   neverSave: Record<string, boolean>; // "ssh me@host": not to be asked about again
   folded: Record<string, boolean>; // folders closed in the sidebar
+  lastBackup: number; // when one was last made here; 0 is never
 }
 
 const KEY = "relay.settings";
-const defaults: Settings = { theme: "system", scale: 1, keepPrompt: false, welcomed: false, views: true, original: {}, blocks: {}, folded: {}, offerFill: true, offerSave: true, neverSave: {} };
+const defaults: Settings = { theme: "system", scale: 1, keepPrompt: false, welcomed: false, views: true, original: {}, blocks: {}, folded: {}, offerFill: true, offerSave: true, neverSave: {}, lastBackup: 0 };
 function load(): Settings {
   try { return { ...defaults, ...JSON.parse(localStorage.getItem(KEY) ?? "{}") }; } catch { return { ...defaults }; }
 }

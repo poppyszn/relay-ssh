@@ -1,6 +1,7 @@
 // The window: its tabs, what each is called, and every action a menu item or shortcut can name.
 import { ask } from "./control";
 import { blank } from "./connections";
+import { day, type Chosen } from "./backup";
 import { base, elapsed } from "./format";
 import { Session, type Connection, type Target } from "./session/session.svelte";
 import { save, settings, zoom } from "./settings.svelte";
@@ -20,6 +21,10 @@ class App {
   editing: Connection | undefined = $state.raw(); // in the sidebar's form; without an id it is new
   deleting: Connection | undefined = $state.raw();
   importing = $state(false);
+  backing = $state(false);
+  restoring: Chosen | undefined = $state.raw(); // the file that was chosen
+  merging = $state(false); // a vault that came in a backup
+  checking: Connection | undefined = $state.raw(); // a restored command, before it runs the first time
   missing: string[] = $state.raw([]); // programs a saved connection needs that aren't installed
   private checked = new Map<string, Promise<void>>();
   problem = $state(""); // why the connections couldn't be read
@@ -34,6 +39,22 @@ class App {
     this.tabs = [...this.tabs.slice(0, at + 1), s, ...this.tabs.slice(at + 1)];
     this.select(s);
     return s;
+  }
+
+  /** Opens a saved connection. A command from a backup is shown first, and Go refuses to run it until then. */
+  connect(c: Connection) {
+    if (c.restored) this.checking = c; else this.open({ kind: "saved", conn: c });
+  }
+  async trust(c: Connection) {
+    this.checking = undefined;
+    try { await ask("trust", { id: c.id, command: c.command }); await this.load(); this.open({ kind: "saved", conn: { ...c, restored: "" } }); }
+    catch (e) { this.current?.say((e as Error).message); void this.load(); }
+  }
+
+  async restore() {
+    if (this.restoring || this.covered) return;
+    try { this.restoring = (await ask<Chosen | null>("restore-choose", {})) ?? undefined; }
+    catch (e) { this.current?.say(`That file can't be opened: ${(e as Error).message}`); }
   }
 
   select(s: Session | undefined) {
@@ -112,14 +133,14 @@ class App {
   }
 
   /** Something in front is waiting for an answer, so keys aren't for the session. */
-  get covered() { return !!(this.overlay || this.closing || this.quitting || this.finding || this.deleting || this.importing || vault.deleting || vault.resetting); }
+  get covered() { return !!(this.overlay || this.closing || this.quitting || this.finding || this.deleting || this.importing || this.backing || this.restoring || this.merging || this.checking || vault.deleting || vault.resetting); }
 
   show(o: typeof this.overlay) {
     if (o === "open") void this.load();
     this.overlay = this.overlay === o ? "" : o;
     if (!this.overlay) this.current?.focus();
   }
-  dismiss() { const side = !!(this.deleting || vault.deleting || vault.resetting); vault.deleting = undefined; vault.resetting = false; this.overlay = ""; this.closing = this.deleting = undefined; this.quitting = this.importing = false; if (!side) this.current?.focus(); }
+  dismiss() { const side = !!(this.deleting || this.merging || this.checking || vault.deleting || vault.resetting); vault.deleting = undefined; vault.resetting = false; this.overlay = ""; this.closing = this.deleting = undefined; this.quitting = this.importing = this.backing = this.merging = false; this.checking = undefined; if (this.restoring) { this.restoring = undefined; void ask("restore-close", {}); } if (!side) this.current?.focus(); }
   stopFinding() { this.finding = false; this.current?.endFind(); }
 
   do(id: string) {
@@ -146,6 +167,8 @@ class App {
       case "offer-save-reset": settings.neverSave = {}; save(); break;
       case "new-connection": if (this.sidebar && this.side === "vault" && vault.state.unlocked) this.do("new-entry"); else if (!this.editing) this.edit(); break;
       case "import": this.overlay = ""; this.importing = true; break;
+      case "backup": if (!this.covered || this.overlay) { this.overlay = ""; this.backing = true; } break;
+      case "restore": this.overlay = ""; void this.restore(); break;
       case "palette": this.show("palette"); break;
       case "shortcuts": this.show("shortcuts"); break;
       case "find": this.finding = true; break;
@@ -213,6 +236,8 @@ export const actions: { id: string; title: string; keys: string; group: string; 
   { group: "Window", id: "vault", title: "Vault", keys: "⌥⌘3" },
   { group: "Window", id: "new-connection", title: "New connection, or vault entry", keys: "⌘N" },
   { group: "Window", id: "import", title: "Import from ~/.ssh/config", keys: "" },
+  { group: "Window", id: "backup", title: "Back up connections, keys and vault", keys: "", note: () => (settings.lastBackup ? `last ${day(settings.lastBackup)}` : "") },
+  { group: "Window", id: "restore", title: "Restore from a backup", keys: "" },
   { group: "Window", id: "palette", title: "Command palette", keys: "⌘⇧P" },
   { group: "Window", id: "shortcuts", title: "Keyboard shortcuts", keys: "⌘/" },
   { group: "Window", id: "zoom-in", title: "Larger text", keys: "⌘+" },

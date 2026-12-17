@@ -2,6 +2,9 @@
   import { app, label } from "../app.svelte";
   import { elapsed, plural } from "../format";
   import { isLight, settings } from "../settings.svelte";
+  import Backup from "./Backup.svelte";
+  import MergeVault from "./MergeVault.svelte";
+  import Restore from "./Restore.svelte";
   import Dialog from "./Dialog.svelte";
   import Import from "./Import.svelte";
   import Sidebar from "./Sidebar.svelte";
@@ -27,7 +30,7 @@
   app.open();
   void app.load();
   void vault.load();
-  let reset = $state("");
+  let reset = $state(""), merge: MergeVault | undefined = $state();
   $effect(() => { if (!vault.resetting) reset = ""; });
 </script>
 
@@ -69,6 +72,25 @@
   </Dialog>
 {:else if app.importing}
   <Import />
+{:else if app.backing}
+  <Backup />
+{:else if app.restoring}
+  <Restore start={app.restoring} />
+{:else if app.merging}
+  <Dialog title="Merge the vault from your backup" action="Merge vault entries" keys="↵" confirm={() => void merge?.go()} close="Later">
+    {#snippet more()}<button class="b" onclick={async () => { await vault.run("vault-merge-drop").catch(() => {}); app.dismiss(); }}>Discard it</button>{/snippet}
+    <div class="steps">
+      <p>Its entries are added to your vault. Nothing in your vault changes. Discarding it leaves the backup file as it is.</p>
+      <MergeVault bind:this={merge} done={(w) => { app.dismiss(); app.current?.say(w); }} />
+    </div>
+  </Dialog>
+{:else if app.checking}
+  {@const c = app.checking}
+  <Dialog title="Run this restored command?" action="Run" keys="⌘↵" confirm={() => app.trust(c)}>
+    {#snippet more()}<button class="b" onclick={() => { app.dismiss(); app.edit(c); }}>Edit first</button>{/snippet}
+    <p>{c.name} came from the backup {c.restored} and hasn't been run since. Check the command before Relay runs it.</p>
+    <pre class="what">{c.command}</pre>
+  </Dialog>
 {/if}
 {#if app.closing}
   {@const s = app.closing}
@@ -94,6 +116,7 @@
   label { display: flex; flex-direction: column; gap: 4px; }
   label input { all: unset; background: var(--bg); border-radius: 4px; padding: 6px 10px; font: 400 13px/20px var(--mono); color: var(--text); user-select: text; -webkit-user-select: text; }
   label input:focus { outline: 1px solid var(--accent); }
+  .what { margin: 0; background: var(--bg); border-radius: 4px; padding: 8px 12px; font: 400 13px/20px var(--mono); color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 40vh; overflow-y: auto; }
   .busy { display: flex; gap: 12px; color: var(--text); }
   .busy code { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .busy .name { flex: none; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

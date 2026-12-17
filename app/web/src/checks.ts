@@ -1,6 +1,7 @@
 // Drives the real window and a real shell (developer builds only): make checks. Unit tests cover the
 // rules; this covers what only a running web view can show, such as speed, scrolling and drawing.
 import { app } from "./app.svelte";
+import { blank } from "./connections";
 import { ask } from "./control";
 import { vault } from "./vault.svelte";
 import type { Rec } from "./session/recorder";
@@ -512,6 +513,97 @@ const all: Record<string, () => Promise<unknown>> = {
     press("Backspace", { metaKey: true });
     await until("the reset", () => !vault.state.exists);
     app.do("sidebar");
+  },
+
+  async backup() {
+    const until = async (what: string, ok: () => unknown) => { for (const end = Date.now() + 10000; !ok(); await sleep(20)) must(Date.now() < end, `never: ${what}: ${says()}`); };
+    const says = () => document.querySelector(".dialog")?.textContent ?? "";
+    const set = (i: HTMLInputElement | HTMLSelectElement, v: string) => { must(i, "no field"); i.value = v; i.dispatchEvent(new Event(i.tagName === "SELECT" ? "change" : "input", { bubbles: true })); };
+    const passwords = (...values: string[]) => document.querySelectorAll<HTMLInputElement>(".dialog input[type=password]").forEach((i, n) => { if (values[n] !== undefined) set(i, values[n]); });
+    const press = (key: string, mod: KeyboardEventInit = {}, at: Element = document.activeElement!) => at.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...mod }));
+    const button = (label: string) => [...document.querySelectorAll<HTMLButtonElement>(".dialog button")].find((b) => b.textContent!.trim().startsWith(label))!;
+    const master = "correct horse battery", pass = "a long backup passphrase";
+
+    const s = await fresh();
+    await exec(s, "mkdir -p $RELAY_SSH_HOME/.ssh/relay-ssh.d/keys; echo 'PRIVATE KEY 1' > $RELAY_SSH_HOME/.ssh/relay-ssh.d/keys/deploy");
+    const keep = (name: string, more: object) => ask<string>("save", { ...blank(), name, ...more });
+    const web = await keep("b-web", { host: "b1", user: "me", auth: "key", key: "deploy" });
+    const gate = await keep("b-gate", { host: "b2", user: "me" });
+    const tool = await keep("b-tool", { ...blank("command"), name: "b-tool", command: "PS1='tool$ ' bash --norc -i" });
+    await vault.load();
+    if (vault.state.exists) await vault.run("vault-reset", { text: "reset vault" });
+    await vault.run("vault-create", { master });
+    await vault.run("vault-save", { entry: { name: "kept", uses: [{ program: "ssh", targets: ["me@b1"] }] }, secret: "one" });
+
+    // A backup needs a passphrase typed twice, and says where it went.
+    app.do("backup");
+    await until("the contents", () => /SSH key Relay manages/.test(says()));
+    must(/deploy/.test(says()) && /Vault, 1 entry/.test(says()), says());
+    await until("the keyboard in the passphrase", () => document.activeElement?.matches(".dialog input[type=password]"));
+    passwords("short", "short"); press("Enter", { metaKey: true }); await sleep(50);
+    must(/at least 12/.test(says()), "a short passphrase was accepted");
+    passwords(pass, pass + "x"); press("Enter", { metaKey: true }); await sleep(50);
+    must(/don't match/.test(says()), "two different passphrases were accepted");
+    passwords(pass, pass); button("Choose").click();
+    await until("the chosen place", () => /chosen-relay-backup/.test(says()));
+    press("Enter", { metaKey: true });
+    await until("the backup", () => !app.backing);
+    must(/Backup saved to .*chosen-/.test(s.notice), `it says ${s.notice}`);
+
+    // Since then one changed, one went, and the vault has a new master password and one entry less.
+    await ask("save", { ...app.connections.find((c) => c.id === gate), ...blank(), id: gate, name: "b-gate", host: "changed", user: "me" });
+    await ask("save", { ...blank(), id: web, name: "b-web", host: "changed", user: "me" });
+    await ask("remove", tool);
+    await app.load();
+    await vault.run("vault-delete", { id: vault.state.entries[0].id });
+    await vault.run("vault-change", { old: master, master: "another master password" });
+    await vault.run("vault-lock");
+
+    app.do("restore");
+    await until("the question", () => document.activeElement?.matches(".dialog input[type=password]"));
+    passwords("not the passphrase"); await sleep(20); press("Enter");
+    await until("the refusal", () => /doesn't open this backup/.test(says()));
+    passwords(pass); await sleep(20); press("Enter");
+    await until("the contents", () => document.querySelectorAll(".dialog select").length === 2);
+    same([...document.querySelectorAll<HTMLSelectElement>(".dialog select")].map((x) => x.value), ["both", "both"], "what happens without a choice");
+    const pick = [...document.querySelectorAll(".dialog .pick")].find((x) => /b-gate/.test(x.textContent!))!.querySelector("select")!;
+    set(pick, "replace"); await sleep(20);
+    press("Enter", { metaKey: true }); await sleep(100);
+    must(!/Restore complete/.test(says()), "⌘↵ alone restored");
+    press("Enter", { metaKey: true, shiftKey: true });
+    await until("the result", () => /Restore complete/.test(says()));
+    must(/b-web-restored/.test(says()) && /1 replaced: b-gate/.test(says()) && /commands? need a check/.test(says()), says());
+    const now = (name: string) => app.connections.find((c) => c.name === name)!;
+    same([now("b-web").host, now("b-web-restored").host, now("b-gate").host, now("b-tool").restored.slice(0, 6)], ["changed", "b1", "b2", "chosen"], "the connections");
+
+    // The vault in it has its own master password, and mine is locked.
+    await until("both fields", () => document.querySelectorAll(".dialog input[type=password]").length === 2);
+    passwords(master, "another master password"); await sleep(20); press("Enter", {}, document.querySelector(".dialog input")!);
+    await until("the merge", () => /1 entry added to your vault/.test(says()));
+    press("Escape"); await sleep(50);
+    must(!app.covered, "the dialog is still there");
+    same(vault.state.entries.map((e) => e.name), ["kept"], "the entries");
+
+    // A command that came from a backup is shown before it runs, and only the first time.
+    const tabs = app.tabs.length;
+    app.connect(now("b-tool")); await sleep(60);
+    must(app.tabs.length === tabs && /bash --norc/.test(says()), "a restored command ran unseen");
+    press("Enter"); await sleep(60); // Cancel has the keyboard, and a synthetic Return presses nothing
+    press("Enter", { metaKey: true });
+    await until("the command's prompt", () => app.current!.conn?.name === "b-tool" && app.current!.offer);
+    app.current!.declineBlocks();
+    same(now("b-tool").restored, "", "it would ask again");
+    app.close(app.current, true);
+
+    // A damaged file is refused before anything else.
+    app.select(s);
+    await exec(s, "for f in $RELAY_SSH_HOME/chosen-*; do head -c 400 $f > $f.new; mv $f.new $f; done");
+    app.do("restore");
+    await until("the question again", () => document.activeElement?.matches(".dialog input[type=password]"));
+    passwords(pass); await sleep(20); press("Enter");
+    await until("that it can't be read", () => /can't be read/.test(says()));
+    press("Escape");
+    await ask("vault-reset", { text: "reset vault" }); await vault.load();
   },
 
   async typedSsh() {

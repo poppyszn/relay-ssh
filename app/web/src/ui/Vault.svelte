@@ -63,6 +63,7 @@
   <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
   <div class="pane" role="group" aria-label="Vault" onkeydown={keys}>
     {#if v.entries.length}<label class="search"><input bind:this={search} bind:value={text} aria-label="Search entries" placeholder={`Search ${plural(v.entries.length, "entry", "entries")}`} spellcheck="false" autocomplete="off" /><span class="ui">/</span></label>{/if}
+    {#if v.waiting}<p class="waits">A vault from your backup waits to be merged. <button onclick={() => (app.merging = true)}>Merge…</button></p>{/if}
     <div class="list" role="listbox" tabindex="0" aria-label="Vault entries" bind:this={list}>
       {#if !v.entries.length}
         <div class="none">
@@ -138,6 +139,7 @@
 {/if}
 
 <style>
+  .waits { margin: 12px 16px 0; color: var(--text); } .waits button { text-decoration: underline; text-underline-offset: 3px; }
   .pane { flex: 1; min-height: 0; display: flex; flex-direction: column; }
   .say { gap: 14px; padding: 8px 16px 16px; overflow-y: auto; }
   h2 { margin: 4px 0 0; font: 500 calc(13px * var(--k)) / calc(20px * var(--k)) var(--ui); color: var(--text); }

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from "svelte";
   import { app } from "../app.svelte";
   import { groups, kinds, needs } from "../connections";
   import { save, settings } from "../settings.svelte";
@@ -15,14 +16,14 @@
   const now = $derived(rows.find((r) => r.key === picked) ?? (text.trim() ? rows[0] : undefined));
   const lacks = (c: Connection) => needs(c).filter((p) => app.missing.includes(p));
 
-  $effect(() => { if (app.sidebar && app.side === "connections" && !app.editing) (app.connections.length ? search : list)?.focus(); });
+  $effect(() => { if (app.sidebar && app.side === "connections" && !app.editing && !untrack(() => app.covered)) (app.connections.length ? search : list)?.focus(); });
   $effect(() => { void app.checkTools(app.connections.flatMap(needs)); });
   $effect(() => { if (now) list?.querySelector(`[data-key="${now.key}"]`)?.scrollIntoView({ block: "nearest" }); });
 
   function go(c: Connection, fresh: boolean, key = "") {
     if (c.protocol === "rdp") return;
     const tab = key.startsWith("tab-") ? app.tabs.find((t) => `tab-${t.id}` === key) : app.tabs.find((t) => t.conn?.id === c.id);
-    if (tab && !fresh) { app.select(tab); tab.focus(); } else app.open({ kind: "saved", conn: c });
+    if (tab && !fresh) { app.select(tab); tab.focus(); } else app.connect(c);
   }
   const fold = (f: string) => { settings.folded = { ...settings.folded, [f]: !settings.folded[f] }; save(); };
   function onkeydown(e: KeyboardEvent) {
@@ -67,8 +68,10 @@
       {/each}
     </div>
     <div class="row foot">
-      <button class="b" class:primary={!app.connections.length && !app.problem} onclick={() => app.edit()} disabled={!!app.problem}>New connection <kbd>⌘N</kbd></button>
+      <button class="b" class:primary={!app.connections.length && !app.problem} onclick={() => app.edit()} disabled={!!app.problem}>New <kbd>⌘N</kbd></button>
       <button class="b" onclick={() => app.do("import")} disabled={!!app.problem}>Import…</button>
+      <button class="b" onclick={() => app.do("backup")} disabled={!!app.problem}>Back up…</button>
+      <button class="b" onclick={() => app.do("restore")} disabled={!!app.problem}>Restore…</button>
     </div>
   {/if}
 </aside>

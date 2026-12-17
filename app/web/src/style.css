@@ -89,3 +89,16 @@ code { font-family: var(--mono); font-size: 0.92em; color: var(--text); }
 .panel { font: 400 calc(13px * var(--k)) / calc(20px * var(--k)) var(--ui); letter-spacing: 0; user-select: none; -webkit-user-select: none; cursor: default; margin-top: 28px; }
 .panel h2, .dialog h2 { margin: 0; font: inherit; color: var(--text); display: flex; gap: 8px; align-items: center; }
 .panel p, .dialog p { margin: 4px 0 12px; }
+
+/* --- what the backup, restore and merge dialogs share ------------------------------------------ */
+.steps { display: flex; flex-direction: column; gap: 10px; min-height: 0; overflow-y: auto; margin: 0 -4px; padding: 0 4px 2px; }
+.steps > .ui:not(:first-child) { margin-top: 4px; }
+.steps p { margin: 0; overflow-wrap: anywhere; } .steps p:not(.ui):not(.bad):not(.warn) { color: var(--text); }
+.steps b { font-weight: 500; color: var(--text); }
+.steps small { display: block; font-size: calc(12px * var(--k)); line-height: calc(16px * var(--k)); color: var(--muted); overflow-wrap: anywhere; }
+.steps .bad { color: var(--err); } .steps .warn { color: var(--warn); }
+.steps .it { display: flex; gap: 10px; } .steps .it > span { width: 14px; flex: none; color: var(--muted); } .steps .it > input { margin-top: 3px; } .steps .it > div { min-width: 0; }
+.steps .field { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; font-size: calc(12px * var(--k)); line-height: calc(16px * var(--k)); color: var(--muted); }
+.steps .field input, .steps .field .path { all: unset; box-sizing: border-box; width: 100%; min-width: 0; background: var(--bg); border-radius: 4px; padding: 6px 10px; font: 400 calc(13px * var(--k)) / calc(20px * var(--k)) var(--mono); color: var(--text); user-select: text; -webkit-user-select: text; overflow-wrap: anywhere; }
+.steps .field input:focus { outline: 1px solid var(--accent); outline-offset: -1px; }
+.steps .two { display: flex; gap: 8px; } .steps .line { display: flex; gap: 8px; align-items: center; }
