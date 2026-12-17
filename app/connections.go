@@ -40,6 +40,7 @@ type connection struct {
 	AWSProfile   string   `json:"awsProfile"`
 	Command      string   `json:"command"`
 	Blocks       string   `json:"blocks"`
+	Restored     string   `json:"restored"` // the backup a command came from, until it was checked
 }
 
 type tunnel struct {
@@ -51,7 +52,7 @@ type tunnel struct {
 func toPage(s config.Store, p config.Profile) connection {
 	c := connection{ID: p.ID, Name: p.Name, Alias: sshconfig.Alias(s, p), Run: runLine(s, p), Folder: p.Folder, Protocol: p.Protocol,
 		Host: p.Host, User: p.User, Port: p.Port, Auth: string(p.Auth), Key: p.Key, Jump: p.Jump, ForwardAgent: p.ForwardAgent, Tunnels: []tunnel{},
-		Instance: p.Instance, Region: p.Region, AWSProfile: p.AWSProfile, Command: p.Command, Blocks: p.Blocks}
+		Instance: p.Instance, Region: p.Region, AWSProfile: p.AWSProfile, Command: p.Command, Blocks: p.Blocks, Restored: p.Restored}
 	if c.Protocol == "" {
 		c.Protocol = config.ProtocolSSH
 	}

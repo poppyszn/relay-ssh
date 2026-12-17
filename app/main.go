@@ -75,6 +75,14 @@ func main() {
 	c.pickKey = func(dir string) (string, error) {
 		return app.Dialog.OpenFile().SetTitle("Choose a private key").SetDirectory(dir).CanChooseFiles(true).ShowHiddenFiles(true).PromptForSingleSelection()
 	}
+	if c.pickSave == nil { // the checks bring their own
+		c.pickSave = func(dir, name string) (string, error) {
+			return app.Dialog.SaveFile().SetMessage("Save the backup as").SetDirectory(dir).SetFilename(name).CanCreateDirectories(true).PromptForSingleSelection()
+		}
+		c.pickBackup = func(dir string) (string, error) {
+			return app.Dialog.OpenFile().SetTitle("Choose a backup").SetDirectory(dir).CanChooseFiles(true).PromptForSingleSelection()
+		}
+	}
 	for _, away := range []events.ApplicationEventType{events.Common.SystemWillSleep, events.Common.ScreenLocked} {
 		app.Event.OnApplicationEvent(away, func(*application.ApplicationEvent) { go c.vault.Lock() })
 	}
@@ -111,6 +119,8 @@ func menu(app *application.App, do func(id string)) *application.Menu {
 	add(shell, "Quick Open…", "quick-open", "Cmd+K")
 	add(shell, "New Connection…", "new-connection", "Cmd+N")
 	add(shell, "Import from ~/.ssh/config…", "import", "")
+	add(shell, "Back Up…", "backup", "")
+	add(shell, "Restore from Backup…", "restore", "")
 	shell.AddSeparator()
 	add(shell, "Copy Command", "copy-command", "Cmd+Shift+C")
 	add(shell, "Copy Output", "copy-output", "Cmd+Alt+C")

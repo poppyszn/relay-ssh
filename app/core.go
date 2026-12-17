@@ -12,6 +12,7 @@ import (
 	"sync"
 	"unicode"
 
+	"github.com/poppyszn/relay-ssh/internal/backup"
 	"github.com/poppyszn/relay-ssh/internal/config"
 	"github.com/poppyszn/relay-ssh/internal/connections"
 	"github.com/poppyszn/relay-ssh/internal/paths"
@@ -38,6 +39,13 @@ type core struct {
 	open     func(string) error // a web page or mail address, in its own program
 	pickKey  func(dir string) (string, error)
 
+	pickSave   func(dir, name string) (string, error) // where to put a backup
+	pickBackup func(dir string) (string, error)
+	backupTo   string  // where the next one goes
+	backupOver bool    // the user agreed to replace what is there
+	backupWork int     // the passphrase's cost; tests lower it
+	restoring  *opened // the backup being restored
+
 	vault       *vault.Vault
 	terms       terminals
 	cards       map[string]seen // by tab
@@ -58,6 +66,8 @@ func (c *core) handle(kind string, body json.RawMessage) (any, error) {
 		return c.secrets(kind, body)
 	case "prompt", "prompt-fill", "prompt-typed", "prompt-save", "prompt-drop", "give", "give-back":
 		return c.prompts(kind, body)
+	case "backup", "backup-choose", "backup-make", "restore-choose", "restore-open", "restore-do", "restore-close", "vault-merge", "vault-merge-drop", "trust":
+		return c.backups(kind, body)
 	case "missing":
 		var programs []string
 		if err := json.Unmarshal(body, &programs); err != nil {
@@ -132,6 +142,9 @@ func (c *core) resolve(q url.Values) (term.Command, error) {
 		case config.ProtocolSSM:
 			return c.inShell(startSession(p)), nil
 		case config.ProtocolCommand:
+			if p.Restored != "" {
+				return term.Command{}, errors.New("this command came from a backup. Open it from the sidebar to check it first")
+			}
 			return term.Command{Argv: []string{c.tools, "-l", "-i", "-c", p.Command}, Dir: c.home}, nil
 		}
 		if _, err := os.Stat(c.book.Paths.GenConfig); err != nil {
@@ -165,7 +178,7 @@ func newCore() (*core, error) {
 	if err != nil {
 		cache = os.TempDir()
 	}
-	c := &core{home: home, user: home, shell: os.Getenv("SHELL"), shellDir: filepath.Join(cache, "relay", "shell-2")}
+	c := &core{home: home, user: home, shell: os.Getenv("SHELL"), shellDir: filepath.Join(cache, "relay", "shell-2"), backupWork: backup.Work}
 	if c.shell == "" {
 		c.shell = "/bin/sh"
 	}

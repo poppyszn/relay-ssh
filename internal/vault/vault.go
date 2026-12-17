@@ -17,6 +17,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -125,19 +126,95 @@ func (v *Vault) Create(master string) error {
 
 // Adopt starts this vault as a copy of another one, which is only read. Its master password opens it.
 func (v *Vault) Adopt(from string) error {
+	data, err := os.ReadFile(from)
+	if err != nil {
+		return err
+	}
+	return v.AdoptFile(data)
+}
+
+// AdoptFile is Adopt for a vault that came in a backup.
+func (v *Vault) AdoptFile(data []byte) error {
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	if _, err := os.Stat(v.path); err == nil {
 		return ErrExists
 	}
-	data, err := os.ReadFile(from)
-	if err != nil {
-		return err
-	}
 	if err := os.MkdirAll(filepath.Dir(v.path), 0o700); err != nil {
 		return err
 	}
 	return fsutil.WriteFile(v.path, data, 0o600)
+}
+
+// File is the vault as it is on disk, encrypted; nil if there is none.
+func (v *Vault) File() ([]byte, error) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	data, err := os.ReadFile(v.path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	return data, err
+}
+
+// Merge adds the entries of another vault's file, opened with its own master password. Nothing that is
+// here changes: an entry that is here with another secret comes in beside it, under its own name.
+func (v *Vault) Merge(data []byte, master string) (added, same int, err error) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if v.master == nil {
+		return 0, 0, ErrLocked
+	}
+	plain, err := decrypt(master, data)
+	if err != nil {
+		return 0, 0, err
+	}
+	theirs, _, err := v.parse(plain)
+	if err != nil {
+		return 0, 0, err
+	}
+	had, next := v.entries, slices.Clone(v.entries)
+	for _, t := range theirs {
+		is := func(x *stored) bool {
+			return bytes.Equal(x.secret, t.secret) && (x.ID == t.ID || x.Name == t.Name && reflect.DeepEqual(x.Uses, t.Uses))
+		}
+		e, bad := t.Entry.clean()
+		if slices.ContainsFunc(had, is) {
+			same++
+			wipe(t.secret)
+			continue
+		}
+		if bad != nil { // an old form can hold a host Relay wouldn't take today; the secret still counts
+			e.Uses = []Use{}
+			e, bad = e.clean()
+		}
+		if bad != nil || !validSecret(string(t.secret)) {
+			err = fmt.Errorf("%w: %q can't be used", ErrCorrupt, t.Name)
+			break
+		}
+		if slices.ContainsFunc(next, func(x *stored) bool { return x.ID == e.ID }) || e.ID == "" {
+			e.ID = newID()
+		}
+		if slices.ContainsFunc(had, func(x *stored) bool { return x.Name == e.Name }) {
+			e.Name += " (restored)"
+		}
+		next = append(next, &stored{e, t.secret})
+		added++
+	}
+	if err == nil && added > 0 {
+		v.entries = next
+		if err = v.save(); err != nil {
+			v.entries = had
+		}
+	}
+	if err != nil {
+		for _, t := range theirs {
+			wipe(t.secret)
+		}
+		return 0, 0, err
+	}
+	v.touch()
+	return added, same, nil
 }
 
 func (v *Vault) Unlock(master string) error {
@@ -497,28 +574,36 @@ func (v *Vault) open(master string) (entries []*stored, old []byte, err error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	defer wipe(plain)
 	v.wrong, v.until = 0, time.Time{}
+	entries, converted, err := v.parse(plain)
+	if converted {
+		old = data
+	}
+	return entries, old, err
+}
 
+// parse reads what was decrypted, and wipes it. It says whether that was in an old form.
+func (v *Vault) parse(plain []byte) (entries []*stored, old bool, err error) {
+	defer wipe(plain)
 	var head struct {
 		Version int             `json:"version"`
 		Entries []fileEntry     `json:"entries"`
 		Secrets json.RawMessage `json:"secrets"`
 	}
 	if err := json.Unmarshal(plain, &head); err != nil {
-		return nil, nil, fmt.Errorf("%w: %v", ErrCorrupt, err)
+		return nil, false, fmt.Errorf("%w: %v", ErrCorrupt, err)
 	}
 	switch head.Version {
 	case version:
 		for _, e := range head.Entries {
 			entries = append(entries, &stored{e.Entry, []byte(e.Secret)})
 		}
-		return entries, nil, nil
+		return entries, false, nil
 	case 1, 2:
 		entries, err := v.fromOld(head.Version, head.Secrets)
-		return entries, data, err
+		return entries, true, err
 	}
-	return nil, nil, fmt.Errorf("%w: it was made by a newer version of Relay", ErrCorrupt)
+	return nil, false, fmt.Errorf("%w: it was made by a newer version of Relay", ErrCorrupt)
 }
 
 func decrypt(master string, data []byte) ([]byte, error) {

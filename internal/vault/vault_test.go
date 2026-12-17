@@ -414,3 +414,58 @@ func TestEntriesNeverCarryTheirSecret(t *testing.T) {
 		t.Errorf("%s", out)
 	}
 }
+
+func TestMergingAddsWhatIsMissingAndChangesNothing(t *testing.T) {
+	v, _ := open(t)
+	other := New(filepath.Join(t.TempDir(), "vault.age"), WithWork(8))
+	if err := other.Create("another master password"); err != nil {
+		t.Fatal(err)
+	}
+	mustSave := func(v *Vault, e Entry, secret string) string {
+		id, err := v.Save(e, secret)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	mine := mustSave(v, sshEntry("db", "me@db"), "mine")
+	mustSave(v, sshEntry("web", "me@web"), "shared")
+	mustSave(other, sshEntry("db", "me@db"), "theirs")
+	mustSave(other, sshEntry("web", "me@web"), "shared")
+	mustSave(other, sshEntry("new", "me@new"), "fresh")
+	data, err := other.File()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := v.Merge(data, master); !errors.Is(err, ErrIncorrect) {
+		t.Errorf("the wrong master password: %v", err)
+	}
+	if _, _, err := v.Merge([]byte("nonsense"), master); !errors.Is(err, ErrCorrupt) {
+		t.Errorf("nonsense: %v", err)
+	}
+	added, same, err := v.Merge(data, "another master password")
+	if err != nil || added != 2 || same != 1 {
+		t.Fatalf("Merge = %d, %d, %v", added, same, err)
+	}
+	if added, same, err = v.Merge(data, "another master password"); err != nil || added != 0 || same != 3 {
+		t.Errorf("merging again = %d, %d, %v", added, same, err)
+	}
+	v.Lock()
+	if _, _, err := v.Merge(data, "another master password"); !errors.Is(err, ErrLocked) {
+		t.Errorf("while locked: %v", err)
+	}
+	if err := v.Unlock(master); err != nil {
+		t.Fatal(err)
+	}
+	list, _ := v.List()
+	names := []string{}
+	for _, e := range list {
+		names = append(names, e.Name)
+	}
+	if !slices.Equal(names, []string{"db", "db (restored)", "new", "web"}) {
+		t.Errorf("entries %q", names)
+	}
+	if !v.Holds(mine, "mine") || !v.Holds(list[1].ID, "theirs") {
+		t.Error("a secret ended up in the wrong place")
+	}
+}

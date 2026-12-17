@@ -86,11 +86,13 @@ func (c *core) secrets(kind string, body json.RawMessage) (any, error) {
 	switch kind {
 	case "vault":
 		entries, _ := c.vault.List() // none while locked
+		_, none := os.Stat(c.waiting())
 		return struct {
 			vault.Status
-			Old     bool          `json:"old"` // the installed app has one to start from
+			Old     bool          `json:"old"`     // the installed app has one to start from
+			Waiting bool          `json:"waiting"` // one from a backup hasn't been merged
 			Entries []vault.Entry `json:"entries"`
-		}{c.vault.Status(), c.oldVault() != "", append([]vault.Entry{}, entries...)}, nil
+		}{c.vault.Status(), c.oldVault() != "", none == nil, append([]vault.Entry{}, entries...)}, nil
 	case "vault-create":
 		return nil, c.vault.Create(in.Master)
 	case "vault-adopt":

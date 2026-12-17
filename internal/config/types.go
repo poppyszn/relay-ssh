@@ -81,6 +81,8 @@ type Profile struct {
 	AWSProfile string `toml:"aws_profile,omitempty"`
 	// Command is a line for the login shell, exactly as it would be typed.
 	Command string `toml:"command,omitempty"`
+	// Restored names the backup a command came from, until the user has looked at it: it doesn't run before.
+	Restored string `toml:"restored,omitempty"`
 	// Blocks is the Relay desktop app's command-block mode for this host: "on",
 	// "off", or empty to follow the app setting. The CLI ignores it.
 	Blocks  string   `toml:"blocks,omitempty"`

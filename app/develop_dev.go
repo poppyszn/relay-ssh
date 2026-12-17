@@ -49,6 +49,14 @@ func develop(s *term.Server, c *core, dist fs.FS, page string) string {
 			return "hostname " + args[len(args)-1] + "\nuser me\nport 22\n"
 		}
 	}
+	// The checks can't answer a file dialog, so it is as if the user took what is suggested.
+	c.pickSave = func(dir, name string) (string, error) { return filepath.Join(dir, "chosen-"+name), nil }
+	c.pickBackup = func(string) (string, error) {
+		if made, _ := filepath.Glob(filepath.Join(c.user, "chosen-*.relay")); len(made) > 0 {
+			return made[len(made)-1], nil
+		}
+		return "", nil
+	}
 	if v := os.Getenv("RELAY_CHECKS"); v != "" {
 		page += "&checks=" + url.QueryEscape(v)
 	}
