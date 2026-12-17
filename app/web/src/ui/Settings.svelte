@@ -145,7 +145,7 @@
       {:else if app.settings === "Assistant"}
         <div class="row"><h3>Agent</h3><div>
           <div class="line">{#if claude === undefined}<span>Looking for Claude Code…</span>{:else if claude}<span class="on"><Mark of="claude" />Claude Code</span><code class="dir">{claude}</code>{:else}<span class="bad">Claude Code isn't installed, or your shell doesn't find it.</span>{/if}</div>
-          <div class="line"><button class="b" disabled={claude === undefined} onclick={() => look(true)}>Check again</button>{#if settings.connected}<button class="b" onclick={() => app.disconnect()}>Disconnect</button>{:else if claude}<button class="b" onclick={() => app.do("assistant")}>Connect…</button>{/if}</div>
+          <div class="line"><button class="b" disabled={claude === undefined} onclick={() => look(true)}>Check again</button>{#if settings.connected}<button class="b" onclick={() => app.disconnect()}>Disconnect</button>{:else if claude}<button class="b" onclick={() => set("connected", true)}>Connect</button>{/if}</div>
           <small>{settings.connected ? "Disconnecting ends its conversations in Relay. You stay signed in to Claude Code." : "Not connected."} Relay runs it as it is, with your own sign-in and plan. In the sidebar its shell and file tools are off. It only has Relay's.</small></div></div>
         <div class="row"><h3>Model</h3><div>
           <select value={settings.model} aria-label="Model" onchange={(e) => set("model", e.currentTarget.value)}>{#each models as [id, name] (id)}<option value={id}>{id ? name : "Claude Code's default"}</option>{/each}</select>

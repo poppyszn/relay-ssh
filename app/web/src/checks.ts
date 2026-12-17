@@ -631,6 +631,14 @@ const all: Record<string, () => Promise<unknown>> = {
       label("More contrast").querySelector("input")!.click(); await sleep(50);
       same(getComputedStyle(document.documentElement).getPropertyValue("--text").trim(), isLight() ? "#000" : "#fff", "more contrast");
 
+      // The assistant is connected and disconnected without leaving the page.
+      app.settings = "Assistant";
+      const agent = (t: string) => [...document.querySelectorAll<HTMLElement>(".settings .b")].find((b) => b.textContent === t);
+      settings.connected = true;
+      await until("Disconnect", () => agent("Disconnect")); agent("Disconnect")!.click();
+      await until("Connect", () => agent("Connect")); must(!settings.connected, "still connected"); agent("Connect")!.click();
+      await until("Disconnect again", () => agent("Disconnect")); must(settings.connected && app.settings === "Assistant", "it left the settings");
+
       // A shortcut: one in use is refused, also when it arrives as the menu's own action, and a free one is taken.
       app.settings = "Shortcuts"; await sleep(50);
       const row = () => [...document.querySelectorAll<HTMLElement>(".settings .key")].find((k) => /Find in session/.test(k.textContent!))!;
