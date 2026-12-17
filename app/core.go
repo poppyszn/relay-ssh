@@ -79,6 +79,16 @@ func (c *core) handle(kind string, body json.RawMessage) (any, error) {
 		return c.backups(kind, body)
 	case "prefs":
 		return nil, c.prefs(body)
+	case "agent":
+		var in struct {
+			Tab      string          `json:"tab"`
+			ID       string          `json:"id"`
+			Decision json.RawMessage `json:"decision"`
+		}
+		if err := json.Unmarshal(body, &in); err != nil {
+			return nil, err
+		}
+		return nil, c.terms.Answer(in.Tab, in.ID, in.Decision)
 	case "about":
 		return map[string]any{"version": version, "commit": commit, "shell": c.shell, "shells": c.shells()}, nil
 	case "missing":
@@ -134,7 +144,7 @@ func (c *core) resolve(q url.Values) (term.Command, error) {
 			shell = want
 		}
 		cmd := term.Shell(shell, c.shellDir, q.Get("keep") == "1")
-		cmd.Dir = c.home
+		cmd.Dir, cmd.Agent = c.home, cmd.Agent && q.Get("agent") == "1"
 		return cmd, nil
 	case "host":
 		host := q.Get("host")

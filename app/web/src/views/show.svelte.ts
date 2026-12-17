@@ -2,6 +2,8 @@
 import { flushSync, mount, unmount } from "svelte";
 import type { Rec } from "../session/recorder";
 import { settings } from "../settings.svelte";
+import type { Talk } from "../agent/talk";
+import TalkView from "../agent/TalkView.svelte";
 import { detect, program, type ViewKind } from "./detect";
 import { outline, parse } from "./json";
 import type { LiveLog } from "./live.svelte";
@@ -58,4 +60,7 @@ export const showLive = (live: LiveLog, frame: Frame, leave: () => void) => new 
 export function show(r: Rec, kind: ViewKind, frame: Frame, leave: () => void, done: (s: Shown | undefined) => void, stopped: () => boolean, filter = "") {
   drive(build(kind, new Source(r.pieces)), (b) => done(b && new Shown(kind, b[0], { ...b[1], ...(kind === "log" && { filter }), frame, leave })), stopped);
 }
+
+/** A conversation with Claude Code that has ended. */
+export const showTalk = (talk: Talk, frame: Frame) => new Shown("agent", TalkView, { talk, frame });
 export { flushSync };

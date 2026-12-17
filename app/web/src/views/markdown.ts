@@ -50,7 +50,8 @@ function bits(tokens: Token[] = [], css = "", href?: string, out: Bit[] = []): B
 const said = (b: Bit[]) => b.map((x) => x.text).join("");
 const newlines = (s: string) => { let n = 0; for (let i = s.indexOf("\n"); i >= 0; i = s.indexOf("\n", i + 1)) n++; return n; };
 
-export function markdown(lines: string[]): Doc | undefined {
+/** `breaks` keeps the line breaks inside a paragraph, as an assistant means them. */
+export function markdown(lines: string[], breaks = false): Doc | undefined {
   if (lines.reduce((n, l) => n + l.length + 1, 0) > MAX) return;
   const blocks: Block[] = [];
   let mark = "";
@@ -95,7 +96,7 @@ export function markdown(lines: string[]): Doc | undefined {
     const end = lines.slice(0, 200).indexOf("---", 1);
     if (end > 1 && /^[\w-]+:/.test(lines[1])) { start = end + 1; add("meta", 0, "", 0, 0, { to: end, text: lines.slice(1, end).join("\n") }); }
   }
-  walk(lexer(lines.slice(start).join("\n")), start, 0, 0);
+  walk(lexer(lines.slice(start).join("\n"), { gfm: true, breaks }), start, 0, 0);
   if (!blocks.length) return;
 
   const last = blocks.map((_, i) => i), open: number[] = [];

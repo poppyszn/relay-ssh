@@ -937,6 +937,117 @@ const all: Record<string, () => Promise<unknown>> = {
     return note;
   },
 
+  async agent() {
+    const s = await fresh(), note: Record<string, number> = {}, root = () => $(".over"), page = () => $(".over .page");
+    const until = async (ok: () => unknown, what: string) => { for (let i = 0; i < 100; i++) { if (ok()) return; await sleep(50); } throw new Error(`${what}: ${root()?.innerText.slice(-600) ?? "no conversation"}`); };
+    const field = () => $<HTMLTextAreaElement>(".over textarea"), press = (key: string, more = {}) => document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...more }));
+    const say = (t: string) => { field().value = t; field().dispatchEvent(new Event("input", { bubbles: true })); field().focus(); press("Enter"); };
+    const has = (t: string) => () => page()?.innerText.includes(t);
+    await exec(s, "path=(${RELAY_TOOLS_SHELL:h} $path)"); // the stand-in, whatever the shell's own files say
+    const plain = await exec(s, "whence -p claude");
+    must(/testdata\/bin/.test(text(plain)), `this isn't the stand-in: ${text(plain)}`);
+    same(text(await exec(s, "claude -p hi")), "stand-in claude without hooks", "one that isn't a conversation");
+    const done = exec(s, "claude");
+    await until(() => document.activeElement === field(), "the field has no focus");
+    must(/Type a task below/.test(page().innerText), "nothing says what to do");
+
+    // A turn with an edit, files read, and a permission question.
+    say("fix the total");
+    await until(has("Claude Code wants to run a command"), "no question");
+    same(page().innerText.match(/You · .*\n.*/)?.[0].split("\n")[1], "fix the total", "the prompt");
+    must(page().querySelector(".doc .strong")?.textContent === "never used" && page().querySelectorAll(".doc .mark").length === 2, "the reply isn't formatted");
+    must(has("Read 2 files")() && has("Edited billing/invoice.go")() && has("+2 −1")(), `tools: ${page().innerText}`);
+    must(field().disabled && document.activeElement?.getAttribute("role") === "listbox", "the question hasn't got the keyboard");
+    press("Enter");
+    await sleep(700);
+    press("h"); press("i"); press("Enter");
+    await sleep(50);
+    must(s.talk!.asks.length, "a key that was on its way answered");
+    const order = page().innerText;
+    must(order.indexOf("never used") < order.indexOf("Read 2 files"), "out of order");
+    await sleep(700);
+    press("ArrowDown"); await sleep(30);
+    must(/always allow docker ps … in this project/.test(page().querySelector("[aria-selected=true]")!.textContent!), "the arrow");
+    press("Enter");
+    await until(has("the containers are up"), "no answer reached Claude Code");
+    same((s.talk!.items.findLast((i) => i.kind === "tool") as any).result.perms?.[0].type, "addRules", "what was allowed");
+    await until(() => document.activeElement === field(), "the field didn't come back");
+    const line = (t: string) => [...page().querySelectorAll<HTMLElement>(".line")].find((l) => l.innerText.includes(t))!;
+    line("docker ps").click(); await sleep(200);
+    must(page().querySelectorAll(".view [data-i]").length >= 2, "output isn't a table");
+    line("Edited").click(); await sleep(50);
+    same([page().querySelectorAll(".diff .plus").length, page().querySelectorAll(".diff .minus").length], [2, 1], "the edit");
+    must(page().scrollHeight - page().clientHeight - page().scrollTop < 2 || page().scrollTop > 0, "lost its place");
+
+    // Refused with a reason.
+    say("fix it again");
+    await until(() => s.talk!.asks.length, "no second question");
+    await sleep(700);
+    press("3"); await sleep(50);
+    must(document.activeElement === field() && !field().disabled, "nowhere to type the reason");
+    say("use podman");
+    await until(has("The user said no, and: use podman"), "the reason didn't arrive");
+    must(has("you said no")(), "the tool doesn't say it was refused");
+
+    // Questions, one with several answers.
+    say("ask me");
+    await until(has("Which database?"), "no question");
+    await sleep(700);
+    press("2"); await until(has("Which checks?"), "no second question");
+    press("1"); await sleep(30); press("2"); await sleep(30); press("ArrowUp"); await sleep(30); press("Enter");
+    await until(has('You chose {"Which database?":"The local one","Which checks?":"Unit, Lint"}'), "the answers");
+
+    // Interrupted, the mode, and several lines.
+    say("long");
+    await until(has("Running sleep 100"), "not running");
+    press("Escape");
+    await until(has("Interrupted by you at"), "not interrupted");
+    press("Tab", { shiftKey: true });
+    await until(() => /Mode: accept edits/.test(root().innerText), "the mode");
+    say("one\ntwo");
+    await until(has("You said: one\ntwo"), "several lines");
+    same(page().innerText.split("one\ntwo").length, 3, "shown once");
+
+    // Its own screen is a key away, at the same size, and answers there count.
+    const cols = s.term.cols;
+    app.do("view"); await sleep(100);
+    must(!root() && s.term.buffer.active.getLine(0)!.translateToString(true) === "CLAUDE SCREEN" && s.term.cols === cols, "its own screen");
+    must(document.activeElement?.closest(".host"), "its own screen hasn't got the keyboard");
+    s.send("fix there\r"); await until(() => s.talk!.asks.length, "no question there");
+    (s as any).typed("1"); must(!s.talk!.asks.length, "still asking");
+    app.do("view"); await until(has("the containers are up"), "back again");
+    say("/model");
+    await until(() => s.own, "its own command isn't shown there");
+    must(document.activeElement?.closest(".host"), "the keyboard stayed behind");
+    await sleep(1200); s.send("\x1b"); await until(() => !s.own && document.activeElement === field(), "didn't come back by itself");
+    must(!has("/model")(), "a command of its own stayed in the conversation");
+
+    // A dialog no hook tells of mustn't take a message as its answer.
+    say("offer"); await sleep(600);
+    say("not for you"); await until(has("asking something on its own screen"), "the dialog went unnoticed");
+    await until(() => field().value === "not for you", "the message was lost");
+    s.send("\r"); await until(() => !s.talk!.elsewhere, "the dialog is still there");
+    press("Enter"); await until(has("You said: not for you"), "not sent afterwards");
+
+    // In another tab it says when it waits; and it stays readable once it ends.
+    const t0 = performance.now(); for (let i = 0; i < 200; i++) s.hear({ tab: s.tab, event: { hook_event_name: "MessageDisplay", message_id: `big${i >> 3}`, index: i & 7, delta: `Line ${i} with **bold** text\n\n`, final: (i & 7) === 7 } });
+    await sleep(0); note.events = Math.round(performance.now() - t0); must(note.events < 400, `200 events took ${note.events} ms`);
+    say("fix in the back");
+    const other = app.open(); await until(() => document.querySelector("header")!.innerText.includes("waiting"), "the tab doesn't say so");
+    app.close(other, true); app.select(s); await sleep(700);
+    press("Escape"); await until(has("Interrupted"), "not stopped");
+    await until(() => !field().disabled, "the field is closed"); say("/exit");
+    const r = await done; await sleep(200);
+    same([s.shown.get(r)?.kind, s.talking, !!document.activeElement?.closest(".host")], ["agent", false, true], "the end");
+    must(el(s, r).el.innerText.includes("You chose") && !document.querySelector(".over"), "the conversation is gone");
+    s.toggleView(r); await sleep(50);
+    must(/Resume this session/.test(el(s, r).el.innerText), "the original");
+    s.toggleView(r); await sleep(50);
+    must(el(s, r).el.innerText.includes("You chose"), "and back");
+    same(text(await exec(s, "echo after")), "after", "the shell");
+    return note;
+  },
+
   async typing() {
     const s = await fresh(), stop = lag(), p = exec(s, "yes 'some heavy output that keeps going'");
     await sleep(1500);

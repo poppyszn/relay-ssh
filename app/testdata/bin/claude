@@ -1,0 +1,80 @@
+#!/usr/bin/env node
+// A stand-in for Claude Code: the same hooks, in the same order, from a small script. It asks no model.
+const fs = require("fs"), at = process.argv.indexOf("--settings"), out = (s) => process.stdout.write(s);
+if (at < 0) { out("stand-in claude without hooks\n"); process.exit(0); }
+const hooks = JSON.parse(process.argv[at + 1]).hooks, url = hooks.Stop[0].hooks[0].url, cwd = process.cwd();
+const modes = ["default", "acceptEdits", "plan"];
+let offered = false, picking = false, mode = 0, n = 0, busy = false, stop, dialog;
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+async function hook(hook_event_name, more = {}) {
+  const body = JSON.stringify({ session_id: "s", cwd, permission_mode: modes[mode], model: "claude-opus-5-5", hook_event_name, ...more });
+  const r = await fetch(url, { method: "POST", headers: { Authorization: `Bearer ${process.env.RELAY_HOOK}` }, body }).catch(() => {});
+  return r?.ok ? r.json() : {};
+}
+const foot = (s = "") => out(`\x1b[2J\x1b[HCLAUDE SCREEN\r\n${s}\x1b[999;1H${["", "accept edits on", "plan mode on"][mode]}`);
+async function says(text) {
+  const message_id = `m${++n}`, parts = text.match(/[^\n]*\n|[^\n]+$/g);
+  for (let i = 0; i < parts.length; i++) { await hook("MessageDisplay", { message_id, index: i, delta: parts[i], final: i === parts.length - 1 }); await wait(10); }
+}
+async function tool(tool_name, tool_input, tool_response, ask) {
+  const t = { tool_name, tool_input, tool_use_id: `t${++n}` };
+  await hook("PreToolUse", t);
+  if (ask) {
+    foot("Do you want to proceed?");
+    const said = await Promise.race([hook("PermissionRequest", { tool_name, tool_input, permission_suggestions: ask }).then((r) => r.hookSpecificOutput?.decision ?? new Promise(() => {})), new Promise((r) => { dialog = (yes) => r({ behavior: yes ? "allow" : "stop" }); })]);
+    dialog = undefined; foot();
+    if (said.behavior === "stop") return said;
+    if (said.behavior === "deny") return said;
+    if (said.updatedInput) { t.tool_input = said.updatedInput; tool_response = { answers: said.updatedInput.answers }; }
+    tool_response.perms = said.updatedPermissions;
+  }
+  await wait(30);
+  await hook("PostToolUse", { ...t, tool_response, duration_ms: 1200 });
+  return { behavior: "allow", ...t };
+}
+const TABLE = "CONTAINER ID   IMAGE          STATUS\n3f1c9a7be2d0   nginx:1.27     Up 3 hours\n9b2e41c07a55   postgres:17    Up 3 hours\n";
+async function turn(prompt) {
+  busy = true;
+  await hook("UserPromptSubmit", { prompt });
+  await wait(50);
+  if (prompt.startsWith("fix")) {
+    await says("The discount is **never used**:\n\n1. `Total()` ignores it\n2. no test covers it\n");
+    for (const f of ["invoice.go", "money.go"]) await tool("Read", { file_path: `${cwd}/billing/${f}` }, { file: {} });
+    await tool("Edit", { file_path: `${cwd}/billing/invoice.go`, old_string: "return sum\n", new_string: "sum -= discount\nreturn sum\n" }, { structuredPatch: [{ newStart: 40, lines: [" for _, l := range lines {", "-return sum", "+sum -= discount", "+return sum"] }] });
+    const r = await tool("Bash", { command: "docker ps", description: "List containers" }, { stdout: TABLE, stderr: "" }, [{ type: "addRules", behavior: "allow", destination: "localSettings", rules: [{ toolName: "Bash", ruleContent: "docker ps:*" }] }]);
+    if (r.behavior === "stop") { busy = false; return hook("Interrupt", { source: "user", reason: "permission_denied" }); }
+    await says(r.behavior === "deny" ? `Not run. ${r.message}` : "Fixed, and the containers are up.");
+  } else if (prompt.startsWith("ask")) {
+    const r = await tool("AskUserQuestion", { questions: [{ question: "Which database?", header: "DB", multiSelect: false, options: [{ label: "The test container", description: "recommended" }, { label: "The local one", description: "port 5432" }] }, { question: "Which checks?", header: "Checks", multiSelect: true, options: [{ label: "Unit" }, { label: "Lint" }] }] }, {}, []);
+    await says(`You chose ${JSON.stringify(r.tool_input?.answers)}`);
+  } else if (prompt.startsWith("long")) {
+    await hook("PreToolUse", { tool_name: "Bash", tool_input: { command: "sleep 100" }, tool_use_id: "long" });
+    await new Promise((r) => (stop = r));
+    stop = undefined; busy = false;
+    return hook("Interrupt", { source: "user", reason: "stop", via: "terminal" });
+  } else if (prompt.startsWith("offer")) {
+    offered = true; foot("Install this plugin?\r\nenter to confirm · esc to cancel");
+  } else await says(`You said: ${prompt}`);
+  await hook("Stop", { last_assistant_message: "" });
+  busy = false;
+}
+process.stdin.setRawMode(true);
+out("\x1b[?1049h\x1b[?2004h"); foot();
+hook("SessionStart", { source: "startup" });
+let line = "", pasting = false;
+process.stdin.on("data", async (d) => {
+  for (const k of String(d).match(/\x1b\[200~|\x1b\[201~|\x1b\[Z|[^]/g)) {
+    if (k === "\x1b[200~") pasting = true;
+    else if (k === "\x1b[201~") pasting = false;
+    else if (k === "\x1b[Z") { mode = (mode + 1) % 3; foot(); }
+    else if (offered) { if (k === "\r") { offered = false; foot(); } }
+    else if (dialog && !pasting) { if (k === "1" || k === "\x1b") dialog(k === "1"); }
+    else if (picking && k === "\x1b") { picking = false; foot(); }
+    else if (k === "\x1b") stop?.();
+    else if (k === "\r" && !pasting) {
+      const said = line; line = "";
+      if (said === "/exit") { await hook("SessionEnd", { reason: "prompt_input_exit" }); out("\x1b[?2004l\x1b[?1049l"); console.log("Resume this session with claude --resume s"); process.exit(0); }
+      if (said === "/model") { picking = true; foot("Select a model\r\nenter to save · esc to cancel"); } else if (said && !busy) void turn(said);
+    } else line += k;
+  }
+});

@@ -21,6 +21,7 @@ type terminals interface {
 	Drop(tab string)
 	Give(tab, name string, programs []string, value string) error
 	TakeBack(tab string)
+	Answer(tab, id string, decision json.RawMessage) error
 }
 
 // seen is the prompt a tab's card is about. Filling goes by this, not by what the page says.

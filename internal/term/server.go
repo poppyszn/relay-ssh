@@ -7,9 +7,11 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"maps"
 	"net"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"sync"
 	"time"
@@ -32,6 +34,8 @@ type Server struct {
 	mu    sync.Mutex
 	pages map[*websocket.Conn]bool
 	tabs  map[string]*session // the running terminals, by the name the page gave them
+
+	agentMu sync.Mutex // keeps an agent's events in order
 
 	live context.Context // ends when the app quits
 	quit context.CancelFunc
@@ -63,6 +67,7 @@ func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/pty", s.guard(s.terminal))
 	mux.HandleFunc("/control", s.guard(s.control))
+	mux.HandleFunc("/agent", s.agent) // checks a secret of its own
 	return mux
 }
 
@@ -115,6 +120,9 @@ func (s *Server) terminal(ctx context.Context, c *websocket.Conn, q url.Values) 
 	if err != nil {
 		fail(err)
 		return
+	}
+	if cmd.Agent {
+		cmd.agentURL = "http://" + s.Addr() + "/agent"
 	}
 	s.open.Add(1)
 	defer s.open.Done()
@@ -256,12 +264,17 @@ func (s *Server) answer(ctx context.Context, c *websocket.Conn, r request) {
 
 // Tell sends an event to the page. It reports whether a page was there to hear it.
 func (s *Server) Tell(event, value string) bool {
+	// This can run on the app's main thread, so a page that has stopped reading can't hold it.
+	return s.tell(context.Background(), event, value, time.Second)
+}
+
+func (s *Server) tell(ctx context.Context, event, value string, wait time.Duration) bool {
 	s.mu.Lock()
-	defer s.mu.Unlock()
+	pages := slices.Collect(maps.Keys(s.pages))
+	s.mu.Unlock()
 	heard := false
-	for c := range s.pages {
-		// This can run on the app's main thread, so a page that has stopped reading can't hold it.
-		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	for _, c := range pages {
+		ctx, cancel := context.WithTimeout(ctx, wait)
 		heard = write(ctx, c, map[string]string{"event": event, "value": value}) == nil || heard
 		cancel()
 	}

@@ -1,0 +1,112 @@
+<script lang="ts">
+  // Claude Code as a conversation. The program runs in the terminal underneath, and what is typed here is
+  // typed there.
+  import { onMount } from "svelte";
+  import { app } from "../app.svelte";
+  import { plural } from "../format";
+  import { fade, fromBottom } from "../motion";
+  import type { Session } from "../session/session.svelte";
+  import { keysOf } from "../shortcuts.svelte";
+  import type { Frame } from "../views/Rows.svelte";
+  import AskCard from "./AskCard.svelte";
+  import { modelName, modeName, type You } from "./talk";
+  import TalkView from "./TalkView.svelte";
+  let { session: s, active, top }: { session: Session; active: boolean; top: number } = $props();
+
+  let page: HTMLElement, inner: HTMLElement, field: HTMLTextAreaElement;
+  let frame: Frame | undefined = $state.raw(), following = true, away = $state(false);
+  let text = $state(""), draft = "", back = 0, words: { hint: string; done: (text: string) => void } | undefined = $state.raw();
+  const t = $derived(s.talk!), ask = $derived(t.asks[0]), closed = $derived(!!ask && !words || t.state === "ended");
+  const said = $derived(t.items.filter((i): i is You => i.kind === "you").map((i) => i.text));
+
+  const end = () => { if (following && page) page.scrollTop = page.scrollHeight; };
+  onMount(() => {
+    frame = s.frameIn(page, end);
+    const seen = new ResizeObserver(end);
+    seen.observe(inner); seen.observe(page);
+    s.toField = () => { if (closed) page.querySelector<HTMLElement>("[role=listbox]")?.focus({ preventScroll: true }); else field.focus(); };
+    if (active && !app.covered) s.focus();
+    return () => { seen.disconnect(); s.toField = undefined; };
+  });
+  // A question takes the field; what was being written comes back after it.
+  let asking = "";
+  $effect(() => { const id = ask?.id ?? ""; if (id === asking) return; if (!asking) draft = text; asking = id; words = undefined; text = id ? "" : draft; if (!id && active && !app.covered) queueMicrotask(() => s.focus()); });
+  $effect(() => { if (!closed && active && document.activeElement === document.body && !app.covered) field.focus(); }); // a field that was closed has lost it
+  const say = (w: typeof words) => { words = w; text = ""; if (w) queueMicrotask(() => field.focus()); };
+  $effect(() => { void text; if (!field) return; field.style.height = "0"; field.style.height = `${field.scrollHeight}px`; });
+
+  function send() {
+    const m = text.trimEnd();
+    if (words) { if (m || !/answer/.test(words.hint)) words.done(m); return; }
+    if (!m.trim()) return;
+    text = ""; back = 0; following = true;
+    void s.message(m).then((ok) => { if (ok) return; if (ask) draft = m; else text = m + text; });
+  }
+  function keys(e: KeyboardEvent) {
+    if (e.isComposing) return;
+    const stop = () => { e.preventDefault(); e.stopPropagation(); };
+    if (e.key === "Enter" && !e.shiftKey && !e.altKey && !e.metaKey && !e.ctrlKey) { stop(); send(); }
+    else if (e.key === "Tab" && e.shiftKey && t.elsewhere) stop();
+    else if (e.key === "Tab" && e.shiftKey) { stop(); void s.nextMode(); }
+    else if (e.key === "Escape") { stop(); if (words) { say(undefined); queueMicrotask(() => s.focus()); } else if (t.state === "working") s.escape(); }
+    else if (e.ctrlKey && e.key === "c") { stop(); if (text) text = ""; else s.send("\x03"); }
+    else if (e.ctrlKey && e.key === "d" && !text) { stop(); s.send("\x04"); }
+    else if ((e.key === "ArrowUp" || e.key === "ArrowDown") && !words && !/\n/.test(text) && (!text || back)) {
+      const n = Math.min(said.length, Math.max(0, back + (e.key === "ArrowUp" ? 1 : -1)));
+      stop(); back = n; text = n ? said[said.length - n] : "";
+    }
+  }
+  function scrolled() {
+    if (!page) return; // it has just closed
+    following = page.scrollHeight - page.clientHeight - page.scrollTop < 8;
+    away = !following;
+  }
+  // A click puts the cursor back, unless something was being selected.
+  const clicked = (e: PointerEvent) => { if (!(e.target as Element).closest("button, a, input, textarea") && getSelection()?.isCollapsed !== false) s.focus(); };
+  /** Anything typed goes to the field, wherever the focus was left. */
+  function anywhere(e: KeyboardEvent) {
+    if (!active || app.covered || closed || e.metaKey || e.ctrlKey || e.key.length !== 1 || (e.target as Element).closest?.("textarea, input, .side, .views") || (e.key === " " && (e.target as Element).closest?.("button"))) return;
+    field.focus();
+  }
+</script>
+
+<svelte:window onkeydowncapture={anywhere} />
+
+<div class="over" style:top="{top}px" {@attach fade}>
+  <!-- svelte-ignore a11y_no_static_element_interactions -->
+  <div class="page" bind:this={page} onscroll={scrolled} onpointerup={clicked}>
+    <div class="inner" bind:this={inner}>
+      {#if !t.items.length}<p class="start">Type a task below. Your prompts and Claude Code's replies appear here as you work. {keysOf("view")} shows Claude Code's own screen for the same session at any time.</p>{/if}
+      {#if frame}
+        <TalkView talk={t} {frame} now={s.now} live original={() => s.showOwn(true)} />
+        {#if ask}{#key ask.id}<AskCard session={s} {ask} {active} {frame} left={t.asks.length - 1} words={say} />{/key}
+        {:else if t.elsewhere}<div class="else"><span>{t.elsewhere}</span><button class="b" onclick={() => s.showOwn(true)}>Answer on Claude Code's screen <kbd>{keysOf("view")}</kbd></button></div>{/if}
+      {/if}
+    </div>
+  </div>
+  {#if away}<button {@attach fromBottom} class="float down" onclick={() => { following = true; end(); s.focus(); }}>↓ Latest</button>{/if}
+  <div class="foot">
+    <textarea bind:this={field} bind:value={text} rows="1" spellcheck="false" aria-label="Message Claude Code" disabled={closed} onkeydown={keys}
+      oninput={() => (back = 0)}
+      placeholder={t.state === "ended" ? "Claude Code is closing" : words ? words.hint : ask ? "Answer the question above to continue" : t.state === "working" ? "Add to what Claude Code is doing" : "Message Claude Code, or type / for a command"}></textarea>
+    <div class="ui">
+      <span>{ask || t.elsewhere ? "Waiting for you" : t.state === "working" ? "Working · Esc to interrupt" : t.state === "ended" ? "Ended" : "Ready"}{#if ask && t.asks.length > 1} · {plural(t.asks.length, "question")}{/if}</span>
+      {#if t.model}<span class="right">Model: {modelName(t.model)}</span>{/if}
+      <button class:right={!t.model} title="Change mode" onclick={() => { void s.nextMode(); s.focus(); }}>{#if t.mode}Mode: {modeName(t.mode)}{/if} <kbd>⇧Tab</kbd></button>
+    </div>
+  </div>
+</div>
+
+<style>
+  .over { position: absolute; inset: 0; display: flex; flex-direction: column; background: var(--bg); z-index: 2; }
+  .page { padding-top: 12px; padding-bottom: 24px; cursor: default; display: flex; flex-direction: column; }
+  .inner { margin-top: auto; display: flex; flex-direction: column; gap: calc(20px * var(--k)); min-width: 0; }
+  .start { margin: 0; max-width: calc(640px * var(--k)); font: 400 calc(14px * var(--k)) / calc(22px * var(--k)) var(--ui); letter-spacing: 0; color: var(--sec); }
+  .else { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; font: 400 calc(14px * var(--k)) / calc(22px * var(--k)) var(--ui); letter-spacing: 0; color: var(--text); }
+  .foot { flex: none; padding: 0 24px 16px 64px; }
+  textarea { all: unset; box-sizing: border-box; display: block; width: 100%; min-height: calc(42px * var(--k)); max-height: 40vh; overflow-y: auto; padding: 10px 12px; border-radius: 6px; background: var(--l1); color: var(--text); font: 400 calc(14px * var(--k)) / calc(22px * var(--k)) var(--ui); white-space: pre-wrap; overflow-wrap: anywhere; cursor: text; user-select: text; -webkit-user-select: text; }
+  textarea::placeholder { color: var(--muted); } textarea:focus { box-shadow: inset 0 0 0 1px var(--line); } textarea:disabled { cursor: default; }
+  .foot .ui { display: flex; gap: 16px; margin-top: 8px; } .right { margin-left: auto; } .foot button:hover { color: var(--text); }
+  .down { position: absolute; bottom: calc(100px * var(--k)); left: 50%; transform: translateX(-50%); color: var(--text); z-index: 3; font-size: calc(12px * var(--k)); }
+  @media (max-width: 760px) { .foot { padding-left: 40px; } }
+</style>

@@ -6,6 +6,7 @@
   import { count, elapsed, plural } from "../format";
   import { keysOf } from "../shortcuts.svelte";
   import { fromBottom, menu, rise } from "../motion";
+  import AgentView from "../agent/AgentView.svelte";
   import PromptCard from "./PromptCard.svelte";
   import AwsVault from "./AwsVault.svelte";
   import { sameKey } from "../session/login";
@@ -14,6 +15,7 @@
 
   let { session: s, active }: { session: Session; active: boolean } = $props();
   let page: HTMLElement;
+  let head = $state(0);
   let always = $state(false), script = $state("");
 
   onMount(() => { void s.open(page); });
@@ -48,7 +50,15 @@
     </div>
   {/if}
 
-  <div class="page" bind:this={page}>
+  {#if s.talk}
+    <div class="agent" bind:offsetHeight={head}>
+      <div class="ui"><span>{s.cwd} · running {elapsed(s.now - s.since)}</span><span class="which">
+        <button aria-pressed={!s.own} onclick={() => s.showOwn(false)}>Conversation</button><button aria-pressed={s.own} title="Claude Code's own screen" onclick={() => s.showOwn(true)}>Original {keysOf("view")}</button></span></div>
+      <div class="cmd">{s.command}</div>
+    </div>
+  {/if}
+
+  <div class="page" class:under={s.talking} inert={s.talking} bind:this={page}>
     {#if !settings.welcomed && s === app.tabs[0] && !s.remote && s.untouched}
       <div class="welcome" role="note">
         <div class="ui"><span>Welcome to Relay</span><button onclick={() => { settings.welcomed = true; save(); s.focus(); }}>Don't show again</button></div>
@@ -137,6 +147,8 @@
     {/if}
   </div>
 
+  {#if s.talking}<AgentView session={s} {active} top={head} />{/if}
+
   {#if s.menu}
     {@const r = s.menu.r}
     {@const now = s.shown.get(r)?.kind}
@@ -144,7 +156,7 @@
     <div {@attach menu} class="views float" role="menu" tabindex="-1" style:right="{s.menu.right}px" style:top="{s.menu.top}px" onkeydown={(ev) => { ev.stopPropagation(); if (ev.key === "Escape") pick(() => {}); }}>
       <button role="menuitem" {@attach (b) => b.focus()} onclick={() => pick(() => s.original(r))}>Show original this time <kbd>{keysOf("view")}</kbd></button>
       <button role="menuitem" onclick={() => pick(() => s.alwaysOriginal(r))}>Always show original for {program(r.command)}</button>
-      {#each (Object.keys(names) as ViewKind[]).filter((k) => k !== now) as k (k)}
+      {#each (Object.keys(names) as ViewKind[]).filter((k) => k !== now && (k !== "agent" || s.talks.has(r))) as k (k)}
         <button role="menuitem" onclick={() => pick(() => s.view(r, k, (ok) => { if (!ok) s.say(`This can't be read as ${noun(k) === k ? `a ${k}` : noun(k)}`); }))}>Show as {noun(k)}</button>
       {/each}
       {#if settings.original[program(r.command)]}<div class="ui">Set to always show the original. Change it in Settings, under Views.</div>{/if}
@@ -154,7 +166,7 @@
 
   {#if s.gift && !s.notice}<div {@attach fromBottom} class="note float" role="status"><span>{s.gift.name} goes to your next command, if it runs {s.gift.programs.join(" or ")}</span><button onclick={() => app.takeBack(s)}>Cancel</button></div>{/if}
 
-  {#if s.above && !s.full}
+  {#if s.above && !s.full && !s.talk}
     <div class="above"><div class="ui"><span>{s.cwd} · running {elapsed(s.now - s.since)}</span><span>Scrolled up · still printing</span></div><div>{s.above}</div></div>
   {/if}
   {#if s.selection.commands > 1}
@@ -162,7 +174,7 @@
       <span>{plural(s.selection.lines, "line")} across {s.selection.commands} commands</span><span class="ui">⌘C copies them as shown, without Relay's captions</span>
       <button onclick={() => copyText(s.selected(true))}>Copy with $ prompts</button>
     </div>
-  {:else if s.scrolledUp && s.fresh > 0 && !s.full}
+  {:else if s.scrolledUp && s.fresh > 0 && !s.full && !s.talk}
     <button {@attach fromBottom} class="note float" onclick={() => s.follow()}><span>↓ {count(s.fresh)} new {s.fresh === 1 ? "line" : "lines"}</span><span class="ui">Jump to latest {keysOf("latest")}</span></button>
   {/if}
 </div>
@@ -174,6 +186,11 @@
   .welcome > :first-child button { color: var(--text); }
   .welcome .keys { display: flex; flex-wrap: wrap; gap: 6px 24px; }
   .welcome button:hover { text-decoration: underline; text-underline-offset: 3px; }
+  .agent { flex: none; padding: 4px 24px 12px 64px; user-select: none; -webkit-user-select: none; }
+  .agent .ui { display: flex; justify-content: space-between; margin-bottom: 4px; }
+  .agent .cmd { font: 500 calc(13px * var(--k)) / calc(20px * var(--k)) var(--mono); margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .which { display: flex; gap: 20px; } .which button:hover, .which button[aria-pressed="true"] { color: var(--text); }
+  .under { visibility: hidden; }
   .views { position: fixed; z-index: 6; width: 300px; padding: 6px; font: 400 13px/20px var(--ui); }
   .views button { width: 100%; padding: 6px 10px; border-radius: 4px; color: var(--text); display: flex; justify-content: space-between; }
   .views button:hover, .views button:focus-visible { background: var(--l1); outline: none; }
@@ -195,5 +212,5 @@
   .above .ui { font-family: var(--ui); font-weight: 400; display: flex; justify-content: space-between; margin-bottom: 4px; }
   .note { position: absolute; bottom: 24px; left: 50%; transform: translateX(-50%); display: flex; gap: 12px; align-items: center; color: var(--text); white-space: nowrap; z-index: 3; }
   .note button { color: var(--text); margin-left: 8px; }
-  @media (max-width: 760px) { .plain { padding-left: 40px; } .above { left: 40px; } }
+  @media (max-width: 760px) { .plain, .agent { padding-left: 40px; } .above { left: 40px; } }
 </style>

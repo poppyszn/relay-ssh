@@ -1,6 +1,7 @@
 // The window: its tabs, what each is called, and every action a menu item or shortcut can name.
+import type { Heard } from "./agent/talk";
 import { ask } from "./control";
-import { usual } from "./shortcuts.svelte";
+import { keysOf, usual } from "./shortcuts.svelte";
 import { accelerator } from "./keys";
 import { blank } from "./connections";
 import { day, type Chosen, type Plan } from "./backup";
@@ -115,6 +116,11 @@ class App {
     try { s.gift = await ask<{ name: string; programs: string[] }>("give", { tab: s.tab, id: e.id }); s.notice = ""; s.focus(); void vault.load(); }
     catch (err) { s.say((err as Error).message); }
   }
+  /** What Claude Code reports, for the tab it runs in. */
+  hear(h: Heard) {
+    const s = this.tabs.find((t) => t.tab === h.tab);
+    if (s) s.hear(h); else if (h.id) void ask("agent", { tab: h.tab, id: h.id }).catch(() => {});
+  }
   given(tab: string) { for (const t of this.tabs) if (t.tab === tab) t.gift = undefined; }
   takeBack(s: Session) { s.gift = undefined; void ask("give-back", { tab: s.tab }); s.focus(); }
 
@@ -192,7 +198,7 @@ class App {
       case "restore": this.overlay = ""; void this.restore(); break;
       case "palette": this.show("palette"); break;
       case "shortcuts": this.show("shortcuts"); break;
-      case "find": this.finding = true; break;
+      case "find": if (s?.talking) s.say(`Find works on Claude Code's own screen, ${keysOf("view")}, and once the conversation has ended`); else this.finding = true; break;
       case "find-next": s?.step(1); break;
       case "find-prev": s?.step(-1); break;
       case "zoom-in": zoom(1); break;
@@ -226,6 +232,10 @@ export function label(s: Session, active: boolean): { name: string; state: strin
   if (s.phase === "ended") {
     const e = s.ending;
     return e?.why === "dropped" ? out(e.left ? "reconnecting" : "disconnected", !e.left) : e?.why === "failed" ? out(s.remote ? "not connected" : "didn't start", true) : out(s.remote ? "closed" : "exited");
+  }
+  if (s.talk) {
+    const waits = s.talk.asks.length > 0 || !!s.talk.elsewhere;
+    return waits ? { name: "claude", state: "waiting", bad: false } : { name: `claude · ${base(s.cwd)}`, state: s.unseen && !active ? (s.unseen === "done" ? "done ✓" : "failed") : active || s.talk.state !== "working" ? "" : "working", bad: s.unseen === "failed" && !active };
   }
   if (s.full && !s.where && !s.dialled) return { name: `${s.command.trim().split(/\s+/)[0]} · ${base(s.cwd)}`, state: "", bad: false };
   if (s.running && !(s.remote && s.command === s.heading) && !s.dialled) {

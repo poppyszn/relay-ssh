@@ -13,8 +13,9 @@ import { Recorder, type Rec } from "./recorder";
 import { flushSync, untrack } from "svelte";
 import { asksPassword, asksRemotely, type Offer } from "../vault";
 import { detect, names, noun, program, type ViewKind } from "../views/detect";
+import { dialogOn, drop, empty, modeOn, next, sent, unsent, type Heard, type Talk } from "../agent/talk";
 import { LiveLog } from "../views/live.svelte";
-import { guess, show as showView, showLive, type Guess, type Shown } from "../views/show.svelte";
+import { guess, show as showView, showLive, showTalk, type Guess, type Shown } from "../views/show.svelte";
 
 const ACK_BATCH = 128 * 1024;
 const WRITE_MAX = 32 * 1024; // xterm only yields between writes, and a big write of short lines holds the page too long
@@ -50,6 +51,7 @@ let ids = 0, dialsMade = 0;
 // Tabs that keep their GPU drawing while hidden, so going back to one is immediate. Browsers allow about 16.
 const KEEP_DRAWN = 8;
 let drawn: Session[] = [];
+const DIALOG = "Claude Code is asking something on its own screen.";
 const BRANCH = '<svg class="branch" width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linecap="round" role="img" aria-label="branch"><circle cx="3.2" cy="2.3" r="1.3"/><circle cx="3.2" cy="9.7" r="1.3"/><circle cx="8.8" cy="3.8" r="1.3"/><path d="M3.2 3.6v4.8M8.8 5.1c0 1.9-5.6 1.1-5.6 3.3"/></svg>';
 
 const drawing = () => `${isLight()} ${settings.scale} ${settings.line} ${settings.font} ${settings.contrast}`;
@@ -248,6 +250,108 @@ export class Session {
   dropTyped() { this.held = 0; this.saving = undefined; void ask("prompt-drop", { tab: this.tab }); if (this.visible) this.focus(); }
   needVault?: () => void; saved?: () => void;
 
+  // --- Claude Code: its conversation, drawn from what its hooks report -----------------------------------
+
+  talk: Talk | undefined = $state.raw(); // while it runs
+  own = $state(false); // its own screen is in front
+  talks = new Map<Rec, Talk>(); // the ones that have ended
+  toField?: () => void; // puts the cursor in the conversation's own field
+  /** The conversation covers the terminal. */
+  get talking() { return !!this.talk && !this.own; }
+
+  hear(h: Heard) {
+    if (!this.running || this.gone) { if (h.id) this.decide(h.id); return; }
+    if (!this.talk) {
+      if (h.gone || h.event?.hook_event_name === "SessionEnd") return;
+      this.talk = empty;
+      this.own = settings.views !== "auto" || !!settings.hidden.agent || !!settings.original[program(this.command)];
+      if (this.visible) queueMicrotask(() => { if (!document.activeElement?.closest(".side, .dialog")) this.focus(); });
+    }
+    const was = this.talk;
+    this.talk = next(was, h, Date.now());
+    if (!this.visible && was.state === "working" && this.talk.state === "ready") this.unseen = h.event?.hook_event_name === "StopFailure" ? "failed" : "done";
+  }
+
+  /** Answers a question; without a decision it is left to Claude Code's own screen. */
+  decide(id: string, decision?: object) {
+    if (this.talk) this.talk = drop(this.talk, id, (decision as { behavior?: string })?.behavior === "deny" ? "denied" : "running");
+    ask("agent", { tab: this.tab, id, decision }).catch(() => { if (decision) this.say("Claude Code already has an answer to that"); });
+  }
+  /** As Esc on its own screen: the question goes away and Claude Code stops. */
+  escape() {
+    const asks = this.talk?.asks ?? [];
+    this.send("\x1b");
+    for (const a of asks) this.decide(a.id);
+  }
+
+  /** Types a message into Claude Code, as a paste so that it stays in one piece. */
+  async message(text: string): Promise<boolean> {
+    for (let i = 0; i < 8 && dialogOn(this.foot); i++) await new Promise((r) => setTimeout(r, 100)); // one just answered takes a moment to go
+    if (!this.talk || this.talk.asks.length) return false;
+    if (dialogOn(this.foot)) { this.talk = { ...this.talk, elsewhere: DIALOG }; return false; }
+    void this.type(text);
+    return true;
+  }
+  private async type(text: string) {
+    const own = /^\/[\w:-]+/.test(text);
+    this.talk = sent(this.talk!, text, Date.now());
+    for (let i = 0; i < 100 && !this.term.modes.bracketedPasteMode; i++) await new Promise((r) => setTimeout(r, 100)); // it is still starting
+    this.send(own ? text : `\x1b[200~${text.replace(/\x1b/g, "")}\x1b[201~`);
+    await new Promise((r) => setTimeout(r, 150));
+    this.send("\r");
+    if (!own) return;
+    // Claude Code's own commands, such as /model, don't reach its hooks. Most show something to choose from.
+    const before = this.talk;
+    await new Promise((r) => setTimeout(r, 900));
+    if (!this.talk?.items.some((i) => i.kind === "you" && i.sent && i.text === text)) return;
+    const heard = this.talk.items.length !== before?.items.length;
+    this.talk = unsent(this.talk, text);
+    if (heard || !this.running || this.own) return;
+    this.showOwn(true);
+    this.visit = true;
+    this.say(`${text.split(" ")[0]} is on Claude Code's own screen. ${keysOf("view")} comes back here`);
+  }
+
+  /** Asks Claude Code for its next mode, and reads which it is from the foot of its screen. */
+  async nextMode() {
+    if (dialogOn(this.foot)) return;
+    this.send("\x1b[Z");
+    await new Promise((r) => setTimeout(r, 250));
+    const foot = this.foot;
+    if (this.talk) this.talk = { ...this.talk, mode: modeOn(foot) ?? "default" };
+  }
+
+  private visit = false; // its own screen is in front only for a command that shows something there
+  showOwn(on: boolean) {
+    this.own = on;
+    this.visit = false;
+    flushSync(); // what is covered can't take the keyboard
+    if (this.visible) this.focus();
+  }
+
+  /** The last lines on Claude Code's screen. */
+  private get foot() {
+    const b = this.term.buffer.active, out: string[] = [];
+    for (let y = b.baseY + this.term.rows - 1; y >= b.baseY && out.length < 5; y--) { const l = b.getLine(y)?.translateToString(true) ?? ""; if (l.trim()) out.push(l); }
+    return out.join("\n");
+  }
+  private dialogs = 0;
+  private lookForDialog() {
+    const t = this.talk;
+    if (!t || t.asks.length) { this.dialogs = 0; return; }
+    if (this.visit && this.dialogs && !dialogOn(this.foot)) this.showOwn(false);
+    this.dialogs = dialogOn(this.foot) ? this.dialogs + 1 : 0;
+    if (this.dialogs === 2 && !t.elsewhere) this.talk = { ...t, elsewhere: DIALOG };
+    else if (!this.dialogs && t.elsewhere) this.talk = { ...t, elsewhere: "" };
+  }
+
+  /** What a view needs to sit in another scrolling box than the session's page. */
+  frameIn(page: HTMLElement, resized: () => void) {
+    const self = this;
+    for (const v of ["--track", "--row"]) page.style.setProperty(v, this.page.style.getPropertyValue(v));
+    return { page, resized, get cw() { return self.cw; }, get ch() { return self.ch; }, get cols() { const c = getComputedStyle(page); return Math.max(20, Math.floor((page.clientWidth - parseFloat(c.paddingLeft) - parseFloat(c.paddingRight)) / self.cw)); } };
+  }
+
   get remote() { return this.target.kind !== "local"; }
   get conn() { return this.target.kind === "saved" ? this.target.conn : undefined; }
   /** The program that signs in. A saved command has no sign-in Relay can recognise. */
@@ -324,6 +428,7 @@ export class Session {
     const q = new URLSearchParams({ token, tab: this.tab, kind: this.target.kind, cols: String(this.term.cols), rows: String(this.term.rows) });
     if (this.target.kind === "saved" || this.target.kind === "signin") q.set("id", this.target.conn.id);
     if (this.target.kind === "host") q.set("host", this.target.host);
+    if (!settings.hidden.agent) q.set("agent", "1");
     if (settings.keepPrompt) q.set("keep", "1");
     if (settings.shell) q.set("shell", settings.shell);
     if (this.remote) this.recorder.begin(this.heading);
@@ -379,6 +484,8 @@ export class Session {
     if (!/^\x1b\[[?>\d;]*[Rcn]$/.test(d) && !d.startsWith("\x1b]")) {
       if (this.phase === "connecting") this.needed = true;
       if (this.offer && d.includes("\r")) this.passOver();
+      // Answered on Claude Code's own screen: it doesn't say so until what it asked about is done.
+      if (this.talk?.asks.length && /^(\r|\x1b|[1-9yn])$/i.test(d)) for (const a of this.talk.asks) this.decide(a.id);
       this.card = undefined;
       this.lookups++;
       this.follow();
@@ -500,6 +607,7 @@ export class Session {
 
   private async ended(code: number, message: string) {
     if (this.gone) return;
+    this.endTalk(this.recorder.cur);
     const refused = refusal(this.tail(), this.through === "aws");
     await this.recorder.end(code);
     this.command = this.away = this.user = this.dialled = "";
@@ -539,6 +647,7 @@ export class Session {
     if (this.running || this.phase === "connecting") this.now = Date.now();
     if (this.ending?.why === "dropped" && this.ending.left > 0 && --this.ending.left === 0) this.retry(true);
     this.lookAtLogin();
+    this.lookForDialog();
     const r = this.recorder.cur;
     if (r && this.recorder.running) this.caption(r);
     this.onTick?.();
@@ -604,6 +713,7 @@ export class Session {
       if (r.dropped) this.noteDropped(r);
       v.el.append(...v.chunks);
       this.recs.push(r);
+      this.endTalk(r);
       this.consider(r);
       this.total += r.lines;
       // What is on screen must be there in this very frame; the observer is a frame late.
@@ -628,7 +738,23 @@ export class Session {
 
   // --- views: the same output in a shape of its own ----------------------------------------------------
 
+  private endTalk(r?: Rec) {
+    const t = this.talk;
+    if (!t) return;
+    for (const a of t.asks) this.decide(a.id);
+    const had = this.talking;
+    if (r && t.items.length) this.talks.set(r, next(this.talk!, { tab: "", event: { hook_event_name: "SessionEnd" } }, Date.now()));
+    this.talk = undefined;
+    flushSync();
+    if (had && this.visible && (document.activeElement ?? document.body) === document.body) this.focus();
+  }
+
   private consider(r: Rec) {
+    if (this.talks.has(r)) {
+      this.guesses.set(r, { kind: "agent", sure: !this.own });
+      this.own = false;
+      return this.guesses.get(r)!.sure ? this.view(r, "agent") : this.caption(r);
+    }
     const g = guess(r), live = this.shown.has(r);
     // What ran as a log stays one, unless the reader went back to the original.
     if (live && g?.kind !== "log") return this.view(r, "log");
@@ -648,7 +774,7 @@ export class Session {
   /** Shows a running command's output as a log as soon as it looks like one, and keeps it up to date. */
   private followLog() {
     const r = this.recorder.cur;
-    if (!r || !this.recorder.running || r.kind !== "command" || this.full || this.busy) return;
+    if (!r || !this.recorder.running || r.kind !== "command" || this.full || this.busy || this.talk) return;
     const s = this.shown.get(r);
     if (s?.live) {
       const t = performance.now();
@@ -689,7 +815,7 @@ export class Session {
     const v = this.views.get(r);
     if (!v) return;
     if (r === this.recorder.cur) { if (kind === "log") this.viewLive(r); return done(kind === "log"); }
-    showView(r, kind, this.frame, () => this.focus(), (s) => {
+    const put = (s: Shown | undefined) => {
       if (s && !this.views.has(r)) return s.remove();
       if (!s) { // it only looked like one
         if (this.guesses.get(r)?.kind === kind) this.guesses.delete(r);
@@ -708,7 +834,10 @@ export class Session {
       this.layout();
       if (above) this.page.scrollTop += v.el.offsetHeight - above;
       done(true);
-    }, () => this.gone || !this.views.has(r), this.shown.get(r)?.live?.filter);
+    };
+    const talk = this.talks.get(r);
+    if (kind === "agent") return put(talk && showTalk(talk, this.frame));
+    showView(r, kind, this.frame, () => this.focus(), put, () => this.gone || !this.views.has(r), this.shown.get(r)?.live?.filter);
   }
 
   original(r: Rec) {
@@ -723,7 +852,11 @@ export class Session {
     this.layout();
   }
 
-  toggleView(r = this.focused ?? (this.recorder.cur && this.guesses.has(this.recorder.cur) ? this.recorder.cur : this.subject)) {
+  toggleView(r?: Rec) {
+    if (!r && this.talk) return this.showOwn(!this.own);
+    this.flip(r);
+  }
+  private flip(r = this.focused ?? (this.recorder.cur && this.guesses.has(this.recorder.cur) ? this.recorder.cur : this.subject)) {
     if (!r) return;
     const g = this.guesses.get(r);
     if (this.shown.has(r)) this.original(r);
@@ -762,7 +895,7 @@ export class Session {
     for (const r of cut) this.noteDropped(r);
   }
 
-  private forget(r: Rec) { this.shown.get(r)?.remove(); this.shown.delete(r); this.guesses.delete(r); }
+  private forget(r: Rec) { this.shown.get(r)?.remove(); this.shown.delete(r); this.guesses.delete(r); this.talks.delete(r); }
 
   clear() {
     for (const r of this.recs) { this.forget(r); for (const c of this.views.get(r)!.chunks) this.near.unobserve(c); this.views.get(r)!.el.remove(); this.views.delete(r); }
@@ -977,7 +1110,7 @@ export class Session {
     });
   }
 
-  focus() { this.unfocus(); this.term?.focus(); }
+  focus() { this.unfocus(); if (this.talking && this.toField) this.toField(); else this.term?.focus(); }
 
   setVisible(on: boolean) {
     if (on === this.visible || !this.term) return;
@@ -1022,7 +1155,7 @@ export class Session {
     if (s) {
       add(`${names[s.kind]} ▾`, "", (b) => { const a = b.getBoundingClientRect(); this.menu = this.menu ? undefined : { r, right: innerWidth - a.right, top: a.bottom + 6 }; }).className = "now";
       add("Original", keysOf("view"), () => this.toggleView(r));
-      add(s.kind === "table" || s.kind === "log" ? "Filter" : "Search", "", () => s.part.search());
+      if (s.kind !== "agent") add(s.kind === "table" || s.kind === "log" ? "Filter" : "Search", "", () => s.part.search());
     } else if (g) add(names[g.kind], keysOf("view"), () => this.toggleView(r));
     if (r === this.recorder.cur) return; // still running
     add("Copy command", keysOf("copy-command"), () => this.copyCommand());
@@ -1113,7 +1246,7 @@ export class Session {
     const rows = [...el.querySelectorAll<HTMLElement>("[data-i]")].filter((r) => range.intersectsNode(r)).map((r) => +r.dataset.i!);
     const starts = el.contains(range.startContainer), stops = el.contains(range.endContainer);
     if (starts && stops && rows[0] === rows.at(-1)) return range.toString();
-    return rows.length ? part.lines(starts ? rows[0] : 0, stops ? rows.at(-1)! : part.size() - 1) : "";
+    return rows.length ? part.lines(starts ? rows[0] : 0, stops ? rows.at(-1)! : part.size() - 1) : range.toString();
   }
 
   private measureSelection() {

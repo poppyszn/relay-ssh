@@ -196,20 +196,29 @@ shell history or the page. The program it runs can read it, as with any environm
 
 ## 7. Agent view
 
-Typing `claude` or `codex` in a local tab opens a drawn conversation. Relay runs the installed,
-unmodified CLI in its structured mode and renders its events. ⌘R reopens the same session in the CLI's
-own interface.
+Typing `claude` in a local tab opens a drawn conversation. The installed, unmodified CLI runs in the
+terminal underneath, started and signed in to by the user as always. It reports what it does through its
+own documented hooks, and the page draws the conversation from those. ⌘R shows its own screen for the same
+session at any moment. (The first plan was its structured mode. That was dropped: how it asks for permission
+there isn't documented, and ⌘R would have had to start the session again.)
 
-- An agent adapter provides: installed, signed in, start, send, answer permission, interrupt, resume.
-- Approvals in this view follow the CLI's own permission settings.
-- Commands the agent runs use the same table, log and JSON views.
-- If the structured mode fails or an event is unknown, Relay offers the original interface.
+- `agent.sh` wraps `claude` in Relay's shell startup and adds the hooks with `--settings`, for that run
+  only. `claude -p`, its other commands, pipes and runs with their own `--settings` are left alone.
+- Hooks post to the loopback server with a secret only that tab's Claude Code gets. Go passes the events on
+  unread (`internal/term/agent.go`); `app/web/src/agent/talk.ts` turns them into the conversation.
+- A permission question is held until the page answers. Claude Code shows it on its own screen too, and an
+  answer there counts. Without a page, nothing is held. Its own permission settings decide what is asked.
+- What is typed is pasted into the terminal. Claude Code's own commands, such as `/model`, show its screen.
+- Dialogs that no hook reports are recognised by the foot of the screen, and nothing is typed into them.
+- Commands the agent ran use the same table, log and JSON views. The conversation stays in the session as
+  a view once Claude Code ends.
 - Relay never shows a login form for an agent, and never reads its credentials.
+- Not shown: how much of the context is used (hooks don't say), and earlier messages of a resumed session.
+- Later: Codex, and find inside a running conversation.
 
-**Open question, to settle before a public release:** Anthropic allows users to sign in to the
-unmodified Claude Code themselves, and forbids apps from offering Claude login or routing requests
-through a user's plan on their behalf. Whether a drawn interface over the CLI is acceptable needs an
-answer from Anthropic. Policy: https://code.claude.com/docs/en/legal-and-compliance
+**Policy, to confirm before a public release:** the user signs in to and runs the unmodified CLI themselves,
+which https://code.claude.com/docs/en/legal-and-compliance doesn't prevent. Relay handles no credentials and
+sends no requests of its own.
 
 ## 8. Assistant sidebar
 
@@ -438,7 +447,8 @@ are in use. The rules:
 
 The app has the new brand's dark icon.
 
-Step 4 is done. Next: step 5, the agent view.
+Step 4 is done. Step 5, the agent view, is built for Claude Code as section 7 says. Next: step 6, the assistant
+sidebar.
 
 ### Asked for since
 

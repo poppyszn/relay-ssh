@@ -71,6 +71,7 @@ func develop(s *term.Server, c *core, dist fs.FS, page string) string {
 	mux.Handle("/", http.FileServerFS(dist))
 	mux.Handle("/pty", s.Handler())
 	mux.Handle("/control", s.Handler())
+	mux.Handle("/agent", s.Handler())
 	fmt.Println("http://" + s.Addr() + page)
 	go func() { _ = s.Serve(mux) }()
 	<-done

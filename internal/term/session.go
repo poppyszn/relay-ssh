@@ -34,6 +34,9 @@ type Command struct {
 	Integrated bool
 	// Gifts says the shell can be handed a variable for one command.
 	Gifts bool
+	// Agent says the shell starts Claude Code so that it reports to Relay. See agent.go.
+	Agent    bool
+	agentURL string
 }
 
 // message is every control frame, both ways. Binary frames are terminal bytes.
@@ -61,6 +64,9 @@ type session struct {
 	ask    sync.Mutex
 	asking asking
 	gifts  gifts
+
+	hook      string                          // what its Claude Code signs its events with
+	questions map[string]chan json.RawMessage // that wait for the page, by id
 }
 
 func start(c Command, cols, rows uint16) (*session, error) {
@@ -73,6 +79,12 @@ func start(c Command, cols, rows uint16) (*session, error) {
 	s := &session{cmd: cmd}
 	if c.Gifts && s.gifts.open() == nil {
 		cmd.Env = append(cmd.Env, "RELAY_PIPE="+s.gifts.path)
+	}
+	if c.agentURL != "" {
+		if hook, err := secret(); err == nil {
+			s.hook = hook
+			cmd.Env = append(cmd.Env, "RELAY_HOOK="+hook, "RELAY_AGENT="+agentSettings(c.agentURL))
+		}
 	}
 	f, err := pty.StartWithSize(cmd, &pty.Winsize{Cols: cols, Rows: rows})
 	if err != nil {

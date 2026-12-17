@@ -53,11 +53,12 @@ func Shell(shell, dir string, keepPrompt bool) Command {
 	var files map[string]string
 	switch filepath.Base(shell) {
 	case "zsh":
-		files = map[string]string{".zshenv": zshenv, ".zprofile": zprofile, ".zshrc": zshrc + string(marks) + gift}
-		c.Gifts = true
+		files = map[string]string{".zshenv": zshenv, ".zprofile": zprofile, ".zshrc": zshrc + string(marks) + gift + agentShell}
+		c.Gifts, c.Agent = true, true
 		c.Env = []string{"ZDOTDIR=" + dir, "RELAY_ORIG_ZDOTDIR=" + os.Getenv("ZDOTDIR")}
 	case "bash":
-		files = map[string]string{"bashrc": bashLogin + string(marks)}
+		files = map[string]string{"bashrc": bashLogin + string(marks) + agentShell}
+		c.Agent = true
 		c.Argv = []string{shell, "--rcfile", filepath.Join(dir, "bashrc"), "-i"}
 	default:
 		return c

@@ -1,3 +1,4 @@
+import { markdown as md } from "./markdown";
 import { describe, expect, test } from "vitest";
 import { detect, program } from "./detect";
 import { Log, head } from "./log";
@@ -348,4 +349,8 @@ test("pm2 and docker compose say who each line is from", () => {
 test("the table of pm2 ls, with its line about the host", () => {
   const ls = ["┌────┬──────┬─────┐", "│ id │ name │ ↺   │", "├────┼──────┼─────┤", "│ 6  │ api… │ 5   │", "│ 7  │ api… │ 5   │", "└────┴──────┴─────┘", "host metrics | cpu: 6.1% | ram usage: 45.1% | lo: ⇓ 0.052mb/s ⇑ 0.052mb/s |"];
   expect(detect("pm2 ls", ls)).toEqual({ kind: "table", sure: true });
+});
+
+test("keeps an assistant's line breaks, and joins a document's", () => {
+  expect([false, true].map((b) => md(["one", "two"], b)!.blocks[0].text)).toEqual(["one two", "one\ntwo"]);
 });

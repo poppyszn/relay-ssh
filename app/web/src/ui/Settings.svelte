@@ -123,7 +123,7 @@
         <div class="row"><h3>Bell</h3><div>{@render choice("bell", [["flash", "Flash the tab"], ["sound", "Flash the tab and play a sound"], ["off", "Off"]])}</div></div>
       {:else if app.settings === "Views"}
         <div class="row"><h3>Show a view</h3><div>{@render choice("views", [["auto", "Automatically when Relay is sure, otherwise offer it"], ["offer", "Only offer it"], ["never", "Never; always show original text"]])}<small>For output from now on. {keysOf("view")} always switches between a view and the original.</small></div></div>
-        <div class="row"><h3>Kinds</h3><div class="pick">{#each Object.keys(names) as k (k)}{@render tick(!settings.hidden[k], { table: "Tables", log: "Logs" }[k] ?? names[k as ViewKind], (on) => set("hidden", { ...settings.hidden, [k]: !on }))}{/each}</div></div>
+        <div class="row"><h3>Kinds</h3><div class="pick">{#each Object.keys(names) as k (k)}{@render tick(!settings.hidden[k], { table: "Tables", log: "Logs", agent: "Claude Code conversations" }[k] ?? names[k as ViewKind], (on) => set("hidden", { ...settings.hidden, [k]: !on }))}{/each}</div></div>
         <div class="row"><h3>Format by itself</h3><div><div class="line"><span>up to</span><input class="n" value={shown("viewMax")} aria-label="Largest output formatted by itself, in MB" onchange={(e) => number(e, "viewMax", 1, 100)} /><span>MB. Larger output stays original text until you ask</span></div></div></div>
         <div class="row"><h3>Always original</h3><div>
           {#each Object.keys(settings.original).filter((p) => settings.original[p]) as p (p)}
