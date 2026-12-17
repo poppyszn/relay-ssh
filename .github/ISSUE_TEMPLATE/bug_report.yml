@@ -1,5 +1,5 @@
 name: Bug report
-description: Something in Relay or relay-ssh does not work as expected
+description: Something in Relay does not work as expected
 labels: ["bug"]
 body:
   - type: markdown
@@ -11,7 +11,7 @@ body:
     id: part
     attributes:
       label: Which part?
-      options: [Relay desktop app, relay-ssh command line, Both / not sure]
+      options: [Terminal and blocks, Views, Connections, Vault, Backups, Claude Code or Antigravity in a tab, Assistant, Settings, Not sure]
     validations:
       required: true
   - type: textarea
@@ -24,6 +24,7 @@ body:
     id: steps
     attributes:
       label: Steps to reproduce
+      description: If output is shown wrongly, the command and a few lines of the original (⌘R) help most.
       placeholder: "1. ...\n2. ...\n3. ..."
     validations:
       required: true
@@ -31,11 +32,11 @@ body:
     id: env
     attributes:
       label: Environment
-      description: OS and version, how you ran Relay (wails3 dev or a build), and `ssh -V`.
+      description: macOS version, Relay's version from Settings → About, and your shell.
     validations:
       required: true
   - type: textarea
     id: logs
     attributes:
       label: Output or screenshots
-      description: Console output, the Tools > Health result, or a screenshot. Remove anything sensitive.
+      description: Remove anything sensitive.

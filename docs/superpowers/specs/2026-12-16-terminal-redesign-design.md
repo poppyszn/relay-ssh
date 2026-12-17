@@ -1,6 +1,6 @@
 # Relay: the terminal redesign
 
-Date: 2026-12-16. Status: draft for owner review.
+Date: 2026-12-16. Status: built, and in use since 2026-12-17.
 Screens: https://claude.ai/artifact/4fr1pzBi8NBAiFGXxBNkZd (style: "Overline")
 
 ## 1. What we are building
@@ -19,8 +19,6 @@ Their code stays on the `legacy` branch. Saved RDP connections stay in
 `connections.toml` untouched and are listed as "Not available in this version".
 
 ## 2. Rules
-
-These replace the three invariants in `CLAUDE.md` for the app when step 2 starts. The CLI keeps its own.
 
 1. **Go never interprets terminal output.** Bytes go from the PTY to the page with flow control.
    Go may look at the PTY's state (foreground process, echo setting), never at the text.
@@ -145,9 +143,6 @@ A connection is a saved command with named fields. An adapter turns it into an a
 - New optional fields: `production` (true or false) and `approvals` (`ask`, `read-only`, `all`).
   `all` is refused when `production` is true.
 - AWS credentials are never read or copied. "Sign in again" runs `aws sso login` in a tab.
-
-The CLI opens all three types with the same adapters and the same single `exec`. This needs a line
-budget increase, to be justified in `CLAUDE.md` when the work is done.
 
 ### Backup and restore
 
@@ -371,9 +366,6 @@ comes back only when a step needs it, one piece at a time, with its tests and af
 return: the PTY session with flow control, the guarded terminal socket, vault encryption, ssh config
 generation, connection storage, signed updates and the CLI. The old interface does not return.
 
-`main` is not changed until the new app replaces it, so the current app can still be released. Until the switch, the new build uses
-its own data folder through `RELAY_SSH_HOME`, so it can't change the connections the current app uses.
-
 ### What the prototype must show
 
 One local zsh tab, finished commands as plain page content, no views and no styling beyond the basics.
@@ -439,7 +431,6 @@ times (1, 2, 4, 8 and 15 seconds) and only when the login needed nothing from yo
 | Opening links | Not planned yet |
 | Import from the welcome note (2a), styled host key and 2FA prompts (4b to 4d), settings window | Step 4 |
 | "Ask Assistant" | Step 6 |
-| README, CONTRIBUTING, PRODUCT, release workflow and docs | The switch; they still describe the current app |
 
 ### What step 3 built, and what it left
 
@@ -463,8 +454,6 @@ AWS sign-in, and the note about programs that aren't installed.
 - "Production" and "Agent approvals" wait for step 6, because until then they would do nothing.
 - An expired AWS sign-in is noticed when a connection fails, not in the list: checking needs the network.
 - Importing skips hosts that need something a connection can't hold (ProxyCommand, Match, several jumps in one line).
-- The preview app can't add `~/.ssh/config` settings to its own connections until the switch: that file includes the
-  installed app's, and port forwards would be opened twice.
 
 The vault (part 2 of 4): the Vault tab, create, unlock, change and reset, entries for prompts and for commands, the card
 at a prompt, saving what was typed, and a secret for one command.
@@ -478,7 +467,7 @@ at a prompt, saving what was typed, and a secret for one command.
   when the program asks again, fails, or after five minutes.
 - A password that was filled and refused isn't offered with Return again, so it can't lock an account by accident.
 - The secret for one command works in zsh. bash has no hook that can set a variable for the next command safely.
-- The preview can start with a copy of the installed app's vault. Old passwords become ssh entries for the host, user
+- A vault made by the earlier app opens as it is. Its passwords become ssh entries for the host, user
   and port they were saved for, and the old file is kept beside the new one.
 - Left for the settings window (part 4): how long before it locks. It is 15 minutes, and when the Mac sleeps or its
   screen locks. No Touch ID.
@@ -510,7 +499,7 @@ button beside the help one. Every page ends with the brand in grey and the versi
   page can say who has it.
 - Relay asks about pasting several lines only where they would run at once. A shell that marks pastes waits for Return.
 - "Never" for blocks on other machines gives way to what was chosen for one connection or host.
-- Not there yet: Agents (steps 5 and 6), updates and `~/.ssh/config` for saved connections (at the switch), and Touch ID
+- Not there yet: Agents (steps 5 and 6), updates, and Touch ID
   (it needs a signed app).
 
 Motion (`motion.ts`): nothing appears from nowhere. Dialogs, menus and the settings grow from the click that asked for
@@ -526,10 +515,14 @@ The app has the new brand's dark icon.
 
 Steps 4, 5 (for Claude Code and Antigravity, as section 7 says) and 6 (as section 8 says) are done.
 
-### Asked for since
+### The switch (2026-12-17)
 
-Suggestions while typing, as Warp and fish do: the rest of a likely command in grey after the cursor, accepted with →.
-It would come from commands run before, in this folder first, with no network. It needs its own design before it is built.
+The app is now "Relay" (`io.github.poppyszn.relay`), uses `~/.config/relay-ssh` and `~/.ssh/relay-ssh.d` directly, and is on
+`main`. `connections.toml` kept its format, so there is nothing to convert; the vault is converted the first time it is opened.
+The earlier app refuses a file with the new kinds of connection, so going back means putting the older file back too.
+
+Not brought over: Remote Desktop, split panes, the file browser, snippets, the port-forward panel, the CLI and signed updates.
+Later: Codex, and what a public release needs (`docs/releasing.md`).
 
 ## 11. Testing
 

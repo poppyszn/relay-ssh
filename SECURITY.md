@@ -1,48 +1,54 @@
 # Security policy
 
-Relay manages SSH connections, so security reports matter. Thank you for taking the time.
+Relay handles passwords and starts programs on your servers, so security reports matter. Thank you for taking the time.
 
 ## Reporting a vulnerability
 
-**Please do not open a public issue.** Report it privately through GitHub:
-**Security → Report a vulnerability** on this repository (private vulnerability reporting).
+**Please do not open a public issue.** Report it privately through GitHub: **Security → Report a vulnerability** on this
+repository.
 
-Include what you found, how to reproduce it, and the impact you expect. You will get an acknowledgement
-and you will be kept updated on the fix. Please allow reasonable time to ship a fix before disclosing
-publicly.
+Include what you found, how to reproduce it, and the impact you expect. You will get an acknowledgement and be kept updated on
+the fix. Please allow reasonable time to ship it before disclosing publicly.
 
 ## What is in scope
 
-- Anything that causes Relay to **store, log or leak a secret** (passwords, passphrases, keys, 2FA codes).
-- Writes outside Relay's sandbox (`~/.ssh/relay-ssh.d/`, its marked block in `~/.ssh/config`, its own
-  config directory).
-- Command or argument **injection** into `ssh`, `sftp` or `ssh-keygen` through connection names, hosts,
-  file names, folders, forward specs or other user-controlled input.
-- Weaknesses in the **local terminal socket or RDP gateway** (token, Origin checks, loopback binding, SSRF)
-  or the desktop app's webview boundary.
-- Flaws in the RDP host certificate TOFU verification, ASN.1 RDCleanPath validation, or SSH jump tunnel handling.
-- Backup and restore problems (weak encryption use, path traversal on restore, unsafe permissions).
+- Anything that makes Relay **store, log, show or send a secret** it shouldn't, or fill one without a key press or into the
+  wrong program or host.
+- Anything that lets the **assistant** see a vault value, run a command without the approval it needs, or use a tool that isn't
+  Relay's. Text printed in the terminal must not be able to do this either.
+- **Injection** into `ssh`, `aws` or a shell through connection names, hosts, other fields or a restored backup.
+- Weaknesses in the **local socket** (token, Origin check, loopback binding) or in what the page may ask for.
+- Writes outside Relay's own folder, `~/.ssh/relay-ssh.d/` and its marked block in `~/.ssh/config`.
+- Problems with **backup and restore**: weak use of encryption, paths that escape, unsafe permissions.
 
 ## What Relay does today
 
-- It never stores secrets unencrypted; SSH relies on agent/keychain/prompts and optional passwords live in an age-encrypted secret vault (`~/.config/relay-ssh/vault.age`, mode `0600`) unlocked with a master password.
-- Backups use [age](https://age-encryption.org) with a scrypt passphrase and are written with `0600`
-  permissions.
-- Terminal and RDP gateway WebSockets listen on `127.0.0.1` only, requiring per-session random tokens and exact
-  Origin matches to prevent local SSRF or unauthorized access.
-- RDP host certificates use Trust-On-First-Use (TOFU) with SHA-256 fingerprints saved in `~/.config/relay-ssh/rdp_hosts.toml` (`0600`). Any certificate change produces a clear warning and stops the connection until confirmed.
-- RDP connection handshakes are validated via ASN.1 RDCleanPath parsing before raw RDP byte streaming begins.
-- The RDP gateway only dials the destination registered for that session (a different one in the client's request is refused), speaks TLS 1.2 to the host, bounds every handshake step to 20 seconds, caps a client message at 128 KiB, and logs why it refused or ended a connection (sizes and reasons only, never content or tokens). A session token is single use and lasts 5 minutes.
-- The page can call every bound Go method, so the ones that read or write local files (backup, restore, key adoption, file upload and download) only accept paths the user chose in a native file dialog, or that the app itself listed (the keys shown in Tools). A grant is for that exact file and lasts 15 minutes. `desktop/bridge_test.go` is a reviewed inventory of everything the page can call, with a category for each; adding a method fails the test until it is classified, and the methods that return a secret or touch local files must match an exact list.
-- Clipboard sharing with remote desktops can be turned off in Settings, and each remote desktop tab shows (and can switch) whether it is shared. When shared, what you copy is sent to the server and what the server copies replaces your clipboard.
-- The `ssh` processes Relay starts to tunnel to RDP hosts are recorded in `~/.config/relay-ssh/rdp-tunnels.json`; if Relay is force-quit or crashes, the next start ends any survivor that is still exactly that tunnel (it never touches an unrelated process that reused the pid). Closing a tunnel waits for its process to end.
-- The first connection to an RDP server asks you to trust its certificate (the fingerprint can be copied to compare with the server's) and says plainly that this is only as safe as the network; later changes warn.
-- The RDP client is WebAssembly, so the page's Content-Security-Policy allows `'wasm-unsafe-eval'` (to compile it), `data:` in `connect-src` (it fetches its own inlined module) and `worker-src 'self' blob:` (it runs a worker); nothing else is loosened, and the only network origins allowed are loopback.
-- While a remote desktop is open the client's clipboard sync is backed by the app's native clipboard (text only), so it needs no browser permission; the browser's own clipboard is restored when the last RDP tab closes.
-- The remote desktop client is built from a pinned IronRDP commit (`desktop/rdp-client/ironrdp.pin`) that the build refuses to deviate from; a weekly job proposes newer releases for human review and CI runs `cargo audit` on its lockfile.
-- File and forward operations validate paths and ports against strict patterns, and reject control
-  characters so a crafted name cannot add extra `sftp` commands.
+- **Vault:** one file encrypted with [age](https://age-encryption.org) (`~/.config/relay-ssh/vault.age`, mode `0600`), opened by a
+  master password Relay can't recover. It locks after a while, and when the Mac sleeps or its screen locks. Five wrong tries cost
+  a 30-second wait. Key passphrases and 2FA codes are never stored.
+- **Filling:** who asks comes from the terminal's state, the program in front, its arguments and `ssh -G`, not from the words on
+  the screen. Where that can't be checked, such as `sudo` on a server, filling needs ⌘⇧↵. Go writes the secret straight to the
+  terminal, and only if the same program is still asking.
+- **A secret for one command** goes through a private pipe that is read once, and never appears in the command line or the shell's
+  history. The program that gets it can read it, as with any environment variable.
+- **The assistant** runs the user's own Claude Code or Antigravity with its shell, file and web tools turned off. It only has Relay's
+  tools, behind a secret made for it. Commands it wants to run are checked by Relay: a short list of read-only ones on this Mac run
+  without asking, everything else asks, and a connection marked as production needs ⌘⇧↵. Vault values are taken out of what is
+  sent while the vault is open. What you choose to share does go to the agent's provider.
+- **Agents in a tab** are the user's own programs under their own rules. Relay shows their questions and never reads their
+  credentials.
+- **The local socket** listens on `127.0.0.1` only, with a token made at each start and an exact list of origins.
+- **Programs** are started from argument lists. A saved command is your own command line and runs in your login shell; one that came
+  from a backup has to be confirmed before it runs for the first time.
+- **Marks** a shell prints around commands can be forged by any program. They decide what is drawn and nothing else.
+- **On servers,** Relay types one line after you agree. It sets up the marks for that session and, with suggestions on, reads the
+  shell's last commands for its prompt. They stay in memory.
+- **Backups** are encrypted with age under a passphrase of their own and written with mode `0600`. A restore checks everything before
+  it writes anything, and never overwrites a key.
+- **No network of its own:** no account, no telemetry, no update check. Links open in your browser, and only when clicked.
+
+Relay has not had an independent security audit.
 
 ## Supported versions
 
-Relay is pre-1.0. Fixes land on the `main` branch.
+Relay is before 1.0. Fixes land on the `main` branch. The earlier app on the `legacy` branch gets none.

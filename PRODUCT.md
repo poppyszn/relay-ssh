@@ -6,51 +6,67 @@
 
 web
 
-Ships as a native desktop window (Wails shell, Svelte UI in a webview), macOS first, with the native window frame and app menu. Windows and Linux builds are planned. No iOS or Android.
+Ships as a native macOS window (Wails shell, Svelte page in a webview), with the native frame and menu. macOS 14 or newer. No
+Windows, Linux, iOS or Android version.
 
 ## Users
 
-Developers and sysadmins who connect to many servers every day, through jump hosts and tunnels, and who want OpenSSH to keep behaving exactly as it does in a plain terminal. Power users set the bar. First-time screens should still make sense to someone who does not know ssh config syntax.
+Developers and people who run servers, who live in a terminal all day and read a lot of output: tables from `docker` and
+`kubectl`, logs, JSON. Many of them also work with a coding agent. Power users set the bar. A first session should still make
+sense to someone who only knows a plain terminal.
 
 ## Product Purpose
 
-Relay organises SSH connections and puts a real terminal around them: a tree of connections, tabs and split panes, per-command blocks, a file browser, port forwards, backup and key management, all in one window. It exists so that connection details stop living in a buried `~/.ssh/config` and a new machine is a restore away. Success is opening the right server in a click or a keystroke, and never having to remember a flag.
+Relay is a terminal that shows command output in a readable form, the way a Markdown renderer shows Markdown. You type ordinary
+commands into your ordinary shell. One sidebar adds an assistant, saved connections and a password vault. Success is
+reading an answer at a glance instead of piping it through another tool, and never doubting what was really printed.
 
 ## Positioning
 
-OpenSSH stays the SSH client. Relay generates standard OpenSSH config and runs the system `ssh`, `sftp` and `ssh-keygen`; it never reimplements the protocol, so agents, hardware keys, passphrases, passwords and 2FA all work as in a terminal. The source of truth is one human-readable file (`connections.toml`) that the app and the command-line companion both read and write. Terminal bytes are not interpreted in Go, which is why it stays fast on huge output.
+Relay starts, remembers and signs in to the tools people already use. It does not replace them. The system's `ssh` and `aws` make
+the connections, and the user's own Claude Code or Antigravity does the thinking. The original text is always one key
+away.
 
 ## Operating Context
 
-Used all day, often with many tabs and panes open, mostly keyboard-driven (quick open, shortcuts, drag and drop where it helps). Dark themes are the default; one light theme and a follow-the-system option exist. Servers are reached directly, through saved jump hosts, or over sessions that already have a login open.
+Used all day with many tabs, mostly from the keyboard. Local shells, servers over SSH, AWS SSM sessions. Dark and light themes,
+or whatever the system uses.
 
 ## Capabilities and Constraints
 
-- Connections with folders, tags, jump hosts, agent forwarding and saved port forwards; import from `~/.ssh/config`.
-- Embedded Remote Desktop (RDP) sessions in dedicated canvas tabs: relays RDP traffic directly to client-side WebAssembly IronRDP via a loopback WebSocket gateway without decoding RDP packets in Go; TOFU host certificate store with SHA-256 fingerprint verification; SSH jump tunnel integration; clipboard text synchronization up to 1 MiB.
-- Terminal with tabs, split panes, scrollback search, themes, and optional command blocks (directory, git branch, exit status, duration; a setup line is typed into remote shells only with consent).
-- Tools: health check, passphrase-encrypted backup and restore, key adoption (passphrases go to the macOS Keychain and ssh-agent, never stored by Relay), snippets, file browser over sftp, live port forwards.
-- Optional encrypted vault for SSH and RDP passwords, opt-in per connection, filled only for the host a password was saved for; shown back to the owner only after the master password is entered again (`RevealSecret`), or retrieved once by the webview during RDP session startup (`RdpService.Credentials`).
-- Relay stores no secrets by default. It writes only inside `~/.ssh/relay-ssh.d/` and one marked block of `~/.ssh/config`.
-- Terminology: "connection" (not "host" or "server profile"), "jump host", "port forward", "command blocks", "vault".
-- Undecided: Windows and Linux design details; signed and notarized macOS releases.
+- Blocks for each command; views for tables, logs, JSON, YAML and Markdown; find; suggestions from earlier commands.
+- `claude` and `agy` as a conversation in the tab.
+- An assistant that works in the visible terminal. Read-only commands on this Mac run; everything else asks.
+- Connections over SSH and AWS SSM, and saved commands. Import from `~/.ssh/config`.
+- A vault that fills password prompts and supplies a secret to one command, always on a key press.
+- Encrypted backups, by hand or on a schedule.
+- Go never reads terminal output, and formatting never holds the terminal up.
+- Relay never writes commands and output to disk. Relay makes no network requests of its own.
+- Not in this version: split panes, a file browser, a port-forward panel, Remote Desktop, a command-line tool.
+- Undecided: notarized downloads and automatic updates, Codex, Touch ID.
+- Terminology: "connection" (not "host" or "server profile"), "block", "view", "original", "vault", "jump host", "port
+  forward", "assistant".
 
 ## Brand Commitments
 
-The product is named Relay (repository `relay-ssh`). The app icon and logo are in `docs/assets/`. Open source, MIT.
+The name is Relay (repository `relay-ssh`). Tagline: "Command output, made readable." The mark is an r-shaped bracket with an
+accent line above it; the app icon is the dark one. Images are in `docs/assets/`. Geist and Geist Mono. Open source, MIT.
 
 ## Evidence on Hand
 
-Working app and its test and smoke harness; README and CLAUDE.md describe the principles. There are no user testimonials, usage data or published benchmarks beyond the large-output throughput measurements in the README. Do not invent any.
+A working app with its tests and window checks, and the measurements in the design document. There are no testimonials, usage data
+or published benchmarks. Do not invent any.
 
 ## Product Principles
 
-1. OpenSSH does the work for SSH; for RDP, Relay relays RDP bytes but never decodes them. Relay organises and gets out of the way. Never put the app in the data path.
-2. Honest about secrets: nothing is stored without an explicit opt-in, and every stored thing says where it lives.
-3. The data stays human-repairable: one readable file, standard OpenSSH config.
-4. Speed and keyboard first. The common path (find a connection, open it) should take seconds and no mouse.
-5. Plain language over ssh jargon: say what happened and what to do next, especially on errors and first run.
+1. The terminal comes first. A view may never slow it down, hide what was printed or change what is copied.
+2. Official tools do the work. Relay gets out of the way.
+3. Honest about secrets: nothing is stored without a choice, nothing is filled without a key press.
+4. The data stays repairable by hand.
+5. Speed and keyboard first.
+6. Plain language: say what happened and what to do next.
 
 ## Accessibility & Inclusion
 
-Keyboard operation of every control with a visible focus ring; text contrast of at least 4.5:1 and field borders of at least 3:1 in all four themes; motion respects reduced-motion.
+Every control works from the keyboard with a visible focus. Text contrast of at least 4.5:1 and outlines of at least 3:1 in both
+themes. Colour is never the only signal. Motion follows the system's reduced-motion setting, or Relay's own.

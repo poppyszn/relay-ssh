@@ -5,7 +5,7 @@ password vault in one sidebar. It starts, remembers and signs in to the tools yo
 replace them. The design is in
 [docs/superpowers/specs/2026-12-16-terminal-redesign-design.md](docs/superpowers/specs/2026-12-16-terminal-redesign-design.md).
 
-The previous app and CLI are whole on the `legacy` branch. Code comes back only when a build step needs it,
+The app before this one, and its CLI, are whole on the `legacy` branch. Code comes back only when a build step needs it,
 one piece at a time, with its tests and after a review. `git show legacy:<path>` reads it.
 
 ## Rules
@@ -35,8 +35,8 @@ Also:
 - **Hermetic tests.** Use temporary folders, never the real home. Never open a network connection or run `ssh`.
 - **Atomic writes** for anything that could lock the user out of their hosts: temp file, then rename.
 - **Conventional commits**, one per task.
-- Until the switch, the new app keeps its data in `~/.config/relay-preview`, started as a copy of the installed
-  app's connections, which it never writes. `RELAY_SSH_HOME` moves it, for the checks.
+- The app uses the real `~/.config/relay-ssh` and `~/.ssh`. `RELAY_SSH_HOME` moves both. Set it for anything you start
+  yourself: `make run` opens the owner's own connections.
 - Run the checks and read their output before saying something is done: `make check` is the gate, and
   `make checks` drives the real window (`ONLY=ssh,find` for some). Its `ssh` is a stand-in.
 
@@ -53,4 +53,5 @@ Also:
   conversation, from its hooks (`internal/term/agent.go`), and Antigravity, over its protocol (`acp.ts`, `internal/term/line.go`). `internal/assist` and `app/web/src/assist`: the sidebar's
   assistant and its tools, with Claude Code or Antigravity (`agy.go`); `internal/approve` decides which of its commands run without asking. `app/web/src/ui`: everything around it;
   `motion.ts` is how it comes and goes.
-- `make run` builds and opens "Relay Preview", separate from the installed app.
+- `make app` builds `build/Relay.app`, and `make run` opens it. The version is in `app/macos/Info.plist`; there are no
+  releases yet (`docs/releasing.md`).

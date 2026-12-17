@@ -5,9 +5,9 @@
 ## How I checked it
 
 - [ ] `make check` passes
-- [ ] `make desktop-check` passes (if the app changed)
+- [ ] `make checks ONLY=…` passes for the parts I touched
 - [ ] I wrote the test first and watched it fail
-- [ ] For UI changes: I describe or show what it looks like below
+- [ ] For changes to the interface: a screenshot is below
 
 ## Notes
 
