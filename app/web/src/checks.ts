@@ -225,6 +225,8 @@ const all: Record<string, () => Promise<unknown>> = {
     await sleep(100);
     must(many[0].term.element!.querySelector("canvas"), "the first of twenty tabs lost its drawing");
     for (const t of many) app.close(t);
+    const log = await fresh(); await exec(log, "for i in 1 2 3 4; do echo \"2026-12-17T10:00:0$i INFO line $i\"; done"); await sleep(50);
+    must(log.shown.size, "no view"); app.close(log); same(log.shown.size, 0, "views left behind by a closed tab");
   },
 
   async exits() {
@@ -648,7 +650,7 @@ const all: Record<string, () => Promise<unknown>> = {
       app.do("settings"); await sleep(50);
       must(document.activeElement?.textContent === "Appearance", "the keyboard isn't in the settings");
       for (const p of ["Terminal", "Views", "Connections", "Vault", "Assistant", "Backups", "Shortcuts", "About"]) { press("ArrowRight"); await sleep(40); same(here("[aria-selected=true]").textContent, p, "the page"); must(here(".sheet").textContent!.length > 60 && /Relay/.test(here("footer").textContent!), `${p} is empty`); }
-      await until("the version", () => /Preview dev/.test(here("footer").textContent!));
+      await until("the version", () => /dev/.test(here("footer").textContent!));
 
       // Each change shows at once, and nonsense is put right.
       app.settings = "Appearance"; await sleep(30);

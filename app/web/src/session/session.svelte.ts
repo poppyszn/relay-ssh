@@ -615,6 +615,8 @@ export class Session {
     this.ws = undefined;
     ws?.close();
     this.near?.disconnect();
+    for (const s of this.shown.values()) s.remove(); // a view that stays mounted would keep the whole session
+    this.shown.clear();
     drawn = drawn.filter((s) => s !== this);
     this.term?.dispose();
   }
