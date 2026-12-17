@@ -20,6 +20,31 @@ Nothing here is promised or dated. Each item gets its own design before it is bu
 5. **Mission control for agents.** Every agent in every tab in one place: working, finished or waiting, with a notification, its
    question answerable there, and what it changed.
 
+## Reading any output
+
+Today each view knows its own shape: table, log, JSON, YAML, Markdown. The goal is for Relay to understand output from any tool,
+including ones that don't exist yet, on the Mac, offline, without code for each tool.
+
+1. **Building blocks.** A few parts that any view is made from: a summary bar, a table, groups that fold, a tree, a diff, a timeline
+   of steps, a log, and the original text. The views of today move onto them.
+2. **A reading engine, without AI.** It finds what output means from its shape:
+   - values every tool prints alike: `file:line`, addresses, ports, durations, sizes, counts, versions, and words like *passed*,
+     *failed* or *error*;
+   - lines printed from the same template, whose changing parts become columns;
+   - what stays the same from run to run and what changes, so a repeated command shows what is new;
+   - how the screen moves: rewritten lines are progress or steps, added lines are a log, a line that stays is a state;
+   - sections, from blank lines, indentation and rules, with a stack trace kept under its error.
+
+   This gives views such as test results, install and build steps, and a running app with its address and state. The exit code
+   always wins over a summary, anything unclear stays as printed, and every label points back to the line it came from. Relay keeps
+   a record of where it reads wrong.
+3. **Our own small model, only if the engine falls short.** A model of a few megabytes, made from an existing one, that runs on
+   the Mac. It labels lines and parts of lines and never writes text, so it can't invent a result. It learns from tools run twice,
+   once readable and once as JSON, so the JSON says what each line means. It ships only if it clearly beats the engine on tools it
+   never saw. The record from step 2 decides whether it is needed.
+
+Extensions add to this: a file for a tool where reading isn't enough, or for what can be done with a row.
+
 ## Extensions
 
 A small file teaches Relay a tool it doesn't know: how to recognise its output, how to read it as a table or log, and what can be
@@ -67,4 +92,4 @@ The format settles while item 1 is built. Opening it to others comes after that.
 
 ## Not planned
 
-A code editor, an AI model of our own, and team accounts.
+A code editor, a chat model of our own (the small reading model above is not one), and team accounts.
