@@ -38,7 +38,7 @@ including ones that don't exist yet, on the Mac, offline, without code for each 
    This gives views such as test results, install and build steps, and a running app with its address and state. The exit code
    always wins over a summary, anything unclear stays as printed, and every label points back to the line it came from. Relay keeps
    a record of where it reads wrong.
-3. **Our own small model, only if the engine falls short.** A model of a few megabytes, made from an existing one, that runs on
+3. **Our own small model, only if the engine falls short.** Relay's first AI of its own, separate from the agents it uses. A model of a few megabytes, made from an existing one, that runs on
    the Mac. It labels lines and parts of lines and never writes text, so it can't invent a result. It learns from tools run twice,
    once readable and once as JSON, so the JSON says what each line means. It ships only if it clearly beats the engine on tools it
    never saw. The record from step 2 decides whether it is needed.
@@ -92,4 +92,5 @@ The format settles while item 1 is built. Opening it to others comes after that.
 
 ## Not planned
 
-A code editor, a chat model of our own (the small reading model above is not one), and team accounts.
+A code editor, team accounts, and an assistant of our own: the sidebar and conversations keep using the agents you already have,
+such as Claude Code and Antigravity. The small reading model above is the one exception, and it only labels output.
