@@ -1,7 +1,8 @@
 <script lang="ts">
-  import { app, label } from "../app.svelte";
-
+  import Mark from "../agent/Mark.svelte";
+  import { agentIn, app, label } from "../app.svelte";
   import { glide, menu, open, places } from "../motion";
+  import type { Session } from "../session/session.svelte";
   import { keysOf } from "../shortcuts.svelte";
   let width = $state(1200), more = $state(false);
   const room = $derived(Math.max(1, Math.floor((width - 260) / 150)));
@@ -26,7 +27,7 @@
       {@const l = label(t, t.id === app.active)}
       <div class="tab" class:rang={t.bell} {@attach open}>
         <button role="tab" aria-selected={t.id === app.active} title={t.remote ? t.heading : t.cwd} onclick={() => app.select(t)} onauxclick={(e) => { if (e.button === 1) app.close(t); }}>
-          <span class="name">{l.name}</span>{#if l.state}<span class:bad={l.bad} class:busy={/connecting/.test(l.state)}>· {l.state}</span>{/if}
+          {@render who(t)}<span class="name">{l.name}</span>{#if l.state}<span class:bad={l.bad} class:busy={/connecting/.test(l.state)}>· {l.state}</span>{/if}
         </button>
         <button class="icon x" aria-label={`Close ${l.name}`} title={`Close tab ${keysOf("close-tab")}`} onclick={() => app.close(t)}>{@render cross()}</button>
       </div>
@@ -39,7 +40,7 @@
             {#each rest as t (t.id)}
               {@const l = label(t, false)}
               <button role="menuitem" onclick={() => { more = false; app.select(t); }}>
-                <span>{l.name}</span><span class="ui">{[l.state, keys(app.tabs.indexOf(t))].filter(Boolean).join(" · ")}</span>
+                <span>{@render who(t)}{l.name}</span><span class="ui">{[l.state, keys(app.tabs.indexOf(t))].filter(Boolean).join(" · ")}</span>
               </button>
             {/each}
           </div>
@@ -52,6 +53,7 @@
   <button class="icon help" aria-label="Keyboard shortcuts" aria-expanded={app.overlay === "shortcuts"} title={`Keyboard shortcuts ${keysOf("shortcuts")}`} onclick={() => app.do("shortcuts")}>?</button>
 </header>
 
+{#snippet who(t: Session)}{@const id = agentIn(t)}{#if id}<Mark of={id} />{/if}{/snippet}
 {#snippet cross()}<svg viewBox="0 0 12 12"><path d="M3 3l6 6M9 3l-6 6" /></svg>{/snippet}
 
 <style>
@@ -60,6 +62,7 @@
   [role="tab"], .more > button { color: var(--muted); padding: 4px 10px; border-radius: 4px; display: flex; gap: 4px; min-width: 0; white-space: nowrap; --wails-draggable: no-drag; }
   .tab:hover, .more > button:hover { background: var(--l1); }
   [aria-selected="true"], .more .name { color: var(--text); }
+  [role="tab"] :global(.mark-of) { align-self: center; margin-right: 2px; }
   .tab { display: flex; align-items: center; min-width: 0; border-radius: 4px; }
   .tab [role="tab"] { padding-right: 2px; }
   .icon { width: 24px; height: 24px; flex: none; display: grid; place-items: center; border-radius: 4px; color: var(--muted); --wails-draggable: no-drag; }

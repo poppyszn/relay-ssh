@@ -6,6 +6,7 @@
   import { count, elapsed, plural } from "../format";
   import { keysOf } from "../shortcuts.svelte";
   import { fromBottom, menu, rise } from "../motion";
+  import Mark from "../agent/Mark.svelte";
   import AgentView from "../agent/AgentView.svelte";
   import PromptCard from "./PromptCard.svelte";
   import AwsVault from "./AwsVault.svelte";
@@ -54,7 +55,7 @@
     <div class="agent" bind:offsetHeight={head}>
       <div class="ui"><span>{s.cwd} · running {elapsed(s.now - s.since)}</span><span class="which">
         <button aria-pressed={!s.own} onclick={() => s.showOwn(false)}>Conversation</button><button aria-pressed={s.own} title="Claude Code's own screen" onclick={() => s.showOwn(true)}>Original {keysOf("view")}</button></span></div>
-      <div class="cmd">{s.command}</div>
+      <div class="cmd"><Mark of="claude" />{s.command}</div>
     </div>
   {/if}
 

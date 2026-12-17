@@ -58,7 +58,7 @@ export class Chat {
   // --- talking ---------------------------------------------------------------------------------------------
 
   async send(text: string): Promise<void> {
-    if (!text.trim()) return;
+    if (!text.trim() || !settings.connected) return;
     if (this.working) { this.waits = this.waits ? `${this.waits}\n${text}` : text; return; }
     this.put({ kind: "you", text, at: Date.now() });
     this.working = true;

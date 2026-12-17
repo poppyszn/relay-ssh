@@ -14,6 +14,7 @@ import type { Chat } from "../assist/assist.svelte";
 import { flushSync, untrack } from "svelte";
 import { asksPassword, asksRemotely, type Offer } from "../vault";
 import { detect, names, noun, program, type ViewKind } from "../views/detect";
+import { agentOf, mark } from "../agent/agents";
 import { dialogOn, drop, empty, modeOn, next, sent, unsent, type Heard, type Talk } from "../agent/talk";
 import { LiveLog } from "../views/live.svelte";
 import { guess, show as showView, showLive, showTalk, type Guess, type Shown } from "../views/show.svelte";
@@ -994,9 +995,12 @@ export class Session {
       if (going && for_ >= 1000) parts.push(`running ${elapsed(for_)}`);
       else if (!going && r.kind === "command" && r.exitCode !== null) parts.push(duration(r.duration));
     }
-    const span = document.createElement("span");
+    const span = document.createElement("span"), agent = r.kind !== "command" ? undefined : this.by.has(r) ? "claude" : agentOf(r.command);
+    if (agent) span.innerHTML = mark(agent);
+    let first = !fail;
     for (const part of parts.filter(Boolean)) {
-      if (span.firstChild || fail) span.append(span.firstChild ? " · " : "· ");
+      if (!first) span.append(span.textContent ? " · " : "· ");
+      first = false;
       if (part[0] === "\0") span.insertAdjacentHTML("beforeend", BRANCH);
       span.append(part.replace("\0", ""));
     }

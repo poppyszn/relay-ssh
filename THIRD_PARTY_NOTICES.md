@@ -12,6 +12,7 @@ dependencies carry their own licenses, which their packages include.
 | [github.com/BurntSushi/toml](https://github.com/BurntSushi/toml) | MIT |
 | [github.com/coder/websocket](https://github.com/coder/websocket) | ISC |
 | [github.com/creack/pty](https://github.com/creack/pty) | MIT |
+| [github.com/modelcontextprotocol/go-sdk](https://github.com/modelcontextprotocol/go-sdk) | Apache-2.0 and MIT |
 | [github.com/wailsapp/wails/v3](https://github.com/wailsapp/wails) | MIT |
 | [golang.org/x/sys](https://pkg.go.dev/golang.org/x/sys) | BSD-3-Clause |
 
@@ -23,6 +24,12 @@ dependencies carry their own licenses, which their packages include.
 | [@wailsio/runtime](https://github.com/wailsapp/wails) | MIT |
 | [marked](https://github.com/markedjs/marked) | MIT |
 | [Svelte](https://github.com/sveltejs/svelte) | MIT |
+
+## Agent marks (bundled into the app)
+
+The marks beside coding agents are drawn from [Lobe Icons](https://github.com/lobehub/lobe-icons) (MIT):
+[`licenses/MIT-LobeIcons.txt`](licenses/MIT-LobeIcons.txt). The names and marks are trademarks of their owners. Relay
+uses them only to say which agent is meant, and isn't endorsed by or affiliated with them.
 
 ## Fonts (bundled into the app)
 

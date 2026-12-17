@@ -6,10 +6,12 @@
   import { elapsed } from "../format";
   import { fade, fromBottom, rise, room } from "../motion";
   import type { Session } from "../session/session.svelte";
+  import { change, models, settings } from "../settings.svelte";
   import { keysOf } from "../shortcuts.svelte";
   import { markdown } from "../views/markdown";
   import MarkdownView from "../views/MarkdownView.svelte";
   import type { Frame } from "../views/Rows.svelte";
+  import Mark from "../agent/Mark.svelte";
   import ApproveCard from "./ApproveCard.svelte";
   import { WHO } from "./assist.svelte";
   import { shared, type Reply } from "./chat";
@@ -65,7 +67,7 @@
 
 <div class="assist">
   <header>
-    <div class="line"><b>{WHO}</b>{#if c.items.length}<button class="ui" onclick={() => { c.clear(); field.focus(); }}>New conversation</button>{/if}</div>
+    <div class="line"><b><Mark of="claude" />{WHO}</b>{#if c.items.length}<button class="ui" onclick={() => { c.clear(); field.focus(); }}>New conversation</button>{/if}</div>
     <div class="ui">Sees and acts on <em>{!p || p.place !== "unknown" ? `${c.name}${p?.place === "remote" ? (s.through === "aws" ? " over AWS" : s.conn?.protocol === "command" ? "" : " over SSH") : " on this Mac"}` : "an unknown shell"}</em> · this tab only</div>
     {#if p?.production}<div class="ui warn">Production · every command asks first</div>
     {:else if p?.place === "unknown" && s.phase === "live" && s.running}<div class="ui warn">Relay can't tell where this shell is running, so it's treated as remote: every command asks first.</div>{/if}
@@ -83,7 +85,7 @@
       {#each c.items as i, at (at)}
         {#if i.kind === "you"}<section {@attach rise}><div class="ui">You</div><div class="said">{i.text}</div></section>
         {:else if i.kind === "reply"}
-          {#if i.text.trim()}{@const doc = read(i)}<section>{#if c.items[at - 1]?.kind !== "reply"}<div class="ui">{WHO}</div>{/if}
+          {#if i.text.trim()}{@const doc = read(i)}<section>{#if c.items[at - 1]?.kind !== "reply"}<div class="ui"><Mark of="claude" />{WHO}</div>{/if}
             {#if doc && frame}<MarkdownView {doc} source={i.text.split("\n")} {frame} leave={() => {}} />{:else}<div class="plain">{i.text}</div>{/if}</section>{/if}
         {:else if i.kind === "did"}
           {#if i.state !== "running"}<div class="did ui" {@attach rise}><span class="mark" aria-hidden="true">▸</span><span>{#if i.go}<button title="Show it in the session" onclick={i.go}>{i.title}</button>{:else}{i.title}{/if}{#if i.note}&nbsp;· {i.note}{/if}{#if i.undo}&nbsp;· <button class="undo" onclick={i.undo}>Undo</button>{/if}</span></div>{/if}
@@ -114,7 +116,9 @@
       </div>
     {/if}
     <textarea bind:this={field} bind:value={c.text} rows="1" spellcheck="false" aria-label="Message the assistant" disabled={missing} onkeydown={keys} placeholder={c.ask ? "Answer above to continue" : `Ask ${WHO} about this session`}></textarea>
-    <div class="ui keys"><span>↵ send</span>{#if c.working}<button onclick={() => app.do("assist-over")}>Take over {keysOf("assist-over")}</button><button onclick={() => app.do("assist-stop")}>Stop {keysOf("assist-stop")}</button>{/if}</div>
+    <div class="ui keys"><span>↵ send</span>
+      <label class="model" title="The model, from your next message on">{models.find(([id]) => id === settings.model)?.[1] ?? settings.model}<svg width="8" height="8" viewBox="0 0 8 8" fill="none" stroke="currentColor" stroke-width="1.2" aria-hidden="true"><path d="M1.5 3 4 5.5 6.5 3" /></svg>
+        <select aria-label="Model" value={settings.model} onchange={(e) => { change("model", e.currentTarget.value); field.focus(); }}>{#each models as [id, name] (id)}<option value={id}>{name}</option>{/each}</select></label>{#if c.working}<button onclick={() => app.do("assist-over")}>Take over {keysOf("assist-over")}</button><button onclick={() => app.do("assist-stop")}>Stop {keysOf("assist-stop")}</button>{/if}</div>
   </div>
 </div>
 
@@ -145,5 +149,7 @@
   .review { display: flex; flex-direction: column; gap: 8px; padding-top: 10px; align-items: stretch; } .review label { display: flex; align-items: center; gap: 8px; color: var(--text); } .keep { flex: none; } .review label .ui { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   textarea { all: unset; box-sizing: border-box; display: block; width: 100%; margin-top: 8px; min-height: calc(40px * var(--k)); max-height: 30vh; overflow-y: auto; padding: 10px 12px; border-radius: 6px; background: var(--bg); color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; cursor: text; user-select: text; -webkit-user-select: text; }
   textarea::placeholder { color: var(--muted); } textarea:focus { box-shadow: inset 0 0 0 1px var(--outline); }
-  .keys { display: flex; gap: 16px; margin-top: 8px; } .keys span { margin-right: auto; }
+  .keys { display: flex; gap: 16px; margin-top: 8px; } .keys { white-space: nowrap; }
+  .model { position: relative; display: flex; align-items: center; gap: 4px; margin-right: auto; border-radius: 3px; } .model:hover { color: var(--text); } .model:focus-within { color: var(--text); outline: 1px solid var(--outline); outline-offset: 3px; }
+  .model select { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: default; }
 </style>

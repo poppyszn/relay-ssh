@@ -96,6 +96,7 @@ async function sidebar() {
   print({ type: "system", subtype: "init", tools: [...tools.map((t) => `mcp__relay__${t.name}`), ...(words === "cheat" ? ["Bash"] : [])] });
   if (words === "crash") { console.error("boom"); process.exit(1); }
   if (words === "wait") await wait(60_000);
+  if (words === "model") reply(`Model: ${process.argv.includes("--model") ? arg("--model") : "its own"}`);
   if (words === "echo") reply("I got **this**:\n```\n" + said.split("</tab>")[0] + "\n```");
   for (const l of words.split("\n")) {
     const m = /^(\w+) (\{.*)$/.exec(l);

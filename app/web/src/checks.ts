@@ -35,6 +35,8 @@ async function fresh(): Promise<Session> {
   return s;
 }
 const text = (r: Rec) => r.pieces.map((p) => p.text).join("\n");
+/** The checks never spend anyone's plan: Claude Code is always the stand-in. */
+const standIn = (path: string) => must(path.includes("testdata/bin/claude"), `the real Claude Code would run: ${path}`);
 const el = (s: Session, r: Rec) => s.views.get(r)!;
 const drawn = (s: Session, r: Rec) => el(s, r).chunks.every((c, i) => !c.firstChild || c.textContent === r.pieces[i].text);
 const must = (ok: unknown, what: string) => { if (!ok) throw new Error(what); };
@@ -944,6 +946,7 @@ const all: Record<string, () => Promise<unknown>> = {
     const say = (t: string) => { field().value = t; field().dispatchEvent(new Event("input", { bubbles: true })); field().focus(); press("Enter"); };
     const has = (t: string) => () => page()?.innerText.includes(t);
     await exec(s, "path=(${RELAY_TOOLS_SHELL:h} $path)"); // the stand-in, whatever the shell's own files say
+    standIn(text(await exec(s, "whence -p claude")));
     const plain = await exec(s, "whence -p claude");
     must(/testdata\/bin/.test(text(plain)), `this isn't the stand-in: ${text(plain)}`);
     same(text(await exec(s, "claude -p hi")), "stand-in claude without hooks", "one that isn't a conversation");
@@ -1057,7 +1060,13 @@ const all: Record<string, () => Promise<unknown>> = {
     const call = (tool: string, input: object) => `${tool} ${JSON.stringify(input)}`, run = (command: string) => call("run_command", { command, reason: "to see" });
     const theme = settings.theme;
     await exec(s, "cd /tmp; echo seen-before");
-    app.do("assistant");
+    standIn(await ask<string>("assist-found", true));
+    // Nothing is sent before a yes.
+    app.disconnect(); app.do("assistant");
+    const connect = () => [...document.querySelectorAll<HTMLElement>(".connect .b")].find((b) => b.textContent === "Connect Claude Code");
+    await until(() => connect() && document.activeElement === connect(), "the first screen");
+    await app.chat(s).send("echo"); same(app.chat(s).items.length, 0, "sent before it was connected");
+    connect()!.click();
     await until(() => side() && document.activeElement === field() && has("on this Mac")(), "didn't open");
     must(has("Shares: host, directory, last command and output")() && has("Explain the last command's output")(), "nothing to start with");
     // Asked for again from the terminal, each part takes the keyboard back.
@@ -1103,6 +1112,14 @@ const all: Record<string, () => Promise<unknown>> = {
     await say(run("echo to-me")); await asks(); app.do("assist-over");
     await until(() => has("You took over")() && s.liveText(1).includes("echo to-me"), "not taken over"); must(!s.running && document.activeElement?.closest(".host"), "it ran, or the keyboard is elsewhere");
     s.send("\x03"); await sleep(200);
+
+    must(side().querySelector("header .mark-of") && document.querySelector(".cap .mark-of"), "the agent's mark is missing");
+
+    // The model is chosen under the message, and goes with the next one.
+    const model = settings.model, pick = (v: string) => { const m = side().querySelector<HTMLSelectElement>(".model select")!; m.value = v; m.dispatchEvent(new Event("change", { bubbles: true })); };
+    pick(""); await say("model"); await until(has("Model: its own"), "a model nobody chose");
+    pick("haiku"); must(document.activeElement === field() && /Haiku/.test(side().querySelector(".model")!.textContent!), "the model isn't shown");
+    await say("model"); await until(has("Model: haiku"), "the chosen model wasn't used"); pick(model);
 
     // Relay itself: looks at once and back, the rest asks, its own limits never.
     await say(call("change_setting", { name: "theme", value: "light" })); await until(() => settings.theme === "light" && has("Changed Theme: light")(), "the theme");

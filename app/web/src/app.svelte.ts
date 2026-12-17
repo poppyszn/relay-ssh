@@ -1,6 +1,7 @@
 // The window: its tabs, what each is called, and every action a menu item or shortcut can name.
 import { Chat } from "./assist/assist.svelte";
 import type { Event as Assisted } from "./assist/chat";
+import { agentOf } from "./agent/agents";
 import type { Heard } from "./agent/talk";
 import { ask } from "./control";
 import { keysOf, usual } from "./shortcuts.svelte";
@@ -9,7 +10,7 @@ import { blank } from "./connections";
 import { day, type Chosen, type Plan } from "./backup";
 import { base, elapsed } from "./format";
 import { Session, type Connection, type Target } from "./session/session.svelte";
-import { go, save, settings, zoom } from "./settings.svelte";
+import { change, go, save, settings, zoom } from "./settings.svelte";
 import { blankEntry, type Entry } from "./vault";
 import { vault } from "./vault.svelte";
 
@@ -126,6 +127,8 @@ class App {
     if (s) s.hear(h); else if (h.id) void ask("agent", { tab: h.tab, id: h.id }).catch(() => {});
   }
   /** The assistant's conversation about a tab, which begins when it is first looked at. */
+  /** Back to before the assistant was connected: what it was doing ends, and its conversations go. */
+  disconnect() { change("connected", false); for (const t of this.tabs) { t.chat?.close(); t.chat = undefined; } }
   chat(s: Session) { return (s.chat ??= new Chat(s)); }
   assisted(e: Assisted) {
     const c = this.tabs.find((t) => t.chat?.id === e.chat)?.chat;
@@ -237,6 +240,9 @@ class App {
   }
 }
 export const app = new App();
+
+/** The agent that is running in a tab, or undefined. */
+export const agentIn = (s: Session) => (s.talk ? "claude" : s.running && s.phase === "live" ? agentOf(s.command) : undefined);
 
 /** A tab's name and what it is doing, in words. */
 export function label(s: Session, active: boolean): { name: string; state: string; bad: boolean } {

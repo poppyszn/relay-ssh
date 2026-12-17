@@ -227,6 +227,11 @@ The user's own Claude Code, with Relay's tools in place of its own: read this se
 add, change and delete saved connections, read and change Relay's settings, and open a part of the app. It works
 with one named tab at a time. Opening a connection takes the conversation to the new tab.
 
+- Before the first message, the sidebar shows which agent was found, what it sees and does, and waits for "Connect".
+  Settings → Assistant disconnects it, which ends its conversations and shows that screen again.
+- The model is chosen under the message field or in the settings, and applies from the next message.
+- Known agents carry their mark: in the sidebar, the conversation, tab names and the blocks they ran
+  (`app/web/src/agent/agents.ts`). It comes from the command's name and is for display only.
 - Each message starts `claude -p` once (`internal/assist`), with a JSON stream and `--resume` for the next one, so
   nothing runs between messages. It works in a folder of its own, so its history stays apart from the user's work.
 - **Its own shell and file tools are turned off** (`--tools ""`, `--restricted`, no other MCP servers). What it

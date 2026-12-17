@@ -1,12 +1,13 @@
 <script lang="ts">
   import { onMount, untrack } from "svelte";
+  import Mark from "../agent/Mark.svelte";
   import { actions, app } from "../app.svelte";
   import { moment, nth, weekdays, type Plan } from "../backup";
   import { ask } from "../control";
   import { plural } from "../format";
   import { pressed, reserved } from "../keys";
   import { enter, fade, sheet } from "../motion";
-  import { change, fonts, settings, within } from "../settings.svelte";
+  import { change, fonts, models, settings, within } from "../settings.svelte";
   import { holder, keysOf, setKeys, usual } from "../shortcuts.svelte";
   import { vault, words } from "../vault.svelte";
   import { names, type ViewKind } from "../views/detect";
@@ -143,11 +144,11 @@
         {/if}
       {:else if app.settings === "Assistant"}
         <div class="row"><h3>Agent</h3><div>
-          <div class="line">{#if claude === undefined}<span>Looking for Claude Code…</span>{:else if claude}<span class="on">Claude Code</span><code class="dir">{claude}</code>{:else}<span class="bad">Claude Code isn't installed, or your shell doesn't find it.</span>{/if}</div>
-          <div class="line"><button class="b" disabled={claude === undefined} onclick={() => look(true)}>Check again</button></div>
-          <small>Relay runs it as it is, with your own sign-in and plan. In the sidebar its shell and file tools are off. It only has Relay's.</small></div></div>
+          <div class="line">{#if claude === undefined}<span>Looking for Claude Code…</span>{:else if claude}<span class="on"><Mark of="claude" />Claude Code</span><code class="dir">{claude}</code>{:else}<span class="bad">Claude Code isn't installed, or your shell doesn't find it.</span>{/if}</div>
+          <div class="line"><button class="b" disabled={claude === undefined} onclick={() => look(true)}>Check again</button>{#if settings.connected}<button class="b" onclick={() => app.disconnect()}>Disconnect</button>{:else if claude}<button class="b" onclick={() => app.do("assistant")}>Connect…</button>{/if}</div>
+          <small>{settings.connected ? "Disconnecting ends its conversations in Relay. You stay signed in to Claude Code." : "Not connected."} Relay runs it as it is, with your own sign-in and plan. In the sidebar its shell and file tools are off. It only has Relay's.</small></div></div>
         <div class="row"><h3>Model</h3><div>
-          <select value={settings.model} aria-label="Model" onchange={(e) => set("model", e.currentTarget.value)}><option value="">Claude Code's default</option><option value="opus">Opus</option><option value="sonnet">Sonnet</option><option value="haiku">Haiku</option></select>
+          <select value={settings.model} aria-label="Model" onchange={(e) => set("model", e.currentTarget.value)}>{#each models as [id, name] (id)}<option value={id}>{id ? name : "Claude Code's default"}</option>{/each}</select>
           <small>For the sidebar only. Smaller models answer faster and use less of your plan.</small></div></div>
         <div class="row"><h3>Shared by default</h3><div>
           {@render tick(settings.share.host, "Host and directory", (on) => set("share", { ...settings.share, host: on }))}

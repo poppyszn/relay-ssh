@@ -1,5 +1,6 @@
 <script lang="ts">
   // The conversation itself, while it goes on and once it has ended.
+  import Mark from "./Mark.svelte";
   import { count } from "../format";
   import { rise } from "../motion";
   import type { Frame } from "../views/Rows.svelte";
@@ -41,7 +42,7 @@
     {:else if r.item.kind === "reply"}
       {@const doc = read(r.item)}{@const before = all[all.length - Math.min(drawn, all.length) + i - 1]}
       <section {@attach come}>
-        {#if !(before && "item" in before && before.item.kind === "reply")}<div class="ui">Claude Code</div>{/if}
+        {#if !(before && "item" in before && before.item.kind === "reply")}<div class="ui"><Mark of="claude" />Claude Code</div>{/if}
         {#if doc}<MarkdownView {doc} source={r.item.text.split("\n")} {frame} leave={() => {}} />{:else}<div class="plain">{r.item.text}</div>{/if}
       </section>
     {:else if r.item.kind === "tool"}
