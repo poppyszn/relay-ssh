@@ -136,7 +136,13 @@ const all: Record<string, () => Promise<unknown>> = {
 
   async scrollUp() {
     const s = await fresh(), page = $(".page");
-    await exec(s, "seq 1 200");
+    const long = await exec(s, "seq 1 200"), cap = el(s, long).el.querySelector<HTMLElement>(".cap")!;
+    // Halfway down a long output, its caption and buttons stay at the top.
+    page.scrollTop = el(s, long).el.offsetTop + 1500;
+    await sleep(50);
+    must(Math.abs(cap.getBoundingClientRect().top - page.getBoundingClientRect().top) < 1, "the caption of a long output doesn't stay in view");
+    s.follow();
+    await sleep(50);
     for (const back of [300, 0]) {
       const p = exec(s, "for i in {1..4000}; do echo tick $i; (( i % 10 )) || sleep .005; done");
       await sleep(800);

@@ -56,7 +56,8 @@ button, .item { transition: background-color 0.12s, border-color 0.12s, color 0.
 .page ::selection { background: var(--selbg); }
 .rec { position: relative; margin-top: 30px; outline: none; }
 .rec:first-child { margin-top: 0; }
-.cap { display: flex; gap: 8px; height: calc(16px * var(--k)); margin-bottom: 4px; font: 400 calc(12px * var(--k)) / calc(16px * var(--k)) var(--ui); letter-spacing: 0; color: var(--muted); white-space: nowrap; overflow: hidden; user-select: none; -webkit-user-select: none; cursor: default; }
+/* A long output keeps its caption, and with it Copy, at the top while it is read (above the page's padding). */
+.cap { position: sticky; top: -24px; z-index: 1; background: var(--bg); display: flex; gap: 8px; height: calc(16px * var(--k) + 8px); padding: 4px 0; margin: -4px 0 0; font: 400 calc(12px * var(--k)) / calc(16px * var(--k)) var(--ui); letter-spacing: 0; color: var(--muted); white-space: nowrap; overflow: hidden; user-select: none; -webkit-user-select: none; cursor: default; }
 .cap:has(> span:only-child:empty) { display: none; }
 .cap .fail { color: var(--err); display: inline-flex; gap: 8px; align-items: center; }
 .cap .branch { vertical-align: -2px; margin-right: 3px; }
