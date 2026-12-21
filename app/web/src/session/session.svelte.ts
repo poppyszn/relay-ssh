@@ -23,6 +23,7 @@ import { agentOf, agents, mark, type AgentId } from "../agent/agents";
 import { dialogOn, drop, empty, modeOn, next, sent, unsent, type Heard, type Talk } from "../agent/talk";
 import { LiveLog } from "../views/live.svelte";
 import { recordMisread } from "../views/read/record";
+import { shouldNotify } from "../notify";
 import { guess, show as showView, showLive, showTalk, type Guess, type Shown } from "../views/show.svelte";
 
 const ACK_BATCH = 128 * 1024;
@@ -266,6 +267,10 @@ export class Session {
   chat: Chat | undefined = $state.raw();
   by = new Map<Rec, AgentId>(); // who ran a command, if not the user
   askAbout?: (r: Rec) => void;
+  explain?: (r: Rec) => void;
+  saveRunbook?: (command: string) => void;
+  notify?: (r: Rec) => void;
+  notifyAgent?: (title: string, command: string, detail: string, bad?: boolean) => void;
   private expecting?: (r: Rec) => void;
   private ends = new Map<Rec, () => void>();
 
@@ -281,12 +286,12 @@ export class Session {
     return this.command ? `This is still running in the tab: ${this.command}` : "The shell isn't at a prompt.";
   }
 
-  /** Runs a command for the assistant as if it had been typed, and gives its record once it has started. */
-  runFor(line: string, who: AgentId): Promise<Rec | undefined> {
+  /** Runs a command for the assistant or a runbook as if it had been typed, and gives its record once it has started. */
+  runFor(line: string, who?: AgentId): Promise<Rec | undefined> {
     return new Promise((res) => {
       const done = (r?: Rec) => { clearTimeout(wait); this.expecting = undefined; res(r); };
       const wait = setTimeout(() => done(), 5000);
-      this.expecting = (r) => { this.by.set(r, who); done(r); };
+      this.expecting = (r) => { if (who) this.by.set(r, who); done(r); };
       this.put(line);
     });
   }
@@ -362,7 +367,10 @@ export class Session {
       if (this.acp !== acp || !this.talk) return;
       const was = this.talk;
       this.talk = f(was);
-      if (!this.visible && was.state === "working" && this.talk.state === "ready") this.unseen = "done";
+      if (!this.visible) {
+        if (this.talk.asks.length > was.asks.length) this.notifyAgent?.("Agent needs you", agents[this.talk.agent].name, "Waiting for your answer");
+        if (was.state === "working" && this.talk.state === "ready") { this.unseen = "done"; this.notifyAgent?.("Agent finished", agents[this.talk.agent].name, "Finished its turn"); }
+      }
     }, "antigravity");
     this.talk = { ...empty, agent: "antigravity", cwd: this.folder };
     this.own = false;
@@ -400,7 +408,15 @@ export class Session {
     }
     const was = this.talk;
     this.talk = next(was, h, Date.now());
-    if (!this.visible && was.state === "working" && this.talk.state === "ready") this.unseen = h.event?.hook_event_name === "StopFailure" ? "failed" : "done";
+    if (!this.visible) {
+      const before = was.asks.length, after = this.talk.asks.length;
+      if (after > before) this.notifyAgent?.("Agent needs you", agents[this.talk.agent].name, this.talk.elsewhere || "Waiting for your answer");
+      if (was.state === "working" && this.talk.state === "ready" && !after) {
+        const bad = h.event?.hook_event_name === "StopFailure";
+        this.unseen = bad ? "failed" : "done";
+        this.notifyAgent?.(bad ? "Agent stopped with an error" : "Agent finished", agents[this.talk.agent].name, bad ? this.talk.items.at(-1)?.kind === "note" ? (this.talk.items.at(-1) as any).title : "It stopped with an error" : "Finished its turn", bad);
+      }
+    }
   }
 
   /** Answers a question; without a decision it is left to Claude Code's own screen. */
@@ -845,6 +861,7 @@ export class Session {
     this.command = r.command;
     this.since = r.startedAt;
     if (r.kind === "command") this.expecting?.(r);
+    if (r.kind === "command" && !this.by.has(r)) this.chat && (this.chat.explainFor = undefined);
     this.nextLook = 3;
     if (r.kind === "command") { this.untouched = false; this.dial(r); }
     this.caption(r);
@@ -885,7 +902,10 @@ export class Session {
       this.limit();
     }
     this.layout();
-    if (!this.visible && r.kind === "command" && r.duration > 2000) this.unseen = r.exitCode ? "failed" : "done";
+    if (!this.visible && r.kind === "command") {
+      if (shouldNotify(r)) this.notify?.(r);
+      if (r.duration > 2000) this.unseen = r.exitCode ? "failed" : "done";
+    }
     this.last.handoverMs = performance.now() - t0;
     this.ends.get(r)?.();
     this.ends.delete(r);
@@ -1374,6 +1394,8 @@ export class Session {
     add("Copy command", keysOf("copy-command"), () => this.copyCommand());
     add("Copy output", keysOf("copy-output"), () => this.copyOutput());
     add("Run again", "", () => this.runAgain());
+    if (this.saveRunbook && r.kind === "command" && r.command) add("Save as runbook", "", () => this.saveRunbook!(r.command));
+    if (this.explain && r.kind === "command" && r.exitCode) add("Explain", keysOf("explain"), () => this.explain!(r));
     if (this.askAbout) add("Ask", "", () => this.askAbout!(r));
   }
   private acting?: Rec;
@@ -1423,6 +1445,13 @@ export class Session {
     this.insert(r.command);
     this.send("\r");
   }
+  /** Asks the assistant why a failed command failed, and for a fix to run. */
+  explainFailed(r?: Rec) {
+    const hit = r ?? (this.focused?.kind === "command" && this.focused.exitCode ? this.focused : [...this.recs].reverse().find((x) => x.kind === "command" && x.exitCode));
+    if (!hit || !hit.exitCode) return this.say("No failed command to explain");
+    if (!this.explain) return this.say("The assistant isn't available");
+    this.explain(hit);
+  }
 
   /** Puts a command at the prompt without running it. Pasted, so one of several lines stays in one piece. */
   insert(command: string) {
@@ -1438,9 +1467,9 @@ export class Session {
   private actionAnswer?: (yes: boolean, command?: string) => void;
 
   /** Runs a row's action as if typed at the prompt, asking first wherever the approval rules do. */
-  async runAction(a: ReadyAction) {
-    if (this.occupied) return this.say(this.occupied);
-    if (/[\x00-\x08\x0b-\x1f\x7f]/.test(a.command)) return this.say("That command has control characters in it.");
+  async runAction(a: ReadyAction, wait = false): Promise<Rec | undefined> {
+    if (this.occupied) { this.say(this.occupied); return undefined; }
+    if (/[\x00-\x08\x0b-\x1f\x7f]/.test(a.command)) { this.say("That command has control characters in it."); return undefined; }
     let command = a.command;
     let p = await this.checkAction(command), line = p.line;
     if (!(p.reads && p.loose && !p.production)) {
@@ -1448,7 +1477,7 @@ export class Session {
         const asked = p;
         const reason = p.production ? "Production" : p.reads ? "Only reads, but asks here" : p.why;
         const yes = await this.askAction({ ...a, command, where: this.actionSpot(p), reason, strict: p.production || p.place === "unknown", warn: p.production });
-        if (!yes.yes) { this.focus(); return; }
+        if (!yes.yes) { this.focus(); return undefined; }
         if (yes.command && yes.command !== command) command = yes.command;
         const next = await this.checkAction(command);
         // The tab went elsewhere while the question was open: the answer was about another place.
@@ -1457,10 +1486,14 @@ export class Session {
       }
       line = command; // what the user approved, as shown
     }
-    if (this.occupied) { this.focus(); return this.say(this.occupied); }
-    if (/\n/.test(line) && !this.term.modes.bracketedPasteMode) { this.focus(); return this.say("This shell takes one line at a time."); }
-    this.put(line);
+    if (this.occupied) { this.focus(); this.say(this.occupied); return undefined; }
+    if (/\n/.test(line) && !this.term.modes.bracketedPasteMode) { this.focus(); this.say("This shell takes one line at a time."); return undefined; }
+    if (!wait) { this.put(line); this.focus(); return undefined; }
+    const r = await this.runFor(line);
+    if (!r) { this.send("\x03"); return undefined; }
+    await this.over(r);
     this.focus();
+    return r;
   }
   private checkAction(command: string): Promise<Place> {
     return ask<Place>("assist-check", { tab: this.tab, remote: this.remote || !!this.away || !!this.dialled, conn: this.conn?.id ?? "", command });

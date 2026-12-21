@@ -8,22 +8,30 @@ import { usual } from "./shortcuts.svelte";
 import { accelerator } from "./keys";
 import { blank } from "./connections";
 import { day, type Chosen, type Plan } from "./backup";
-import { base, elapsed } from "./format";
+import { base, duration, elapsed } from "./format";
+import type { Rec } from "./session/recorder";
 import { Session, type Connection, type Target } from "./session/session.svelte";
+import { renderRunbook, type Runbook } from "./runbooks";
+import { runbooks } from "./runbooks.svelte";
 import { change, go, helpers, save, settings, zoom, type Helper } from "./settings.svelte";
 import { blankEntry, type Entry } from "./vault";
 import { vault } from "./vault.svelte";
 
+export interface Notice { id: number; tab: number; rec?: Rec; title: string; where: string; command: string; detail: string; bad: boolean }
+
 class App {
   tabs: Session[] = $state.raw([]);
+  notices: Notice[] = $state.raw([]);
+  private noticeId = 0;
+  private noticeTimers = new Map<number, ReturnType<typeof setTimeout>>();
   active = $state(0); // a session's id
-  overlay: "" | "open" | "palette" | "shortcuts" = $state("");
+  overlay: "" | "open" | "palette" | "shortcuts" | "missions" = $state("");
   finding = $state(false);
   closing: Session | undefined = $state.raw();
   quitting = $state(false);
   connections: Connection[] = $state.raw([]);
   sidebar = $state(false);
-  side: "assistant" | "connections" | "vault" = $state("connections");
+  side: "assistant" | "connections" | "vault" | "runbooks" = $state("connections");
   called = $state(0); // how often a part of the sidebar was asked for, even one already showing: it takes the keyboard
   editing: Connection | undefined = $state.raw(); // in the sidebar's form; without an id it is new
   deleting: Connection | undefined = $state.raw();
@@ -46,6 +54,10 @@ class App {
     s.needVault = () => this.do("vault");
     s.saved = () => void vault.load();
     s.askAbout = (r) => { this.chat(s).about = r; this.do("assistant"); };
+    s.explain = (r) => this.explain(s, r);
+    s.saveRunbook = (command) => this.saveRunbook(command);
+    s.notify = (r) => this.notify(s, r);
+    s.notifyAgent = (title, command, detail, bad = false) => this.notifyAgent(s, title, command, detail, bad);
     const at = this.tabs.findIndex((t) => t.id === this.active);
     this.tabs = [...this.tabs.slice(0, at + 1), s, ...this.tabs.slice(at + 1)];
     this.select(s);
@@ -73,6 +85,52 @@ class App {
     if (this.finding) this.stopFinding();
     this.active = s.id;
     s.unseen = "";
+    this.clearNotices(s.id);
+  }
+
+  /** Shows a quiet card when a command finishes or fails in a tab that isn't in front. */
+  notify(s: Session, r: Rec) {
+    if (!settings.notify) return;
+    const bad = !!r.exitCode;
+    const id = ++this.noticeId;
+    const n: Notice = {
+      id, tab: s.id, rec: r, bad,
+      title: bad ? "Command failed" : "Command finished",
+      where: label(s, false).name,
+      command: r.command.trim() || "command",
+      detail: [duration(r.duration), r.exitCode ? `exit ${r.exitCode}` : ""].filter(Boolean).join(" · "),
+    };
+    this.notices = [n, ...this.notices].slice(0, 4);
+    const timer = setTimeout(() => this.dismissNotice(id), bad ? 12_000 : 9000);
+    this.noticeTimers.set(id, timer);
+  }
+  /** The same for a background agent that finishes or needs an answer. */
+  notifyAgent(s: Session, title: string, command: string, detail: string, bad = false) {
+    if (!settings.notify) return;
+    const id = ++this.noticeId;
+    const n: Notice = { id, tab: s.id, title, where: label(s, false).name, command, detail, bad };
+    this.notices = [n, ...this.notices].slice(0, 4);
+    this.noticeTimers.set(id, setTimeout(() => this.dismissNotice(id), bad ? 12_000 : 9000));
+  }
+  dismissNotice(id: number) {
+    clearTimeout(this.noticeTimers.get(id));
+    this.noticeTimers.delete(id);
+    this.notices = this.notices.filter((n) => n.id !== id);
+  }
+  private clearNotices(tab: number) {
+    for (const n of this.notices) if (n.tab === tab) this.dismissNotice(n.id);
+  }
+  openNotice(n: Notice) {
+    const s = this.tabs.find((t) => t.id === n.tab);
+    this.dismissNotice(n.id);
+    if (!s) return;
+    this.select(s);
+    // Let the tab switch settle before scrolling and picking the block out.
+    requestAnimationFrame(() => {
+      if (this.active !== s.id || !this.tabs.includes(s)) return;
+      if (n.rec && s.recs.includes(n.rec)) s.reveal(n.rec);
+      else s.focus();
+    });
   }
 
   close(s = this.current, sure = false) {
@@ -80,6 +138,7 @@ class App {
     if (!sure && s.running && s.phase === "live" && !(s.remote && !s.integrated && !s.full)) { this.closing = s; return; }
     this.closing = undefined;
     const at = this.tabs.indexOf(s);
+    this.clearNotices(s.id);
     s.dispose();
     this.tabs = this.tabs.filter((t) => t !== s);
     if (!this.tabs.length) void ask("quit");
@@ -112,6 +171,56 @@ class App {
   }
 
   constructor() { go.hear = () => this.tellGo(); vault.changed = () => { for (const t of this.tabs) t.vaultChanged(); }; }
+
+  /** Asks the connected agent why a command failed, with the cause and a fix ready to run. */
+  explain(s: Session, r: Rec) {
+    this.do("assistant");
+    const c = this.chat(s);
+    if (!settings.connected[c.agent]) { s.say("Connect an assistant in the sidebar to explain a failure"); return; }
+    void c.explain(r);
+  }
+
+  /** Opens the runbook editor with a finished block's command as its first step. */
+  saveRunbook(command: string) {
+    this.do("runbooks");
+    void runbooks.load();
+    runbooks.newRunbook(command);
+  }
+
+  /** Runs a runbook step by step in the tab in front or on another connection. */
+  async runRunbook(rb: Runbook, values: Record<string, string>, target: { kind: "current" } | { kind: "conn"; id: string }): Promise<string> {
+    if (runbooks.running) return "Another runbook is running.";
+    let msg = "";
+    try {
+      let s: Session | undefined;
+      if (target.kind === "conn") {
+        const conn = this.connections.find((c) => c.id === target.id);
+        if (!conn) return (msg = "That connection isn't saved any more.");
+        s = this.tabs.find((t) => t.conn?.id === conn.id) ?? this.open({ kind: "saved", conn });
+        const why = await waitForTab(s);
+        if (why) return (msg = why);
+      } else {
+        s = this.current;
+        if (!s) return (msg = "No tab is open.");
+      }
+      for (let i = 0; i < rb.steps.length; i++) {
+        const step = rb.steps[i], command = renderRunbook(step.command, values);
+        if (!command) return (msg = `Fill in every blank for “${step.title}”.`);
+        // A finished command's prompt is drawn a moment after its end; wait for it before the next step.
+        for (let end = Date.now() + 5000; s.occupied && Date.now() < end;) await new Promise((r) => setTimeout(r, 25));
+        if (s.occupied) return (msg = `Stopped at step ${i + 1}: the shell isn't ready.`);
+        runbooks.running = { id: rb.id, step: i + 1, total: rb.steps.length, title: step.title };
+        const r = await s.runAction({ name: step.title, why: `Runs step ${i + 1} of “${rb.name}”`, command }, true);
+        if (!r) return (msg = `Stopped at step ${i + 1}: ${step.title}.`);
+        if (r.exitCode) return (msg = `Stopped: step ${i + 1} exited with code ${r.exitCode}.`);
+      }
+      s.say(`Runbook “${rb.name}” finished`);
+      return (msg = `Finished all ${rb.steps.length} ${rb.steps.length === 1 ? "step" : "steps"}.`);
+    } finally {
+      runbooks.running = undefined;
+      runbooks.message = msg;
+    }
+  }
 
   /** Offers a secret to the next command of the tab in front. */
   async give(e: Entry) {
@@ -233,6 +342,9 @@ class App {
       case "copy-command": s?.copyCommand(); break;
       case "copy-output": s?.copyOutput(); break;
       case "run-again": s?.runAgain(); break;
+      case "explain": s?.explainFailed(); break;
+      case "runbooks": leave(); this.overlay = ""; this.sidebar = true; this.side = "runbooks"; this.called++; void runbooks.load(); break;
+      case "missions": this.show("missions"); break;
       case "view": s?.toggleView(); break;
       case "settings": this.overlay = ""; if (!this.settings) { (document.activeElement as HTMLElement | null)?.blur(); this.settings = "Appearance"; } break;
       case "about": this.overlay = ""; this.settings = "About"; break;
@@ -247,6 +359,17 @@ class App {
   }
 }
 export const app = new App();
+
+async function waitForTab(s: Session): Promise<string> {
+  const end = Date.now() + 30_000;
+  for (;;) {
+    if (s.phase === "ended") return "The connection ended before the runbook started.";
+    if (s.offer) await s.turnOnBlocks(false);
+    else if (s.phase === "live" && s.integrated && !s.running && !s.pending && !s.card) return "";
+    if (Date.now() > end) return "The connection wasn't ready to run commands.";
+    await new Promise((r) => setTimeout(r, 100));
+  }
+}
 
 /** The agent that is running in a tab, or undefined. */
 export const agentIn = (s: Session) => (s.talk ? s.talk.agent : s.running && s.phase === "live" ? agentOf(s.command) : undefined);
@@ -287,6 +410,7 @@ export const actions: { id: string; title: string; group: string; note?: () => s
   { group: "Session", id: "copy-command", title: "Copy command" },
   { group: "Session", id: "copy-output", title: "Copy output" },
   { group: "Session", id: "run-again", title: "Run the last command again" },
+  { group: "Session", id: "explain", title: "Explain why the last command failed" },
   { group: "Session", id: "clear", title: "Clear session" },
   { group: "Session", id: "fill", title: "Choose a password from the vault" },
   { group: "Session", id: "blocks-on", title: "Turn on blocks for this session" },
@@ -297,6 +421,8 @@ export const actions: { id: string; title: string; group: string; note?: () => s
   { group: "Window", id: "assist-over", title: "Take over from the assistant" },
   { group: "Window", id: "connections", title: "Connections" },
   { group: "Window", id: "vault", title: "Vault" },
+  { group: "Window", id: "runbooks", title: "Runbooks" },
+  { group: "Window", id: "missions", title: "Mission control" },
   { group: "Window", id: "new-connection", title: "New connection, or vault entry" },
   { group: "Window", id: "import", title: "Import from ~/.ssh/config" },
   { group: "Window", id: "backup", title: "Back up connections, keys and vault", note: () => (settings.lastBackup ? `last ${day(settings.lastBackup)}` : "") },

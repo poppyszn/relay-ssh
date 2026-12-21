@@ -13,6 +13,8 @@
   import QuickOpen from "./QuickOpen.svelte";
   import SessionView from "./SessionView.svelte";
   import Shortcuts from "./Shortcuts.svelte";
+  import Missions from "./Missions.svelte";
+  import Notifications from "./Notifications.svelte";
   import { vault } from "../vault.svelte";
   import Settings from "./Settings.svelte";
   import Tabs from "./Tabs.svelte";
@@ -56,12 +58,15 @@
   {#if app.settings}<Settings />{/if}
   </div>
   {#if settings.reid}<ReidBar />{/if}
+  <Notifications />
 </div>
 
 {#if app.overlay === "open" || app.overlay === "palette"}
   {#key app.overlay}<QuickOpen palette={app.overlay === "palette"} />{/key}
 {:else if app.overlay === "shortcuts"}
   <Shortcuts />
+{:else if app.overlay === "missions"}
+  <Missions />
 {/if}
 
 {#if app.deleting}

@@ -98,6 +98,7 @@ async function sidebar() {
   if (words === "wait") await wait(60_000);
   if (words === "model") reply(`Model: ${process.argv.includes("--model") ? arg("--model") : "its own"}`);
   if (words === "echo") reply("I got **this**:\n```\n" + said.split("</tab>")[0] + "\n```");
+  if (words.startsWith("Why did this fail?")) reply("It failed because **the command was told to**.\n\n```sh\nls -d /tmp\n```");
   for (const l of words.split("\n")) {
     const m = /^(\w+) (\{.*)$/.exec(l);
     if (m) { const r = await rpc("tools/call", { name: m[1], arguments: JSON.parse(m[2]) }); reply(`${r.isError ? "Refused" : "Got"}: ${r.content[0].text}`); }

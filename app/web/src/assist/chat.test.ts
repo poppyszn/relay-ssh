@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { begins, clip, context, foreign, next, shared, trouble, type Item, type Seen, type Tab } from "./chat";
+import { begins, clip, context, fixCommand, foreign, next, shared, trouble, type Item, type Seen, type Tab } from "./chat";
 
 const start = (type: string) => ({ type: "stream_event", event: { type: "content_block_start", content_block: { type, text: "" } } });
 const delta = (text: string) => ({ type: "stream_event", event: { type: "content_block_delta", delta: { type: "text_delta", text } } });
@@ -51,6 +51,13 @@ test("Antigravity's lines become the same conversation", () => {
   expect(items.map((i) => i.kind === "reply" && i.text)).toEqual(["Two sites.", "Done"]);
   expect(next([], { event: "result", result: { status: "ERROR", error: "authentication failed or timed out" } })[0]).toMatchObject({ title: "Antigravity isn't signed in.", text: expect.stringContaining("run agy") });
   expect(begins({ event: "init", conversation_id: "c1" })).toBe("c1");
+});
+
+test("a fix is the last fenced command in a reply", () => {
+  expect(fixCommand("It failed because the port was taken.\n\n```sh\nlsof -nP -i :3000\n```")).toBe("lsof -nP -i :3000");
+  expect(fixCommand("Try:\n```\necho one\n```\nor\n```bash\necho two\n```")).toBe("echo two");
+  expect(fixCommand("No code here.")).toBeUndefined();
+  expect(fixCommand("```sh\n\n```")).toBeUndefined();
 });
 
 test("Antigravity is held to Relay's tools", () => {

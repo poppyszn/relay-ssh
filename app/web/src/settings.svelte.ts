@@ -14,6 +14,7 @@ export interface Settings {
   optionIsMeta: boolean;
   askPaste: boolean; // before pasting several lines where they would run at once
   bell: "flash" | "sound" | "off";
+  notify: boolean; // tell me when a long command finishes or fails in another tab
   views: "auto" | "offer" | "never"; // whether tables, logs and JSON get their own shape
   hidden: Record<string, boolean>; // kinds of view that are off
   viewMax: number; // MB that are turned into a view without asking
@@ -49,7 +50,7 @@ export type Helper = "claude" | "antigravity";
 export const helpers: Helper[] = ["claude", "antigravity"];
 
 const KEY = "relay.settings";
-const defaults: Settings = { theme: "system", scale: 1, motion: "system", keepPrompt: false, welcomed: false, font: "", line: 1.5, contrast: false, shell: "", lines: 200_000, suggest: true, optionIsMeta: false, askPaste: true, bell: "flash",
+const defaults: Settings = { theme: "system", scale: 1, motion: "system", keepPrompt: false, welcomed: false, font: "", line: 1.5, contrast: false, shell: "", lines: 200_000, suggest: true, optionIsMeta: false, askPaste: true, bell: "flash", notify: true,
   views: "auto", hidden: {}, viewMax: 20, remote: "ask", retries: 5, lockAfter: 15, stayOpen: false, keys: {}, original: {}, blocks: {}, folded: {}, offerFill: true, offerSave: true, neverSave: {}, share: { host: true, last: true, earlier: false }, readAsk: false, agy: "", agent: "claude", connected: {}, model: { claude: "", antigravity: "" }, lastBackup: 0,
   reid: true, reidSay: true, reidQuote: true, reidIdle: true, reidStatus: true, quoteDay: "" };
 function load(): Settings {

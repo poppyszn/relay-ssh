@@ -16,7 +16,7 @@
   import ApproveCard from "./ApproveCard.svelte";
   import { here, look, models } from "./found.svelte";
   import ModelPick from "./ModelPick.svelte";
-  import { shared, type Reply } from "./chat";
+  import { fixCommand, shared, type Reply } from "./chat";
   let { session: s }: { session: Session } = $props();
 
   const c = untrack(() => app.chat(s));
@@ -53,6 +53,7 @@
   const tries = $derived([failed ? "Why did the last command fail?" : c.newest ? "Explain the last command's output" : "What is in this folder?", "What is using port 8080?", app.connections[0] ? `Connect to ${app.connections[0].name}` : "Add a connection to a server", "Switch to the light theme"]);
   const about = $derived(c.about ? c.about.command || "output" : "");
   const newest = $derived(c.about ?? (void [s.command, c.items, reviewing], c.newest));
+  const fix = $derived(c.explainFor && !c.working ? fixCommand([...c.items].reverse().find((i) => i.kind === "reply")?.text ?? "") : undefined);
 
   function send(text = c.text) {
     if (!text.trim()) return;
@@ -108,6 +109,13 @@
             {#if i.again && at === c.items.length - 1}{@const again = i.again}<div class="row"><button class="b" onclick={() => send(again)}>Try again</button></div>{/if}</div>
         {/if}
       {/each}
+      {#if fix && c.explainFor}
+        <div class="fix" role="region" aria-label="Suggested fix">
+          <div class="ui">Suggested fix for <code>{c.explainFor.command}</code></div>
+          <pre><i>$</i> {fix}</pre>
+          <div class="row"><button class="b primary" onclick={() => void c.runFix(fix)}>Run fix</button></div>
+        </div>
+      {/if}
       {#if c.ask}{#key c.ask}<ApproveCard ask={c.ask} take={!app.covered} />{/key}
       {:else if c.running}
         <div class="going" {@attach fade}><div class="head">Running on {p?.place === "mac" ? "this Mac" : c.name} · {elapsed(Math.max(0, now - c.running.since))}</div><code>{c.running.command}</code><div class="ui">{c.running.how[0].toUpperCase() + c.running.how.slice(1)}</div></div>
@@ -154,7 +162,9 @@
   .did { display: flex; gap: 6px; overflow-wrap: anywhere; } .did > span:last-child { min-width: 0; } .did + .did { margin-top: -10px; } .mark { flex: none; }
   .did button:hover, header button:hover, .keys button:hover, .review > button:hover { color: var(--text); } .undo { color: var(--text); text-decoration: underline; text-underline-offset: 3px; }
   .note { display: flex; flex-direction: column; gap: 4px; overflow-wrap: anywhere; } .bad b { color: var(--err); } .note .row { margin-top: 6px; }
-  .note pre, .review pre { margin: 0; max-height: 200px; overflow: auto; background: var(--bg); border-radius: 4px; padding: 6px 10px; font: 400 calc(12px * var(--k)) / calc(17px * var(--k)) var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+  .note pre, .review pre, .fix pre { margin: 0; max-height: 200px; overflow: auto; background: var(--bg); border-radius: 4px; padding: 6px 10px; font: 400 calc(12px * var(--k)) / calc(17px * var(--k)) var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+  .fix { display: flex; flex-direction: column; gap: 8px; padding-top: 10px; border-top: 1px solid var(--line); }
+  .fix code { color: var(--text); overflow-wrap: anywhere; } .fix i { font-style: normal; color: var(--muted); } .fix .row { margin-top: 0; }
   .going { display: flex; flex-direction: column; gap: 4px; } .head { font-size: calc(12px * var(--k)); line-height: calc(16px * var(--k)); color: var(--text); } .going code { font-size: calc(13px * var(--k)); white-space: pre-wrap; overflow-wrap: anywhere; }
   .down { position: absolute; bottom: calc(110px * var(--k)); left: 50%; transform: translateX(-50%); color: var(--text); font-size: calc(12px * var(--k)); z-index: 2; }
   .foot { flex: none; padding: 4px 16px 12px; }

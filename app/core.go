@@ -91,6 +91,8 @@ func (c *core) handle(kind string, body json.RawMessage) (any, error) {
 		return c.assist(kind, body)
 	case "extensions":
 		return ext.Builtins()
+	case "runbooks", "runbook-save", "runbook-remove":
+		return c.runbooks(kind, body)
 	case "prefs":
 		return nil, c.prefs(body)
 	case "agent-open", "agent-line", "agent-close":

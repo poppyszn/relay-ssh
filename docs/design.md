@@ -107,6 +107,35 @@ for headerless output such as `git branch`, a pattern with capture groups), fiel
 and actions as command templates. An extension is a description, not a program: it cannot run code, read files or reach
 the network. Values from output stay untrusted and are only ever substituted as one quoted argument.
 
+### Notifications
+
+When a command starts in a tab that isn't in front and then finishes after 5 seconds, or fails (except with ⌃C), Relay
+shows a quiet card in the corner: finished or failed, the tab, the command and its duration or exit code. Clicking it
+opens that tab and picks out the block; it never takes the keyboard. Background agents get the same card when they
+finish or wait for an answer. Settings → Terminal can turn this off.
+
+### Failures that explain themselves
+
+`⌘E` (or **Explain** on a failed block) asks the connected assistant why the failed command failed. Nothing is sent
+before that key. The reply appears in the assistant sidebar; its last fenced shell block is offered as **Run fix** and
+runs under the same approval rules as any assistant command. A new command clears the old fix.
+
+### Runbooks
+
+A runbook is a named list of steps in `~/.ssh/relay-ssh.d/runbooks.toml`, readable and editable by hand. Each step is a
+title and a command template where `{name}` is a blank. A finished block can be saved as a step from its caption; the
+Runbooks sidebar tab (`⌥⌘4`) edits runbooks, fills blanks and runs them on the tab in front or on another saved
+connection. Values fill single quoted shell arguments. Steps run in order and each goes through `runAction`'s approval
+rules, so a risky step stops and asks first; cancelling or a failed step stops the runbook. The assistant has tools to
+list, save, delete and run runbooks, with approval before anything is saved or run.
+
+### Mission control
+
+`⌥⌘M` opens Mission control: every conversation agent and sidebar assistant across tabs in one place, grouped by
+waiting, working and ready. Each row names its tab, what it is doing or asking, what it changed (edited files with
+`+`/`−` counts, or the assistant's recent actions), and lets a pending question be answered there. Strict production
+questions open in the assistant instead, so the longer key press stays with its own card.
+
 ## 3. Connections
 
 A connection is a saved command with named fields. An adapter turns it into an argument list:

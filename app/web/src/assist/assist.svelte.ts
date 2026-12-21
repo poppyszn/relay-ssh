@@ -7,6 +7,8 @@ import { ask } from "../control";
 import { base } from "../format";
 import type { Rec } from "../session/recorder";
 import type { Connection, Session } from "../session/session.svelte";
+import { runbookBlanks, type Runbook } from "../runbooks";
+import { runbooks } from "../runbooks.svelte";
 import { agents } from "../agent/agents";
 import { settings, type Helper } from "../settings.svelte";
 import { begins, clip, context, foreign, key, next, told, trouble, type Did, type Event, type Item, type Seen, type Shares } from "./chat";
@@ -36,6 +38,7 @@ export class Chat {
   running: { command: string; since: number; how: string; where: string } | undefined = $state.raw();
   shares: Shares = $state({ ...settings.share });
   about: Rec | undefined = $state.raw(); // the command the next message is about, instead of the newest
+  explainFor: Rec | undefined = $state.raw(); // the failed command being explained, until the next message
   place: Place | undefined = $state.raw();
   text = $state(""); // being written
   waits = $state(""); // sent while the last one was still being answered
@@ -59,9 +62,10 @@ export class Chat {
 
   // --- talking ---------------------------------------------------------------------------------------------
 
-  async send(text: string): Promise<void> {
+  async send(text: string, explaining = false): Promise<void> {
     if (!text.trim() || !settings.connected[this.agent]) return;
     if (this.working) { this.waits = this.waits ? `${this.waits}\n${text}` : text; return; }
+    if (!explaining) this.explainFor = undefined;
     this.put({ kind: "you", text, at: Date.now() });
     this.working = true;
     const about = this.about ?? this.newest, seen = this.seen(about);
@@ -71,6 +75,19 @@ export class Chat {
     this.about = undefined;
     try { await ask("assist-send", { chat: this.id, agent: this.agent, session: this.session, resume: this.begun, model: settings.model[this.agent], text: message }); }
     catch (e) { this.working = false; this.put({ kind: "note", bad: true, title: "The message wasn't sent.", text: (e as Error).message, again: text }); }
+  }
+
+  /** Asks why a command failed, with the cause and one command that fixes it. */
+  explain(r: Rec) {
+    this.explainFor = r;
+    this.about = r;
+    return this.send("Why did this fail? Explain the cause in one or two short sentences, then give one command that fixes it in a single ```sh code block. Don't run anything.", true);
+  }
+  /** Runs a suggested fix in the tab, under the same approval rules as any assistant command. */
+  async runFix(command: string) {
+    const line = command.trim();
+    if (!line) return;
+    await this.run(line, "A fix suggested for the failed command", () => true);
   }
 
   hear(e: Event) {
@@ -129,7 +146,7 @@ export class Chat {
   }
   /** Another agent takes over with a conversation of its own: it knows nothing of this one. */
   use(agent: Helper) { if (agent === this.agent) return; this.clear(); this.agent = agent; }
-  clear() { this.halt(); this.items = []; this.begun = false; this.session = crypto.randomUUID(); this.known.clear(); this.shares = { ...settings.share }; this.about = undefined; }
+  clear() { this.halt(); this.items = []; this.begun = false; this.session = crypto.randomUUID(); this.known.clear(); this.shares = { ...settings.share }; this.about = undefined; this.explainFor = undefined; }
   close() { if (this.working) this.halt(); }
 
   // --- what it sees ----------------------------------------------------------------------------------------
@@ -177,6 +194,13 @@ export class Chat {
       case "get_settings": return { text: JSON.stringify(controls(actions).map((c) => ({ name: c.name, about: c.title, value: c.get(), possible: c.values }))) };
       case "change_setting": return this.change(String(input.name ?? ""), input.value);
       case "show": return this.show(String(input.what ?? ""));
+      case "list_runbooks": {
+        const list = await ask<Runbook[]>("runbooks");
+        return { text: JSON.stringify(list.map((r) => ({ id: r.id, name: r.name, steps: r.steps.map((s) => ({ title: s.title, command: s.command })) }))) };
+      }
+      case "save_runbook": return this.saveRunbookTool(input);
+      case "delete_runbook": return this.deleteRunbookTool(String(input.name ?? ""));
+      case "run_runbook": return this.runRunbookTool(String(input.name ?? ""), (input.values ?? {}) as Record<string, string>, still);
     }
     return no("Relay has no such tool.");
   }
@@ -305,6 +329,48 @@ export class Chat {
     c.set(v);
     const k: number = this.did(`Changed ${c.title}: ${say(v)}`, c.asks ? `approved by you at ${clock()}` : "", { undo: () => { c.set(was); this.update(k, { note: "undone", undo: undefined }); } });
     return { text: `Changed from ${JSON.stringify(was)} to ${JSON.stringify(v)}.` };
+  }
+
+  private async saveRunbookTool(input: Record<string, any>): Promise<Result> {
+    const steps = Array.isArray(input.steps) ? input.steps.map((s: any) => ({ id: String(s.id ?? ""), title: String(s.title ?? ""), command: String(s.command ?? "") })) : [];
+    const draft: Runbook = { id: String(input.id ?? ""), name: String(input.name ?? "").trim(), steps };
+    if (!draft.name || !steps.length) return no("A runbook needs a name and at least one step.");
+    const changes: [string, string, string][] = [["Runbook", "", draft.name], ...steps.map((s, i): [string, string, string] => [`Step ${i + 1}`, "", s.title ? `${s.title}: ${s.command}` : s.command])];
+    const a = await this.approve({ why: draft.id ? `Changes runbook ${draft.name}` : "Adds a runbook", where: "Relay", changes, action: "Save", strict: false, warn: false });
+    if (!a.yes) return no(REJECTED);
+    try {
+      const saved = await ask<Runbook>("runbook-save", draft);
+      void runbooks.load();
+      this.did(`Saved runbook ${saved.name}`, `approved by you at ${clock()}`);
+      return { text: `Saved runbook ${saved.name} (${saved.id}) with ${saved.steps.length} steps.` };
+    } catch (e) { return no((e as Error).message); }
+  }
+
+  private async deleteRunbookTool(name: string): Promise<Result> {
+    const all = await ask<Runbook[]>("runbooks");
+    const hit = all.find((r) => r.id === name) ?? all.find((r) => r.name.toLowerCase() === name.trim().toLowerCase());
+    if (!hit) return no(`No runbook is called ${name}.`);
+    const a = await this.approve({ why: `Deletes runbook ${hit.name}`, where: "Relay", changes: hit.steps.map((s, i): [string, string, string] => [`Step ${i + 1}`, "", s.command]), action: "Delete", strict: false, warn: true });
+    if (!a.yes) return no(REJECTED);
+    await ask("runbook-remove", hit.id);
+    void runbooks.load();
+    this.did(`Deleted runbook ${hit.name}`, `approved by you at ${clock()}`);
+    return { text: "Deleted." };
+  }
+
+  private async runRunbookTool(name: string, values: Record<string, string>, still: () => boolean): Promise<Result> {
+    const all = await ask<Runbook[]>("runbooks");
+    const hit = all.find((r) => r.id === name) ?? all.find((r) => r.name.toLowerCase() === name.trim().toLowerCase());
+    if (!hit) return no(`No runbook is called ${name}.`);
+    for (const b of runbookBlanks(hit.steps)) if (!values[b]?.trim()) return no(`Runbook ${hit.name} needs a value for {${b}}.`);
+    if (this.tab.occupied) return no(this.tab.occupied);
+    const p = await this.check("");
+    const a = await this.approve({ why: "Runs a runbook", where: this.spot(p), changes: hit.steps.map((s, i) => [`Step ${i + 1}`, "", s.title ? `${s.title}: ${s.command}` : s.command]), action: "Run", strict: p.production, warn: p.production });
+    if (!a.yes) return no(REJECTED);
+    if (!still()) return no("The user stopped this.");
+    const msg = await app.runRunbook(hit, values, { kind: "current" });
+    this.did(`Ran runbook ${hit.name}`, msg);
+    return { text: msg };
   }
 
   private show(what: string): Result {

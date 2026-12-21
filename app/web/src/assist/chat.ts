@@ -33,6 +33,14 @@ export function next(items: Item[], l: Line): Item[] {
   return items;
 }
 
+/** The last fenced command in a reply, ready to run as a fix. */
+export function fixCommand(text: string): string | undefined {
+  const re = /```(?:sh|bash|zsh|shell)?[ \t]*\r?\n([\s\S]*?)```/g;
+  let m: RegExpExecArray | null, last: string | undefined;
+  while ((m = re.exec(text))) { const body = m[1].trim(); if (body) last = body; }
+  return last;
+}
+
 /** The agent's name for the conversation, in the line it begins with. */
 export const begins = (l: Line) => (l.event === "init" ? l.conversation_id : undefined);
 

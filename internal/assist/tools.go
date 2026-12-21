@@ -38,6 +38,12 @@ var tools = []tool{
 	{"get_settings", "Read Relay's own settings, with the values each one can have.", ``, ""},
 	{"change_setting", "Change one of Relay's own settings, such as the theme. Read get_settings first for the names and values. Those about looks change straight away and the user can undo them; the others ask.",
 		`"name":{"type":"string"},"value":{"type":"string","description":"As get_settings describes it. Write a number, true, false or a list as JSON, such as 14 or [\"logs\"]"}`, `["name","value"]`},
+	{"list_runbooks", "List the user's saved runbooks with their steps and command templates. Reading doesn't change anything.", ``, ""},
+	{"save_runbook", "Add or change a saved runbook. The user sees the name and every step and approves it. Steps are command templates; use {name} for a blank filled in when it runs. Give only the id of the runbook to change.",
+		`"id":{"type":"string","description":"Id of the runbook to change; leave out to add a new one"},"name":{"type":"string"},"steps":{"type":"array","items":{"type":"object","additionalProperties":false,"properties":{"title":{"type":"string"},"command":{"type":"string"}},"required":["command"]}}`, `["name","steps"]`},
+	{"delete_runbook", "Delete a saved runbook, once the user approves.", `"name":{"type":"string","description":"Its name, or id"}`, `["name"]`},
+	{"run_runbook", "Run a saved runbook on the current tab, step by step. The user sees the steps and approves it; each risky step still stops and asks on its own. Fill in every {blank} with values.",
+		`"name":{"type":"string","description":"Its name, or id"},"values":{"type":"object","additionalProperties":{"type":"string"},"description":"Values for the blanks, by name without braces"}`, `["name"]`},
 	{"show", "Open a part of Relay for the user, where only they can act: for example the vault, which you can't read.",
 		`"what":{"type":"string","enum":["settings","shortcuts","vault","connections","new-connection","import","backup","restore","new-tab"]}`, `["what"]`},
 }

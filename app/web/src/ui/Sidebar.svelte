@@ -10,6 +10,7 @@
   import Connect from "../assist/Connect.svelte";
   import Assistant from "../assist/Assistant.svelte";
   import Vault from "./Vault.svelte";
+  import Runbooks from "./Runbooks.svelte";
   import ConnectionForm from "./ConnectionForm.svelte";
 
   let aside: HTMLElement;
@@ -56,10 +57,11 @@
 </script>
 
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-<aside class="side" bind:this={aside} aria-label={{ assistant: "Assistant", vault: "Vault", connections: "Connections" }[app.side]} {onkeydown} {@attach fromRight}>
-  <div class="top ui"><span class="tabs"><button class:on={app.side === "assistant"} aria-pressed={app.side === "assistant"} onclick={() => app.do("assistant")}>Assistant <kbd>{keysOf("assistant")}</kbd></button><button class:on={app.side === "connections"} aria-pressed={app.side === "connections"} onclick={() => app.do("connections")}>Connections <kbd>{keysOf("connections")}</kbd></button><button class:on={app.side === "vault"} aria-pressed={app.side === "vault"} onclick={() => app.do("vault")}>Vault{vault.known && vault.state.exists ? (vault.state.unlocked ? "" : " · locked") : ""} <kbd>{keysOf("vault")}</kbd></button></span><button title={`Hide the sidebar ${keysOf("sidebar")}`} aria-label="Hide the sidebar" onclick={() => app.do("sidebar")}>{keysOf("sidebar") || "Hide"}</button></div>
+<aside class="side" bind:this={aside} aria-label={{ assistant: "Assistant", vault: "Vault", connections: "Connections", runbooks: "Runbooks" }[app.side]} {onkeydown} {@attach fromRight}>
+  <div class="top ui"><span class="tabs"><button class:on={app.side === "assistant"} aria-pressed={app.side === "assistant"} onclick={() => app.do("assistant")}>Assistant <kbd>{keysOf("assistant")}</kbd></button><button class:on={app.side === "connections"} aria-pressed={app.side === "connections"} onclick={() => app.do("connections")}>Connections <kbd>{keysOf("connections")}</kbd></button><button class:on={app.side === "vault"} aria-pressed={app.side === "vault"} onclick={() => app.do("vault")}>Vault{vault.known && vault.state.exists ? (vault.state.unlocked ? "" : " · locked") : ""} <kbd>{keysOf("vault")}</kbd></button><button class:on={app.side === "runbooks"} aria-pressed={app.side === "runbooks"} onclick={() => app.do("runbooks")}>Runbooks <kbd>{keysOf("runbooks")}</kbd></button></span><button title={`Hide the sidebar ${keysOf("sidebar")}`} aria-label="Hide the sidebar" onclick={() => app.do("sidebar")}>{keysOf("sidebar") || "Hide"}</button></div>
   {#if app.side === "vault"}<div class="part" {@attach forward}><Vault /></div>
   {:else if app.side === "assistant"}{#if app.current}{#key app.current.id}<div class="part" {@attach fade}>{#if settings.connected[app.current.chat?.agent ?? settings.agent]}<Assistant session={app.current} />{:else}<Connect session={app.current} />{/if}</div>{/key}{/if}
+  {:else if app.side === "runbooks"}<div class="part" {@attach forward}><Runbooks /></div>
   {:else if app.editing}
     {#key app.editing}<div class="part" {@attach forward}><ConnectionForm start={app.editing} /></div>{/key}
   {:else}<div class="part" {@attach back}>

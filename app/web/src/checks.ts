@@ -1470,6 +1470,191 @@ EOF`);
     return "actions";
   },
 
+  async notice() {
+    const until = async (what: string, ok: () => unknown, ms = 10000) => { for (const end = Date.now() + ms; !ok(); await sleep(25)) must(Date.now() < end, `never: ${what} (${document.querySelector(".notices")?.textContent ?? ""})`); };
+    change("notify", true);
+    const a = await fresh(), b = app.open();
+    await new Promise<void>((r) => { b.onReady = r; });
+    app.select(a);
+    const long = exec(b, "sleep 5.5; echo finished-bg");
+    await sleep(250);
+    await until("finished notice", () => document.querySelector(".notices .notice")?.textContent?.includes("Command finished"));
+    let n = document.querySelector<HTMLElement>(".notices .notice")!;
+    must(n.textContent!.includes("sleep 5.5; echo finished-bg") && /Command finished/.test(n.textContent!), `notice: ${n.textContent}`);
+    same(app.active, a.id, "a notification changed the tab");
+    n.querySelector<HTMLButtonElement>(".main")!.click();
+    await sleep(120);
+    must(app.active === b.id, "clicking the notice didn't open its tab");
+    must(!document.querySelector(".notices .notice"), "the notice stayed after opening");
+    await long;
+    app.select(a);
+    const fail = await exec(b, "sh -c 'exit 7'");
+    must(fail.exitCode === 7, "failed command");
+    await until("failed notice", () => document.querySelector(".notices .notice")?.textContent?.includes("Command failed"));
+    n = document.querySelector<HTMLElement>(".notices .notice")!;
+    must(/exit 7/.test(n.textContent!), `failed notice detail: ${n.textContent}`);
+    n.querySelector<HTMLButtonElement>(".x")!.click();
+    await sleep(40);
+    must(!document.querySelector(".notices .notice"), "dismiss left the notice");
+    app.select(b);
+    await exec(b, "sh -c 'exit 2'");
+    await sleep(150);
+    must(!document.querySelector(".notices .notice"), "the tab in front notified");
+    // A background agent that asks and then finishes notifies too.
+    app.select(a);
+    b.send("sleep 30\r");
+    await until("agent command", () => b.running);
+    b.hear({ tab: b.tab, event: { hook_event_name: "SessionStart", cwd: "/tmp" } });
+    b.hear({ tab: b.tab, event: { hook_event_name: "UserPromptSubmit", prompt: "work" } });
+    b.hear({ tab: b.tab, event: { hook_event_name: "PermissionRequest", tool_name: "Bash", tool_input: { command: "echo hi" }, tool_use_id: "q1" }, id: "q1" });
+    await until("agent notice", () => document.querySelector(".notices .notice")?.textContent?.includes("Agent needs you"));
+    const an = document.querySelector<HTMLElement>(".notices .notice")!;
+    must(/Claude Code/.test(an.textContent!), `agent notice: ${an.textContent}`);
+    an.querySelector<HTMLButtonElement>(".x")!.click();
+    await sleep(30);
+    b.hear({ tab: b.tab, event: { hook_event_name: "Stop" } });
+    await until("agent finished notice", () => document.querySelector(".notices .notice")?.textContent?.includes("Agent finished"));
+    document.querySelector<HTMLButtonElement>(".notices .notice .x")!.click();
+    b.send("\x03");
+    await sleep(150);
+    app.close(b, true);
+    return "notifications";
+  },
+
+  async explain() {
+    const was = { connected: settings.connected, agent: settings.agent };
+    settings.connected = { claude: true }; settings.agent = "claude"; save();
+    const s = await fresh(), side = () => document.querySelector<HTMLElement>(".assist");
+    const until = async (what: string, ok: () => unknown) => { for (let i = 0; i < 160; i++) { if (ok()) return; await sleep(50); } throw new Error(`${what}: ${side()?.innerText.slice(-900) ?? "no sidebar"}`); };
+    try {
+      s.chat = undefined;
+      const failed = await exec(s, "sh -c 'exit 3'");
+      await sleep(80);
+      el(s, failed).el.dispatchEvent(new MouseEvent("mouseenter"));
+      await sleep(30);
+      must(/Explain/.test(el(s, failed).cap.textContent ?? ""), "no Explain action on a failed block");
+      must(!(s.chat as unknown as { items?: unknown[] } | undefined)?.items?.length, "sent before the key");
+      app.do("explain");
+      await until("explanation and fix", () => s.chat?.explainFor === failed && !s.chat.working && !!side()?.querySelector(".fix"));
+      const fix = side()!.querySelector<HTMLElement>(".fix")!;
+      must(/ls -d \/tmp/.test(fix.textContent!) && /Run fix/.test(fix.textContent!), `fix card: ${fix.textContent}`);
+      fix.querySelector<HTMLButtonElement>("button.b.primary")!.click();
+      await until("the fix ran", () => s.recs.some((r) => r.command.includes("ls -d /tmp") && r.exitCode === 0));
+      same(text(s.recs.findLast((r) => r.command.includes("ls -d /tmp"))!), "/tmp", "fix output");
+      await exec(s, "echo fine");
+      must(!s.chat!.explainFor, "a later command kept the explanation");
+    } finally {
+      settings.connected = was.connected; settings.agent = was.agent; save();
+      if (app.sidebar) app.do("sidebar");
+    }
+    return "explain";
+  },
+
+  async runbooks() {
+    const until = async (what: string, ok: () => unknown, ms = 10000) => { for (const end = Date.now() + ms; !ok(); await sleep(25)) must(Date.now() < end, `never: ${what} (${document.querySelector(".side .runbooks")?.textContent?.slice(-500) ?? "no runbooks"})`); };
+    const s = await fresh();
+    const panel = () => document.querySelector<HTMLElement>(".side .runbooks")!;
+    const put = (el: HTMLInputElement | HTMLTextAreaElement, v: string) => { el.value = v; el.dispatchEvent(new Event("input", { bubbles: true })); };
+    const btn = (text: string) => [...panel().querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent!.trim() === text)!;
+    const orig = await exec(s, "echo saved");
+    el(s, orig).el.dispatchEvent(new MouseEvent("mouseenter"));
+    await sleep(30);
+    const save = [...el(s, orig).cap.querySelectorAll<HTMLButtonElement>("button")].find((b) => /Save as runbook/.test(b.textContent!))!;
+    must(save, "no Save as runbook action");
+    save.click();
+    await until("runbook editor", () => !!panel()?.querySelector("textarea"));
+    const inputs = () => [...panel().querySelectorAll<HTMLInputElement>("input")];
+    put(inputs()[0], "Listing");
+    put(inputs()[1], "List a folder");
+    put(panel().querySelector<HTMLTextAreaElement>("textarea")!, "ls -d {path}");
+    await sleep(30);
+    btn("Save runbook").click();
+    await until("saved runbook", () => !!panel().querySelector('[aria-label="Value for path"]'));
+    put(panel().querySelector<HTMLInputElement>('[aria-label="Value for path"]')!, "/tmp");
+    await sleep(30);
+    panel().querySelector<HTMLButtonElement>("button.b.primary")!.click();
+    await until("runbook ran", () => s.recs.some((r) => r.command.includes("ls -d /tmp")));
+    same(text(s.recs.findLast((r) => r.command.includes("ls -d /tmp"))!), "/tmp", "runbook output");
+    await until("runbook finished", () => /Finished all 1 step/.test(panel().textContent ?? ""));
+    // The same runbook on another connection opens a tab there, stops to ask (every remote command asks), then runs.
+    const web = app.connections.find((c) => c.name === "web");
+    if (web) {
+      const pick = panel().querySelector<HTMLSelectElement>('select[aria-label="Where to run this runbook"]')!;
+      pick.value = web.id; pick.dispatchEvent(new Event("change", { bubbles: true }));
+      await sleep(50);
+      panel().querySelector<HTMLButtonElement>("button.b.primary")!.click();
+      const other = () => app.tabs.find((t) => t !== s && t.conn?.name === "web");
+      await until("remote tab asks", () => !!other()?.pending, 25000);
+      await sleep(650);
+      const remoteCard = $(".panel .card");
+      must(document.activeElement === remoteCard && /ls -d/.test(remoteCard.textContent ?? "") && /\/tmp/.test(remoteCard.textContent ?? ""), `remote step didn't ask in focus: ${remoteCard.textContent?.slice(0, 120)}`);
+      remoteCard.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", metaKey: true, bubbles: true, cancelable: true }));
+      await until("runbook ran on web", () => !!other()?.recs.some((r) => /ls -d .*\/tmp/.test(r.command) && r.exitCode === 0), 15000);
+      app.select(s);
+      app.close(other()!, true);
+      await sleep(100);
+    }
+    // Adding a risky step stops there and asks, and cancelling stops the runbook.
+    btn("Edit").click();
+    await until("editing", () => panel().querySelectorAll("textarea").length === 1);
+    btn("Add step").click();
+    await sleep(30);
+    put(inputs()[2], "Break");
+    put(panel().querySelectorAll<HTMLTextAreaElement>("textarea")[1], "sh -c 'exit 2'");
+    await sleep(30);
+    btn("Save runbook").click();
+    await until("saved two steps", () => panel().querySelectorAll("ol.steps li").length === 2);
+    put(panel().querySelector<HTMLInputElement>('[aria-label="Value for path"]')!, "/tmp");
+    const back = panel().querySelector<HTMLSelectElement>('select[aria-label="Where to run this runbook"]')!;
+    back.value = ""; back.dispatchEvent(new Event("change", { bubbles: true }));
+    await sleep(30);
+    panel().querySelector<HTMLButtonElement>("button.b.primary")!.click();
+    await until("second step asks", () => !!s.pending);
+    await sleep(650);
+    const card = $(".panel .card");
+    must(document.activeElement === card && /exit 2/.test(card.textContent ?? ""), "risky step didn't ask in focus");
+    card.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+    await until("runbook stopped", () => /Stopped at step 2/.test(panel().textContent ?? ""));
+    const before = s.recs.length;
+    await sleep(150);
+    must(s.recs.length === before, "the refused step ran");
+    // Clean up the saved runbook.
+    btn("Delete").click();
+    await sleep(30);
+    btn("Delete").click();
+    await until("deleted", () => !panel()?.querySelector('[aria-label="Value for path"]'));
+    app.close(s, true);
+    if (app.sidebar) app.do("sidebar");
+    return "runbooks";
+  },
+
+  async missions() {
+    const s = await fresh();
+    const until = async (what: string, ok: () => unknown, ms = 8000) => { for (const end = Date.now() + ms; !ok(); await sleep(25)) must(Date.now() < end, `never: ${what}`); };
+    s.send("sleep 30\r");
+    await until("running", () => s.running);
+    s.hear({ tab: s.tab, event: { hook_event_name: "SessionStart", cwd: "/tmp" } });
+    s.hear({ tab: s.tab, event: { hook_event_name: "UserPromptSubmit", prompt: "fix" } });
+    s.hear({ tab: s.tab, event: { hook_event_name: "PreToolUse", tool_name: "Edit", tool_input: { file_path: "/tmp/a.txt", old_string: "one", new_string: "two" }, tool_use_id: "t1" } });
+    s.hear({ tab: s.tab, event: { hook_event_name: "PostToolUse", tool_name: "Edit", tool_input: { file_path: "/tmp/a.txt", old_string: "one", new_string: "two" }, tool_use_id: "t1", tool_response: { structuredPatch: [{ newStart: 1, lines: ["-one", "+two"] }] } } });
+    s.hear({ tab: s.tab, event: { hook_event_name: "PermissionRequest", tool_name: "Bash", tool_input: { command: "rm -rf /tmp/x" }, tool_use_id: "t2" }, id: "q1" });
+    await until("question", () => s.talk?.asks.length === 1);
+    app.do("missions");
+    await until("mission control", () => !!document.querySelector(".veil .box")?.textContent?.includes("Mission control"));
+    const box = () => document.querySelector<HTMLElement>(".veil .box")!;
+    const shown = box().textContent ?? "";
+    must(/Claude Code/.test(shown) && /Waiting/.test(shown) && /rm -rf \/tmp\/x/.test(shown) && /a\.txt/.test(shown) && /\+1/.test(shown) && /−1/.test(shown), `missions: ${shown}`);
+    const yes = [...box().querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent!.trim() === "Yes")!;
+    must(yes, "no answer button in mission control");
+    yes.click();
+    await until("answered", () => !s.talk?.asks.length);
+    box().dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+    await sleep(250);
+    must(!app.overlay && !document.querySelector(".veil .box:not([data-leaving])"), `mission control didn't close: ${app.overlay}`);
+    s.send("\x03"); await sleep(150);
+    return "missions";
+  },
+
   async read() {
     const s = await fresh();
     const r = await exec(s, `sh -c "printf '✓ auth/login.spec (12ms)\\n✓ auth/token.spec (8ms)\\n✗ billing/charge.spec (45ms)\\n  at chargeCard (billing/charge.ts:88:4)\\n2 passed, 1 failed in 65ms\\n'; exit 1"`);
