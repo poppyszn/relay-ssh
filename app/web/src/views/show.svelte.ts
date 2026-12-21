@@ -17,6 +17,8 @@ import { drive, Source, type Work } from "./source";
 import { fade } from "../motion";
 import { table } from "./table";
 import TableView from "./TableView.svelte";
+import { parseTerraform } from "./terraform";
+import TerraformView from "./TerraformView.svelte";
 import TreeView from "./TreeView.svelte";
 
 
@@ -44,11 +46,12 @@ export function guess(r: Rec): Guess | undefined {
   return ask ? { ...g, sure: false } : g;
 }
 
-function* build(kind: ViewKind, source: Source): Work<[any, object] | undefined> {
+function* build(kind: ViewKind, source: Source, command: string): Work<[any, object] | undefined> {
   if (kind === "table") { const t = yield* table(source.lines); return t && [TableView, { table: t, source }]; }
   if (kind === "log") { const l = yield* new Log().read(source.lines); return l.entries.length ? [LogView, { log: l, source }] : undefined; }
   if (kind === "json") { const t = yield* parse(source.lines.join("\n")); return t && t.size > 1 ? [TreeView, { tree: t }] : undefined; }
   if (kind === "markdown") { const d = markdown(source.lines); return d && [MarkdownView, { doc: d, source: source.lines }]; }
+  if (kind === "terraform") { const d = yield* parseTerraform(source.lines, command); return d && [TerraformView, { data: d, source }]; }
   const o = yield* outline(source.lines);
   return o && [OutlineView, { outline: o }];
 }
@@ -58,7 +61,7 @@ export const showLive = (live: LiveLog, frame: Frame, leave: () => void) => new 
 
 /** Short output is ready before this returns, so the original never flashes up first. */
 export function show(r: Rec, kind: ViewKind, frame: Frame, leave: () => void, done: (s: Shown | undefined) => void, stopped: () => boolean, filter = "") {
-  drive(build(kind, new Source(r.pieces)), (b) => done(b && new Shown(kind, b[0], { ...b[1], ...(kind === "log" && { filter }), frame, leave })), stopped);
+  drive(build(kind, new Source(r.pieces), r.command), (b) => done(b && new Shown(kind, b[0], { ...b[1], ...(kind === "log" && { filter }), frame, leave })), stopped);
 }
 
 /** A conversation with Claude Code that has ended. */

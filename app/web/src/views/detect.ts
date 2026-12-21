@@ -3,9 +3,10 @@
 import { finish } from "./source";
 import { table } from "./table";
 import { head } from "./log";
+import { looksLikeTerraform } from "./terraform";
 
-export type ViewKind = "table" | "log" | "json" | "yaml" | "markdown" | "agent";
-export const names: Record<ViewKind, string> = { table: "Table", log: "Log", json: "JSON", yaml: "YAML", markdown: "Markdown", agent: "Conversation" };
+export type ViewKind = "table" | "log" | "json" | "yaml" | "markdown" | "terraform" | "agent";
+export const names: Record<ViewKind, string> = { table: "Table", log: "Log", json: "JSON", yaml: "YAML", markdown: "Markdown", terraform: "Terraform", agent: "Conversation" };
 /** The name inside a sentence: "a table", but "JSON". */
 export const noun = (k: ViewKind) => (k === "table" || k === "log" ? k : k === "agent" ? "conversation" : names[k]);
 const SAMPLE = 200;
@@ -57,6 +58,7 @@ export function detect(command: string, lines: string[], dropped = 0): { kind: V
 
   if (start === "{" || start === "[") return { kind: "json", sure: true }; // the parser has the last word
   if (/\bya?ml\b/i.test(command)) return { kind: "yaml", sure: true };
+  if (looksLikeTerraform(last, sample, /^(terraform|tofu|terragrunt)$/.test(name))) return { kind: "terraform", sure: true };
 
   if (md === false) return { kind: "markdown", sure: false };
 

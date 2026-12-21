@@ -287,6 +287,10 @@ describe("guesses", () => {
     ["cat README.md", "[![Build](x)](y)\n\nhello", "markdown"], ["cd docs && cat 'a b.md' | head -20", "hello", "markdown"], ["git show HEAD:README.md", "# Hi", "markdown"],
     ["claude -p 'why'", "Because:\n\n- **one** thing", "markdown"], ["cat notes", "## Plan\n\n- **a**\n- [b](c)", "markdown?"],
     ["cat people.txt", "name    age  city\nada     36   london\ngrace   85   arlington\nalan    41   wilmslow", "table?"],
+    ["terraform plan", "Terraform will perform the following actions:\n\n  # aws_s3_bucket.x will be created\n  + resource \"aws_s3_bucket\" \"x\" {\n      + bucket = \"b\"\n    }\n\nPlan: 1 to add, 0 to change, 0 to destroy.", "terraform"],
+    ["tofu plan", "OpenTofu will perform the following actions:\n\nPlan: 0 to add, 1 to change, 0 to destroy.", "terraform"],
+    ["terraform output", "api_url = \"https://example.com\"\nport = 5432", "terraform"],
+    ["terraform output -json", "{\"api_url\":{\"value\":\"https://example.com\"}}", "json"],
   ])("%s is shown as it should be", (cmd, out, want) => expect(guess(cmd, out)).toBe(want));
 
   test.each([
@@ -306,6 +310,7 @@ describe("guesses", () => {
     ["echo", "hello"],
     ["grep -n x README.md", "3:# Relay\n9:x"], ["wc -l README.md", "62 README.md"], ["cat -n README.md", "     1\t# Relay"], ["git diff README.md", "-# a\n+# b"],
     ["cat run.sh", "#!/bin/sh\n## setup\n# one\necho hi"], ["claude --version", "2.1.0 (Claude Code)"],
+    ["terraform output -raw api_url", "https://example.com"], ["terraform version", "Terraform v1.9.8\non darwin_arm64"],
   ])("%s stays as it is", (cmd, out) => expect(guess(cmd, out)).toBeUndefined());
 
   test("nothing that needs a beginning, once the beginning is gone", () => {

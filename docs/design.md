@@ -72,6 +72,7 @@ A view is a separate unit: `detect(sample) -> confidence` and `render(record)`. 
 | Log | Repeated timestamps or levels: `journalctl`, `docker logs`, `tail -f` | Highlight levels, filter, pause and follow, collapse repeats, keep stack traces together |
 | JSON/YAML | Output that parses completely | Collapse, search, copy a value or its path |
 | Markdown | A `.md` file printed whole (`cat`, `curl`, `git show x:README.md`), answers from `claude -p` and similar | Headings that fold, search, follow a link, copy a code block |
+| Terraform | `terraform` / `tofu` plans, applies and `output` | Summary with destroy/replace first, forces-replacement callouts, folded changed attributes, filter, output table |
 
 Markdown found anywhere else is only offered. Its HTML is reduced to text, pictures to their description, and nothing
 is loaded. Only web and mail links open, and only on a click. Above 300,000 characters the original stays.

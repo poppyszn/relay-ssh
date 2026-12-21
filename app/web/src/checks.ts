@@ -929,6 +929,53 @@ const all: Record<string, () => Promise<unknown>> = {
     same(view(big)?.kind, "markdown", "a long document");
     { const l = stopMd(); note.markdownGap = Math.max(l.frame, l.timer); }
 
+    const tf = await exec(s, `cat <<'EOF'
+Terraform will perform the following actions:
+
+  # aws_s3_bucket.logs will be created
+  + resource "aws_s3_bucket" "logs" {
+      + bucket = "prod-logs"
+    }
+
+  # aws_instance.web must be replaced
+-/+ resource "aws_instance" "web" {
+      ~ ami = "ami-1" -> "ami-2" # forces replacement
+        instance_type = "t3.micro"
+    }
+
+  # aws_db_instance.old will be destroyed
+  - resource "aws_db_instance" "old" {
+      - identifier = "old-db" -> null
+    }
+
+Plan: 2 to add, 0 to change, 2 to destroy.
+EOF`);
+    const tfv = view(tf)!;
+    same(tfv?.kind, "terraform", "a terraform plan");
+    const tfRows = [...tfv.el.querySelectorAll<HTMLElement>(".res .addr")].map((e) => e.textContent);
+    same(tfRows, ["aws_db_instance.old", "aws_instance.web", "aws_s3_bucket.logs"], "destroy and replace first");
+    must(/forces replacement: ami/.test(shownText(tf)), "forces replacement named");
+    tfv.el.querySelectorAll<HTMLElement>(".res .head")[1].click();
+    await sleep(30);
+    must(/"ami-1"\s*→\s*"ami-2"/.test(shownText(tf)) && !/t3\.micro/.test(shownText(tf)), "only changed attributes shown");
+    tfv.part.search();
+    await sleep(30);
+    const tfIn = tfv.el.querySelector("input")!;
+    tfIn.value = "s3_bucket"; tfIn.dispatchEvent(new Event("input", { bubbles: true }));
+    await sleep(30);
+    same(tfv.el.querySelectorAll(".res").length, 1, "terraform filter");
+    tfv.el.querySelector<HTMLElement>(".bar button")!.click();
+    await sleep(30);
+    const tfRange = document.createRange(), tfEls = tfv.el.querySelectorAll(".res");
+    tfRange.setStart(tfEls[0], 0); tfRange.setEnd(tfEls[1], 1);
+    getSelection()!.removeAllRanges(); getSelection()!.addRange(tfRange);
+    must(/resource "aws_db_instance" "old"/.test(s.selected()) && /resource "aws_instance" "web"/.test(s.selected()), "terraform rows copy original");
+    getSelection()!.removeAllRanges();
+
+    const tfo = await exec(s, `terraform() { printf 'bucket_name = "prod-assets"\\ndb_password = <sensitive>\\n'; }; terraform output`);
+    same(view(tfo)?.kind, "terraform", "terraform output");
+    must(/bucket_name/.test(shownText(tfo)) && /<sensitive>/.test(shownText(tfo)), "terraform output table");
+
     for (const [name, cmd, kind] of [
       ["log", `for i in {1..40000}; do print "2026-12-16T14:22:07.$((i % 900 + 100))Z INFO request $i"; done`, "log"],
       ["table", `{ print "ID       NAME       SIZE"; for i in {1..40000}; do printf '%-8s name%-6s %s\\n' $i $i $i; done; }`, "table"],
