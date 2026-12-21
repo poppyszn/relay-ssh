@@ -65,6 +65,8 @@ button, .item { transition: background-color 0.12s, border-color 0.12s, color 0.
 .offer { margin-left: auto; color: var(--text); }
 .offer + .acts { margin-left: 12px; }
 .acts .now { color: var(--text); }
+.acts .dots { font-size: calc(15px * var(--k)); line-height: 1; letter-spacing: 1px; color: var(--muted); }
+.acts .dots:hover, .acts .dots:focus-visible { color: var(--text); }
 .bar { display: flex; align-items: center; gap: 16px; margin: 0 0 8px; font-family: var(--ui); letter-spacing: 0; user-select: none; -webkit-user-select: none; }
 .bar label { display: flex; align-items: center; gap: 8px; background: var(--l1); border-radius: 4px; padding: 4px 10px; }
 .bar input { all: unset; width: 300px; font: 400 calc(12px * var(--k)) / calc(16px * var(--k)) var(--mono); color: var(--text); cursor: text; user-select: text; -webkit-user-select: text; }

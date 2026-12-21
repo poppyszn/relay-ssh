@@ -28,6 +28,13 @@
   let comparing = $state(false), pasted = $state("");
   const same = $derived(q?.kind === "host" && sameKey(pasted, q.print)), wrong = $derived(comparing && !!pasted.trim() && !same);
   $effect(() => { q; comparing = false; pasted = ""; });
+  function menuKeys(ev: KeyboardEvent, close: () => void) {
+    ev.stopPropagation();
+    if (ev.key === "Escape") { ev.preventDefault(); close(); return; }
+    const items = [...(ev.currentTarget as HTMLElement).querySelectorAll<HTMLElement>('[role="menuitem"]')];
+    const step = { ArrowDown: 1, ArrowUp: -1 }[ev.key];
+    if (step) { ev.preventDefault(); const at = items.indexOf(document.activeElement as HTMLElement); items[(at + step + items.length) % items.length]?.focus(); }
+  }
   const forget = (host: string) => `ssh-keygen -R ${/^[\w.:-]+$/.test(host) ? host : `'${host}'`}`;
   const at = (t: number) => new Date(t).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
 
@@ -175,13 +182,20 @@
     {@const r = s.menu.r}
     {@const now = s.shown.get(r)?.kind}
     {@const pick = (run: () => void) => { run(); s.menu = undefined; s.focus(); }}
-    <div {@attach menu} {@attach (el) => { const b = el.getBoundingClientRect(), m = s.menu!; if (b.bottom > innerHeight - 8 && m.above - b.height > 8) el.style.top = `${m.above - b.height + (m.top - b.top)}px`; }} class="views float" role="menu" tabindex="-1" style:right="{s.menu.right}px" style:top="{s.menu.top}px" onkeydown={(ev) => { ev.stopPropagation(); if (ev.key === "Escape") pick(() => {}); }}>
-      <button role="menuitem" {@attach (b) => b.focus()} onclick={() => pick(() => s.original(r))}>Show original this time <kbd>{keysOf("view")}</kbd></button>
-      <button role="menuitem" onclick={() => pick(() => s.alwaysOriginal(r))}>Always show original for {program(r.command)}</button>
-      {#each (Object.keys(names) as ViewKind[]).filter((k) => k !== now && (k !== "agent" || s.talks.has(r))) as k (k)}
-        <button role="menuitem" onclick={() => pick(() => s.view(r, k, (ok) => { if (!ok) s.say(`This can't be read as ${noun(k) === k ? `a ${k}` : noun(k)}`); }))}>Show as {noun(k)}</button>
-      {/each}
-      {#if settings.original[program(r.command)]}<div class="ui">Set to always show the original. Change it in Settings, under Views.</div>{/if}
+    <div {@attach menu} {@attach (el) => { const b = el.getBoundingClientRect(), m = s.menu!; if (b.bottom > innerHeight - 8 && m.above - b.height > 8) el.style.top = `${m.above - b.height + (m.top - b.top)}px`; }} class="views float" role="menu" tabindex="-1" style:right="{s.menu.right}px" style:top="{s.menu.top}px" onkeydown={(ev) => menuKeys(ev, () => pick(() => {}))}>
+      {#if s.menu.kind === "more"}
+        <button role="menuitem" {@attach (b) => b.focus()} onclick={() => pick(() => s.copyCommand(r))}>Copy command <kbd>{keysOf("copy-command")}</kbd></button>
+        <button role="menuitem" onclick={() => pick(() => s.runAgain(r))}>Run again</button>
+        {#if s.saveRunbook && r.kind === "command" && r.command}<button role="menuitem" onclick={() => pick(() => s.saveRunbook!(r.command))}>Save as runbook</button>{/if}
+        {#if s.askAbout}<button role="menuitem" onclick={() => pick(() => s.askAbout!(r))}>Ask</button>{/if}
+      {:else}
+        <button role="menuitem" {@attach (b) => b.focus()} onclick={() => pick(() => s.original(r))}>Show original this time <kbd>{keysOf("view")}</kbd></button>
+        <button role="menuitem" onclick={() => pick(() => s.alwaysOriginal(r))}>Always show original for {program(r.command)}</button>
+        {#each (Object.keys(names) as ViewKind[]).filter((k) => k !== now && (k !== "agent" || s.talks.has(r))) as k (k)}
+          <button role="menuitem" onclick={() => pick(() => s.view(r, k, (ok) => { if (!ok) s.say(`This can't be read as ${noun(k) === k ? `a ${k}` : noun(k)}`); }))}>Show as {noun(k)}</button>
+        {/each}
+        {#if settings.original[program(r.command)]}<div class="ui">Set to always show the original. Change it in Settings, under Views.</div>{/if}
+      {/if}
     </div>
   {/if}
   {#if s.notice}<div {@attach fromBottom} class="note float" role="status">{s.notice}</div>{/if}

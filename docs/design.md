@@ -20,6 +20,8 @@ A tab is a page of finished commands with one live xterm.js terminal at the bott
 - **Full-screen program** (`vim`, `htop`, `less`): when the alternate screen is active, the live
   terminal fills the tab. On exit the page returns as it was.
 - **No shell integration:** the tab is one plain xterm, exactly like an ordinary terminal.
+- **Sidebar:** a slim vertical rail on its left holds the sections (Assistant, Connections, Vault, Runbooks) as icons,
+  scrolling if more are added, rather than crowding a row of labelled tabs across its top.
 
 ### Command record
 
@@ -110,9 +112,10 @@ the network. Values from output stay untrusted and are only ever substituted as 
 ### Notifications
 
 When a command starts in a tab that isn't in front and then finishes after 5 seconds, or fails (except with ⌃C), Relay
-shows a quiet card in the corner: finished or failed, the tab, the command and its duration or exit code. Clicking it
-opens that tab and picks out the block; it never takes the keyboard. Background agents get the same card when they
-finish or wait for an answer. Settings → Terminal can turn this off.
+shows a quiet card in the corner with a short rising tone (a falling pair on failure): finished or failed, the tab, the
+command and its duration or exit code. Clicking it opens that tab and picks out the block; it never takes the keyboard.
+Background agents get the same card when they finish or wait for an answer. Settings → Terminal can turn this off or
+mute the sound.
 
 ### Failures that explain themselves
 

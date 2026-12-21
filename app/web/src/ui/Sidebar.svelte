@@ -21,6 +21,7 @@
   const rows = $derived([...(text.trim() ? [] : open.map((o) => ({ key: `tab-${o.tab.id}`, conn: o.conn }))), ...shown.flatMap((g) => (g.folded ? [] : g.list.map((conn) => ({ key: conn.id, conn }))))]);
   const now = $derived(rows.find((r) => r.key === picked) ?? (text.trim() ? rows[0] : undefined));
   const lacks = (c: Connection) => needs(c).filter((p) => app.missing.includes(p));
+  const locked = $derived(vault.known && vault.state.exists && !vault.state.unlocked);
 
   $effect(() => { if (app.sidebar && app.side === "connections" && !app.editing && !untrack(() => app.covered)) (app.connections.length ? search : list)?.focus(); });
   // Asked for while it was already showing, it takes the keyboard from the terminal.
@@ -58,38 +59,57 @@
 
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 <aside class="side" bind:this={aside} aria-label={{ assistant: "Assistant", vault: "Vault", connections: "Connections", runbooks: "Runbooks" }[app.side]} {onkeydown} {@attach fromRight}>
-  <div class="top ui"><span class="tabs"><button class:on={app.side === "assistant"} aria-pressed={app.side === "assistant"} onclick={() => app.do("assistant")}>Assistant <kbd>{keysOf("assistant")}</kbd></button><button class:on={app.side === "connections"} aria-pressed={app.side === "connections"} onclick={() => app.do("connections")}>Connections <kbd>{keysOf("connections")}</kbd></button><button class:on={app.side === "vault"} aria-pressed={app.side === "vault"} onclick={() => app.do("vault")}>Vault{vault.known && vault.state.exists ? (vault.state.unlocked ? "" : " · locked") : ""} <kbd>{keysOf("vault")}</kbd></button><button class:on={app.side === "runbooks"} aria-pressed={app.side === "runbooks"} onclick={() => app.do("runbooks")}>Runbooks <kbd>{keysOf("runbooks")}</kbd></button></span><button title={`Hide the sidebar ${keysOf("sidebar")}`} aria-label="Hide the sidebar" onclick={() => app.do("sidebar")}>{keysOf("sidebar") || "Hide"}</button></div>
-  {#if app.side === "vault"}<div class="part" {@attach forward}><Vault /></div>
-  {:else if app.side === "assistant"}{#if app.current}{#key app.current.id}<div class="part" {@attach fade}>{#if settings.connected[app.current.chat?.agent ?? settings.agent]}<Assistant session={app.current} />{:else}<Connect session={app.current} />{/if}</div>{/key}{/if}
-  {:else if app.side === "runbooks"}<div class="part" {@attach forward}><Runbooks /></div>
-  {:else if app.editing}
-    {#key app.editing}<div class="part" {@attach forward}><ConnectionForm start={app.editing} /></div>{/key}
-  {:else}<div class="part" {@attach back}>
-    {#if app.connections.length}
-      <label class="search"><input bind:this={search} bind:value={text} aria-label="Search connections" placeholder="Search connections" spellcheck="false" autocomplete="off" /><span class="ui">/</span></label>
-    {/if}
-    <div class="list" role="listbox" tabindex="0" aria-label="Connections" bind:this={list}>
-      {#if app.problem}<p class="bad">Your connections couldn't be read. Nothing was changed.</p><p class="ui">{app.problem}</p>
-      {:else if !app.connections.length}
-        <p>No saved connections yet.</p>
-        <p class="ui">Save a server, an AWS instance or any command that opens a shell, and open it from here or with {keysOf("quick-open")}.</p>
-      {:else if !shown.length}<p>Nothing matches “{text.trim()}”</p>{/if}
-      {#if open.length && !text.trim()}
-        <div class="ui group">Open</div>
-        {#each open as o (o.tab.id)}{@render row(o.conn, `tab-${o.tab.id}`, [o.conn.folder, `Tab ${o.n}`].filter(Boolean).join(" · "))}{/each}
+  <nav class="rail" aria-label="Sidebar sections">
+    <button class:on={app.side === "assistant"} aria-pressed={app.side === "assistant"} aria-label={`Assistant ${keysOf("assistant")}`} title={`Assistant ${keysOf("assistant")}`} onclick={() => app.do("assistant")}>
+      <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 3.5h11v7.2h-5.4L4.6 13.5v-2.8H2.5z" /></svg>
+    </button>
+    <button class:on={app.side === "connections"} aria-pressed={app.side === "connections"} aria-label={`Connections ${keysOf("connections")}`} title={`Connections ${keysOf("connections")}`} onclick={() => app.do("connections")}>
+      <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="3" y="2.5" width="10" height="4" rx="1" /><rect x="3" y="9.5" width="10" height="4" rx="1" /><path d="M5.5 4.5h.01M5.5 11.5h.01" /></svg>
+    </button>
+    <button class:on={app.side === "vault"} aria-pressed={app.side === "vault"} aria-label={`Vault${locked ? " · locked" : ""} ${keysOf("vault")}`} title={`Vault${locked ? " · locked" : ""} ${keysOf("vault")}`} onclick={() => app.do("vault")}>
+      <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="3" y="7.2" width="10" height="6.3" rx="1.2" /><path d="M5.2 7.2V5.2a2.8 2.8 0 0 1 5.6 0v2" /><circle cx="8" cy="10.3" r="0.9" fill="currentColor" stroke="none" /></svg>
+      {#if locked}<i class="lockdot" aria-hidden="true"></i>{/if}
+    </button>
+    <button class:on={app.side === "runbooks"} aria-pressed={app.side === "runbooks"} aria-label={`Runbooks ${keysOf("runbooks")}`} title={`Runbooks ${keysOf("runbooks")}`} onclick={() => app.do("runbooks")}>
+      <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 4h6M3 7.5h4M3 11h4" /><path d="M9.5 8.5 13.1 10.7 9.5 12.9z" fill="currentColor" stroke="none" /></svg>
+    </button>
+    <button class="hide" title={`Hide the sidebar ${keysOf("sidebar")}`} aria-label="Hide the sidebar" onclick={() => app.do("sidebar")}>
+      <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 2.5v11M8 5l3 3-3 3" /></svg>
+    </button>
+  </nav>
+  <div class="pane">
+    {#if app.side === "vault"}<div class="part" {@attach forward}><Vault /></div>
+    {:else if app.side === "assistant"}{#if app.current}{#key app.current.id}<div class="part" {@attach fade}>{#if settings.connected[app.current.chat?.agent ?? settings.agent]}<Assistant session={app.current} />{:else}<Connect session={app.current} />{/if}</div>{/key}{/if}
+    {:else if app.side === "runbooks"}<div class="part" {@attach forward}><Runbooks /></div>
+    {:else if app.editing}
+      {#key app.editing}<div class="part" {@attach forward}><ConnectionForm start={app.editing} /></div>{/key}
+    {:else}<div class="part" {@attach back}>
+      {#if app.connections.length}
+        <label class="search"><input bind:this={search} bind:value={text} aria-label="Search connections" placeholder="Search connections" spellcheck="false" autocomplete="off" /><span class="ui">/</span></label>
       {/if}
-      {#each shown as g (g.folder)}
-        {#if g.folder || shown.length > 1 || open.length}<button class="ui group" aria-expanded={!g.folded} onclick={() => fold(g.folder)}><i class="chev" class:shut={g.folded}>▾</i> {g.name}{g.folded ? ` · ${g.list.length}` : ""}</button>{/if}
-        {#if !g.folded}<div transition:room>{#each g.list as c (c.id)}{@render row(c, c.id, kinds[c.protocol] ?? c.protocol)}{/each}</div>{/if}
-      {/each}
-    </div>
-    <div class="row foot">
-      <button class="b" class:primary={!app.connections.length && !app.problem} onclick={() => app.edit()} disabled={!!app.problem}>New <kbd>{keysOf("new-connection")}</kbd></button>
-      <button class="b" onclick={() => app.do("import")} disabled={!!app.problem}>Import…</button>
-      <button class="b" onclick={() => app.do("backup")} disabled={!!app.problem}>Back up…</button>
-      <button class="b" onclick={() => app.do("restore")} disabled={!!app.problem}>Restore…</button>
-    </div></div>
-  {/if}
+      <div class="list" role="listbox" tabindex="0" aria-label="Connections" bind:this={list}>
+        {#if app.problem}<p class="bad">Your connections couldn't be read. Nothing was changed.</p><p class="ui">{app.problem}</p>
+        {:else if !app.connections.length}
+          <p>No saved connections yet.</p>
+          <p class="ui">Save a server, an AWS instance or any command that opens a shell, and open it from here or with {keysOf("quick-open")}.</p>
+        {:else if !shown.length}<p>Nothing matches “{text.trim()}”</p>{/if}
+        {#if open.length && !text.trim()}
+          <div class="ui group">Open</div>
+          {#each open as o (o.tab.id)}{@render row(o.conn, `tab-${o.tab.id}`, [o.conn.folder, `Tab ${o.n}`].filter(Boolean).join(" · "))}{/each}
+        {/if}
+        {#each shown as g (g.folder)}
+          {#if g.folder || shown.length > 1 || open.length}<button class="ui group" aria-expanded={!g.folded} onclick={() => fold(g.folder)}><i class="chev" class:shut={g.folded}>▾</i> {g.name}{g.folded ? ` · ${g.list.length}` : ""}</button>{/if}
+          {#if !g.folded}<div transition:room>{#each g.list as c (c.id)}{@render row(c, c.id, kinds[c.protocol] ?? c.protocol)}{/each}</div>{/if}
+        {/each}
+      </div>
+      <div class="row foot">
+        <button class="b" class:primary={!app.connections.length && !app.problem} onclick={() => app.edit()} disabled={!!app.problem}>New <kbd>{keysOf("new-connection")}</kbd></button>
+        <button class="b" onclick={() => app.do("import")} disabled={!!app.problem}>Import…</button>
+        <button class="b" onclick={() => app.do("backup")} disabled={!!app.problem}>Back up…</button>
+        <button class="b" onclick={() => app.do("restore")} disabled={!!app.problem}>Restore…</button>
+      </div></div>
+    {/if}
+  </div>
 </aside>
 
 {#snippet row(c: Connection, key: string, end: string)}
@@ -112,13 +132,18 @@
 {/snippet}
 
 <style>
-  .side { width: 400px; flex: none; background: var(--l1); display: flex; flex-direction: column; min-height: 0; }
+  .side { width: 400px; flex: none; background: var(--l1); display: flex; min-height: 0; }
+  .rail { width: 44px; flex: none; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 12px 0; overflow-y: auto; }
+  .rail button { position: relative; width: 34px; height: 34px; flex: none; display: grid; place-items: center; border-radius: 4px; color: var(--muted); }
+  .rail button:hover { background: var(--l2); color: var(--text); }
+  .rail button.on { color: var(--text); }
+  .rail button.on::before { content: ""; position: absolute; left: 0; top: 50%; transform: translateY(-50%); width: 2px; height: 18px; border-radius: 1px; background: var(--accent); }
+  .rail svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.25; stroke-linecap: round; stroke-linejoin: round; }
+  .rail .hide { margin-top: auto; }
+  .lockdot { position: absolute; top: 5px; right: 5px; width: 5px; height: 5px; border-radius: 50%; background: var(--warn); }
+  .pane { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
   .part { flex: 1; min-height: 0; display: flex; flex-direction: column; }
   .chev { display: inline-block; font-style: normal; transition: rotate 0.16s; } .chev.shut { rotate: -90deg; }
-  .top { display: flex; justify-content: space-between; padding: 12px 16px 4px; }
-  .tabs { display: flex; gap: 16px; }
-  .top .on { color: var(--text); font-weight: 500; }
-  .top button:hover { color: var(--text); }
   .side :global(.search) { display: flex; align-items: center; margin: 8px 16px 0; background: var(--bg); border-radius: 4px; padding: 6px 10px; }
   .side :global(.search:focus-within) { outline: 1px solid var(--accent); }
   .side :global(.search input) { all: unset; flex: 1; min-width: 0; color: var(--text); user-select: text; -webkit-user-select: text; }

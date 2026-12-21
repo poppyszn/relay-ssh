@@ -14,6 +14,7 @@ import { Session, type Connection, type Target } from "./session/session.svelte"
 import { renderRunbook, type Runbook } from "./runbooks";
 import { runbooks } from "./runbooks.svelte";
 import { change, go, helpers, save, settings, zoom, type Helper } from "./settings.svelte";
+import { chime } from "./sound";
 import { blankEntry, type Entry } from "./vault";
 import { vault } from "./vault.svelte";
 
@@ -103,6 +104,7 @@ class App {
     this.notices = [n, ...this.notices].slice(0, 4);
     const timer = setTimeout(() => this.dismissNotice(id), bad ? 12_000 : 9000);
     this.noticeTimers.set(id, timer);
+    if (settings.notifySound) chime(bad);
   }
   /** The same for a background agent that finishes or needs an answer. */
   notifyAgent(s: Session, title: string, command: string, detail: string, bad = false) {
@@ -111,6 +113,7 @@ class App {
     const n: Notice = { id, tab: s.id, title, where: label(s, false).name, command, detail, bad };
     this.notices = [n, ...this.notices].slice(0, 4);
     this.noticeTimers.set(id, setTimeout(() => this.dismissNotice(id), bad ? 12_000 : 9000));
+    if (settings.notifySound) chime(bad);
   }
   dismissNotice(id: number) {
     clearTimeout(this.noticeTimers.get(id));

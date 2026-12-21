@@ -342,6 +342,7 @@ const all: Record<string, () => Promise<unknown>> = {
     const first = await fresh();
     app.do("connections");
     await until("the list", () => side(".item"));
+    same([...document.querySelectorAll(".side .rail button")].map((b) => b.getAttribute("aria-label")!), ["Assistant ⌥⌘1", "Connections ⌥⌘2", "Vault ⌥⌘3", "Runbooks ⌥⌘4", "Hide the sidebar"], "sidebar rail");
     must(document.activeElement === side("input"), "the search isn't focused");
     must(!app.missing.length, "something is missing already");
 
@@ -890,6 +891,20 @@ const all: Record<string, () => Promise<unknown>> = {
     const s = await fresh(), view = (r: Rec) => s.shown.get(r), shownText = (r: Rec) => view(r)!.el.innerText, note: Record<string, number> = {};
     const t = await exec(s, "printf 'NAME    RESTARTS   AGE\\nweb     2          3h\\nworker  17         5m\\ncron    0          2d\\n'");
     same([view(t)?.kind, el(s, t).el.classList.contains("viewing")], ["table", true], "a table");
+    // The caption keeps its main options and folds the rest behind the triple dot.
+    el(s, t).el.dispatchEvent(new MouseEvent("mouseenter"));
+    await sleep(30);
+    const cap = el(s, t).cap, capButtons = [...cap.querySelectorAll<HTMLButtonElement>("button")];
+    must(!capButtons.some((b) => /Copy command|Run again|Ask/.test(b.textContent!)), "caption still shows overflow actions");
+    const dots = cap.querySelector<HTMLButtonElement>('[aria-label="More actions"]')!;
+    must(dots, "no more-actions button");
+    dots.click();
+    await sleep(30);
+    const more = [...document.querySelectorAll<HTMLButtonElement>(".views.float:not([data-leaving]) [role=menuitem]")].map((b) => b.textContent ?? "");
+    must(more.some((x) => /Copy command/.test(x)) && more.some((x) => /Run again/.test(x)) && more.some((x) => /Ask/.test(x)), `more menu: ${JSON.stringify(more)}`);
+    document.querySelector<HTMLElement>(".views.float:not([data-leaving])")!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+    await sleep(200);
+    must(!document.querySelector(".views.float:not([data-leaving])"), "more menu didn't close");
     must(el(s, t).chunks.every((c) => !c.firstChild), "the original was drawn first");
     const first = () => view(t)!.el.querySelector("[role=gridcell]")!.textContent;
     view(t)!.el.querySelectorAll<HTMLElement>("[role=columnheader]")[1].click();
@@ -988,7 +1003,7 @@ EOF`);
     await sleep(50);
 
     // A view menu opened near the bottom of the window opens upwards, so every choice can be reached.
-    s.menu = { r: tf, right: 100, top: innerHeight - 20, above: innerHeight - 50 };
+    s.menu = { r: tf, right: 100, top: innerHeight - 20, above: innerHeight - 50, kind: "views" };
     await sleep(300);
     const vm = $(".views.float").getBoundingClientRect();
     must(vm.bottom <= innerHeight && vm.top >= 0, `the view menu is cut off (${Math.round(vm.top)}–${Math.round(vm.bottom)} of ${innerHeight})`);
@@ -1559,7 +1574,11 @@ EOF`);
     const orig = await exec(s, "echo saved");
     el(s, orig).el.dispatchEvent(new MouseEvent("mouseenter"));
     await sleep(30);
-    const save = [...el(s, orig).cap.querySelectorAll<HTMLButtonElement>("button")].find((b) => /Save as runbook/.test(b.textContent!))!;
+    const dots = [...el(s, orig).cap.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.getAttribute("aria-label") === "More actions")!;
+    must(dots, "no more-actions button on the caption");
+    dots.click();
+    await sleep(30);
+    const save = [...document.querySelectorAll<HTMLButtonElement>(".views.float [role=menuitem]")].find((b) => /Save as runbook/.test(b.textContent!))!;
     must(save, "no Save as runbook action");
     save.click();
     await until("runbook editor", () => !!panel()?.querySelector("textarea"));

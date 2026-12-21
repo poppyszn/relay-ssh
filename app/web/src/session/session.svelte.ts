@@ -110,7 +110,7 @@ export class Session {
   cw = $state(8); ch = $state(20); cols = $state(80);
   shown = new Map<Rec, Shown>(); // commands drawn as a table, a log or a tree
   guesses = new Map<Rec, Guess>();
-  menu: { r: Rec; right: number; top: number; above: number } | undefined = $state.raw();
+  menu: { r: Rec; right: number; top: number; above: number; kind: "views" | "more" } | undefined = $state.raw();
   last = { handoverMs: 0 };
   onReady?: () => void; onFinish?: (r: Rec) => void; // for the checks
   onTick?: () => void;
@@ -1385,18 +1385,30 @@ export class Session {
       el.append(b);
       return b;
     };
+    const open = (b: HTMLElement, kind: "views" | "more") => {
+      const a = b.getBoundingClientRect();
+      this.menu = this.menu ? undefined : { r, right: innerWidth - a.right, top: a.bottom + 6, above: a.top - 6, kind };
+    };
     if (s) {
-      add(`${names[s.kind]} ▾`, "", (b) => { const a = b.getBoundingClientRect(); this.menu = this.menu ? undefined : { r, right: innerWidth - a.right, top: a.bottom + 6, above: a.top - 6 }; }).className = "now";
+      add(`${names[s.kind]} ▾`, "", (b) => open(b, "views")).className = "now";
       add("Original", keysOf("view"), () => this.toggleView(r));
       if (s.kind !== "agent") add(s.kind === "table" || s.kind === "log" || s.kind === "terraform" || s.kind === "plan" ? "Filter" : "Search", "", () => s.part.search());
     } else if (g) add(names[g.kind], keysOf("view"), () => this.toggleView(r));
     if (r === this.recorder.cur) return; // still running
-    add("Copy command", keysOf("copy-command"), () => this.copyCommand());
-    add("Copy output", keysOf("copy-output"), () => this.copyOutput());
-    add("Run again", "", () => this.runAgain());
-    if (this.saveRunbook && r.kind === "command" && r.command) add("Save as runbook", "", () => this.saveRunbook!(r.command));
     if (this.explain && r.kind === "command" && r.exitCode) add("Explain", keysOf("explain"), () => this.explain!(r));
-    if (this.askAbout) add("Ask", "", () => this.askAbout!(r));
+    add("Copy output", keysOf("copy-output"), () => this.copyOutput(r));
+    const extra: [string, string, () => void][] = [
+      ["Copy command", keysOf("copy-command"), () => this.copyCommand(r)],
+      ["Run again", "", () => this.runAgain(r)],
+    ];
+    if (this.saveRunbook && r.kind === "command" && r.command) extra.push(["Save as runbook", "", () => this.saveRunbook!(r.command)]);
+    if (this.askAbout) extra.push(["Ask", "", () => this.askAbout!(r)]);
+    if (extra.length) {
+      const more = add("⋯", "", (b) => open(b, "more"));
+      more.classList.add("dots");
+      more.setAttribute("aria-label", "More actions");
+      more.title = "More actions";
+    }
   }
   private acting?: Rec;
   private aside = new Map<Rec, ViewKind>(); // views find has set aside
@@ -1437,10 +1449,9 @@ export class Session {
   }
 
   private get subject() { return this.focused ?? (this.actions.matches(":hover") ? this.acting : undefined) ?? this.recs.at(-1); }
-  copyCommand() { if (this.subject) void copyText(this.subject.command); }
-  copyOutput() { const r = this.subject; if (r) void copyText(r.pieces.map((p) => p.text).join("\n")); }
-  runAgain() {
-    const r = this.subject;
+  copyCommand(r = this.subject) { if (r) void copyText(r.command); }
+  copyOutput(r = this.subject) { if (r) void copyText(r.pieces.map((p) => p.text).join("\n")); }
+  runAgain(r = this.subject) {
     if (!r || r.kind !== "command" || this.recorder.running || this.phase !== "live") return;
     this.insert(r.command);
     this.send("\r");

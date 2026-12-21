@@ -29,7 +29,9 @@ table, log and JSON views already do (`app/web/src/views`).
 
 - It starts from the original output and never changes it. Copy and ⌘R follow the rules in [CLAUDE.md](../CLAUDE.md).
 - Actions live in the block's caption (Filter, Original, Copy…), not in a toolbar of the view's own. Filtering uses `Bar.svelte`
-  and is opened through the view's `search()`.
+  and is opened through the view's `search()`. Keep only the main actions in the caption — view menu, Original,
+  Filter/Search, Copy output and Explain on a failure — and put the rest (Copy command, Run again, Save as runbook, Ask)
+  behind a `⋯` menu.
 - Fold arrows (▸ ▾) hang in the left margin, as in the log and JSON views. Folded rows say how much is inside: "4 lines".
 - Long lists draw only what is on screen (`Rows.svelte`).
 - Selecting across rows copies the printed lines (`lines()`), in the order they were printed.
