@@ -4,11 +4,12 @@ import { finish } from "./source";
 import { table } from "./table";
 import { head } from "./log";
 import { looksLikeTerraform } from "./terraform";
+import { looksReadable } from "./read/read";
 
-export type ViewKind = "table" | "log" | "json" | "yaml" | "markdown" | "terraform" | "plan" | "agent";
-export const names: Record<ViewKind, string> = { table: "Table", log: "Log", json: "JSON", yaml: "YAML", markdown: "Markdown", terraform: "Terraform", plan: "Terraform list", agent: "Conversation" };
+export type ViewKind = "table" | "log" | "json" | "yaml" | "markdown" | "terraform" | "plan" | "read" | "agent";
+export const names: Record<ViewKind, string> = { table: "Table", log: "Log", json: "JSON", yaml: "YAML", markdown: "Markdown", terraform: "Terraform", plan: "Terraform list", read: "Summary", agent: "Conversation" };
 /** The name inside a sentence: "a table", but "JSON". */
-export const noun = (k: ViewKind) => (k === "table" || k === "log" ? k : k === "agent" ? "conversation" : k === "plan" ? "the Terraform list" : names[k]);
+export const noun = (k: ViewKind) => (k === "table" || k === "log" ? k : k === "agent" ? "conversation" : k === "plan" ? "the Terraform list" : k === "read" ? "a summary" : names[k]);
 const SAMPLE = 200;
 const TABLES = new Set(["docker", "podman", "nerdctl", "kubectl", "k", "oc", "helm", "ps", "df", "lsof", "netstat", "ss", "systemctl", "free", "lsblk", "crictl", "nomad", "gh", "psql", "mysql", "aws", "top", "w", "squeue", "terraform", "flyctl", "fly", "brew", "pip", "pip3"]);
 
@@ -37,7 +38,7 @@ function isMarkdown(command: string, text: string[]): boolean | undefined {
   return kinds >= 2 && heads + fences + signs >= 3 ? false : undefined;
 }
 
-export function detect(command: string, lines: string[], dropped = 0): { kind: ViewKind; sure: boolean } | undefined {
+export function detect(command: string, lines: string[], dropped = 0, exitCode = 0): { kind: ViewKind; sure: boolean } | undefined {
   const sample = lines.slice(0, SAMPLE), text = sample.filter((l) => l.trim());
   if (!text.length) return;
   const last = command.split(/[|;&]+/).filter((c) => c.trim()).at(-1) ?? "", name = program(last);
@@ -63,11 +64,16 @@ export function detect(command: string, lines: string[], dropped = 0): { kind: V
   if (md === false) return { kind: "markdown", sure: false };
 
   const t = finish(table(sample));
-  if (!t) return;
-  const known = TABLES.has(name), filled = t.rows.filter((r) => r.cells.filter(([a, b]) => b > a).length >= Math.min(2, t.columns.length)).length;
-  if (filled < t.rows.length * 0.8) return;
-  if (t.caps && (known || (t.columns.length >= 3 && t.rows.length >= 2))) return { kind: "table", sure: true };
-  const worded = t.columns.every((c) => !c.name || /^[A-Za-z%#][\w %#()/.+-]*$/.test(c.name));
-  if (known && worded && t.columns.length >= 3) return { kind: "table", sure: true };
-  if (worded && t.columns.length >= 3 && t.rows.length >= 3) return { kind: "table", sure: false };
+  if (t) {
+    const known = TABLES.has(name), filled = t.rows.filter((r) => r.cells.filter(([a, b]) => b > a).length >= Math.min(2, t.columns.length)).length;
+    if (filled >= t.rows.length * 0.8) {
+      if (t.caps && (known || (t.columns.length >= 3 && t.rows.length >= 2))) return { kind: "table", sure: true };
+      const worded = t.columns.every((c) => !c.name || /^[A-Za-z%#][\w %#()/.+-]*$/.test(c.name));
+      if (known && worded && t.columns.length >= 3) return { kind: "table", sure: true };
+      if (worded && t.columns.length >= 3 && t.rows.length >= 3) return { kind: "table", sure: false };
+    }
+  }
+
+  const r = looksReadable(sample, exitCode);
+  if (r) return { kind: "read", sure: r.sure };
 }

@@ -291,6 +291,7 @@ describe("guesses", () => {
     ["tofu plan", "OpenTofu will perform the following actions:\n\nPlan: 0 to add, 1 to change, 0 to destroy.", "terraform"],
     ["terraform output", "api_url = \"https://example.com\"\nport = 5432", "terraform"],
     ["terraform output -json", "{\"api_url\":{\"value\":\"https://example.com\"}}", "json"],
+    ["npm test", " Test Files  4 passed (4)\n      Tests  81 passed (81)\n   Start at  22:34:12\n   Duration  506ms", "read"],
   ])("%s is shown as it should be", (cmd, out, want) => expect(guess(cmd, out)).toBe(want));
 
   test.each([
@@ -303,7 +304,6 @@ describe("guesses", () => {
     ["cat poem.txt", "The fog comes\non little cat feet.\n\nIt sits looking\nover harbor and city"],
     ["make", "go build ./...\ngofmt -l .\nok   relay  0.2s"],
     ["cat main.go", "package main\n\nfunc main() {\n\tprintln(1)\n}"],
-    ["npm test", " Test Files  4 passed (4)\n      Tests  81 passed (81)\n   Start at  22:34:12\n   Duration  506ms"],
     ["cat config.txt", "a: 1\nb: 2"],
     ["ping -c 3 host", "PING host (10.0.0.1): 56 data bytes\n64 bytes from 10.0.0.1: icmp_seq=0 ttl=64 time=1.2 ms\n64 bytes from 10.0.0.1: icmp_seq=1 ttl=64 time=1.1 ms"],
     ["wc -l *", "     12 a\n    120 b\n    132 total"],

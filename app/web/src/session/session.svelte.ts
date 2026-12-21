@@ -21,6 +21,7 @@ import { Acp } from "../agent/acp";
 import { agentOf, agents, mark, type AgentId } from "../agent/agents";
 import { dialogOn, drop, empty, modeOn, next, sent, unsent, type Heard, type Talk } from "../agent/talk";
 import { LiveLog } from "../views/live.svelte";
+import { recordMisread } from "../views/read/record";
 import { guess, show as showView, showLive, showTalk, type Guess, type Shown } from "../views/show.svelte";
 
 const ACK_BATCH = 128 * 1024;
@@ -996,12 +997,21 @@ export class Session {
     };
     const talk = this.talks.get(r);
     if (kind === "agent") return put(talk && showTalk(talk, this.frame));
-    showView(r, kind, this.frame, () => this.focus(), put, () => this.gone || !this.views.has(r), this.shown.get(r)?.live?.filter);
+    let prevLines: string[] | undefined;
+    if (kind === "read") {
+      const idx = this.recs.indexOf(r);
+      for (let i = idx - 1; i >= 0; i--) {
+        const p = this.recs[i];
+        if (p.kind === "command" && p.command === r.command && p.pieces.length) { prevLines = p.pieces.map((x) => x.text).join("\n").split("\n"); break; }
+      }
+    }
+    showView(r, kind, this.frame, () => this.focus(), put, () => this.gone || !this.views.has(r), this.shown.get(r)?.live?.filter, prevLines);
   }
 
   original(r: Rec) {
     const v = this.views.get(r), s = this.shown.get(r);
     if (!v || !s) return;
+    if (s.kind === "read") recordMisread(program(r.command), "read");
     this.shown.delete(r);
     s.remove();
     v.el.classList.remove("viewing");

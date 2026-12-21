@@ -1339,6 +1339,24 @@ EOF`);
     await exec(s, "rm -f /tmp/relay-assist");
   },
 
+  async read() {
+    const s = await fresh();
+    const r = await exec(s, `sh -c "printf '✓ auth/login.spec (12ms)\\n✓ auth/token.spec (8ms)\\n✗ billing/charge.spec (45ms)\\n  at chargeCard (billing/charge.ts:88:4)\\n2 passed, 1 failed in 65ms\\n'; exit 1"`);
+    await sleep(150);
+    same(s.shown.get(r)?.kind, "read", "reading engine view shown");
+    const view = el(s, r).el.querySelector(".read")!;
+    must(view, "ReadView not mounted");
+    must(view.querySelector(".sum .head.err")?.textContent?.includes("exit 1"), "exit code must win in headline");
+    must(view.querySelector(".eline .twist"), "stack trace fold arrow missing");
+    // Copy must return exact original lines
+    const part = s.shown.get(r)!.part;
+    must(part.lines(0, part.size() - 1).includes("billing/charge.ts:88:4"), "copy includes attached trace");
+    // Switching back to Original works cleanly
+    s.original(r);
+    await sleep(50);
+    must(!s.shown.get(r), "original restored");
+  },
+
   async reid() {
     change("reid", true); change("reidSay", true); change("reidStatus", true);
     const s = await fresh();
