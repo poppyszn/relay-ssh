@@ -52,8 +52,9 @@ function* build(kind: ViewKind, source: Source, command: string): Work<[any, obj
   if (kind === "log") { const l = yield* new Log().read(source.lines); return l.entries.length ? [LogView, { log: l, source }] : undefined; }
   if (kind === "json") { const t = yield* parse(source.lines.join("\n")); return t && t.size > 1 ? [TreeView, { tree: t }] : undefined; }
   if (kind === "markdown") { const d = markdown(source.lines); return d && [MarkdownView, { doc: d, source: source.lines }]; }
-  if (kind === "terraform") { const d = yield* parseTerraform(source.lines, command); return d && [TerraformView, { data: d, source }]; }
-  if (kind === "plan") { const d = yield* parseTerraform(source.lines, command); return d?.kind === "plan" && d.resources.length ? [PlanMap, { plan: d, source }] : undefined; }
+  // A plan with resources is shown as a map; "Terraform list" is the same plan as one list. Outputs are always a list.
+  if (kind === "terraform") { const d = yield* parseTerraform(source.lines, command); return d && (d.kind === "plan" && d.resources.length ? [PlanMap, { plan: d, source }] : [TerraformView, { data: d, source }]); }
+  if (kind === "plan") { const d = yield* parseTerraform(source.lines, command); return d?.kind === "plan" && d.resources.length ? [TerraformView, { data: d, source }] : undefined; }
   const o = yield* outline(source.lines);
   return o && [OutlineView, { outline: o }];
 }

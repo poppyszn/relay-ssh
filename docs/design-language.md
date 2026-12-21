@@ -12,6 +12,9 @@ table, log and JSON views already do (`app/web/src/views`).
 - **Meaning colours:** `--ansi-2` added or good, `--warn` changed or warning, `--err` removed, failed or dangerous. Colour is
   never the only signal: a word or symbol says the same thing.
 - **Greys for weight:** `--text` what matters, `--body` content, `--sec` supporting, `--muted` labels and hints.
+- **Size and change, where words are slow:** a thin bar of meaning colours (6 px, rounded, striped for "replaced") with the
+  same counts in words under it, and old values struck through in `--err` beside new ones on `--l1`. The Terraform plan map
+  is the example. Use these only where a view summarises changes.
 - **Corners:** 3–4 px on rows and fields, 6–8 px only on menus and dialogs.
 - Every colour comes from the variables in `style.css`, which have a dark and a light value. No hex values in components.
 

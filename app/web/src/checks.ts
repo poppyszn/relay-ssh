@@ -952,12 +952,14 @@ Plan: 2 to add, 0 to change, 2 to destroy.
 EOF`);
     const tfv = view(tf)!;
     same(tfv?.kind, "terraform", "a terraform plan");
+    must(tfv.el.querySelector(".map .meter"), "a plan is shown as the map");
     const tfRows = [...tfv.el.querySelectorAll<HTMLElement>(".res .addr")].map((e) => e.textContent);
     same(tfRows, ["aws_db_instance.old", "aws_instance.web", "aws_s3_bucket.logs"], "destroy and replace first");
+    same([...tfv.el.querySelectorAll(".ghead .gname")].map((e) => e.textContent), ["Destroyed or replaced", "root module"], "plan map groups");
     must(/forces replacement: ami/.test(shownText(tf)), "forces replacement named");
     tfv.el.querySelectorAll<HTMLElement>(".res .head")[1].click();
     await sleep(30);
-    must(/"ami-1"\s*→\s*"ami-2"/.test(shownText(tf)) && !/t3\.micro/.test(shownText(tf)), "only changed attributes shown");
+    must(/"ami-1"/.test(tfv.el.querySelector(".diff")?.textContent ?? "") && !/t3\.micro/.test(shownText(tf)), "only changed attributes, before and after");
     tfv.part.search();
     await sleep(30);
     const tfIn = tfv.el.querySelector("input")!;
@@ -971,16 +973,23 @@ EOF`);
     getSelection()!.removeAllRanges(); getSelection()!.addRange(tfRange);
     must(/resource "aws_db_instance" "old"/.test(s.selected()) && /resource "aws_instance" "web"/.test(s.selected()), "terraform rows copy original");
     getSelection()!.removeAllRanges();
-    // The plan map: the experiment beside it, chosen from the menu.
-    const mapped = await new Promise<boolean>((done) => s.view(tf, "plan", done));
-    const map = view(tf)!;
-    must(mapped && map.kind === "plan" && map.el.querySelectorAll(".meter span").length === 3, "the plan map's bar");
-    same([...map.el.querySelectorAll(".ghead .gname")].map((e) => e.textContent), ["Destroyed or replaced", "root module"], "plan map groups");
-    map.el.querySelectorAll<HTMLElement>(".res .head")[1].click();
+    // The same plan as one list, chosen from the menu.
+    const listed = await new Promise<boolean>((done) => s.view(tf, "plan", done));
+    const list = view(tf)!;
+    must(listed && list.kind === "plan" && list.el.querySelector(".tf"), "the Terraform list");
+    list.el.querySelectorAll<HTMLElement>(".res .head")[1].click();
     await sleep(30);
-    must(/"ami-1"/.test(map.el.querySelector(".diff")?.textContent ?? ""), "before and after");
+    must(/"ami-1"\s*→\s*"ami-2"/.test(shownText(tf)), "the list shows old → new");
     s.view(tf, "terraform");
     await sleep(50);
+
+    // A view menu opened near the bottom of the window opens upwards, so every choice can be reached.
+    s.menu = { r: tf, right: 100, top: innerHeight - 20, above: innerHeight - 50 };
+    await sleep(300);
+    const vm = $(".views.float").getBoundingClientRect();
+    must(vm.bottom <= innerHeight && vm.top >= 0, `the view menu is cut off (${Math.round(vm.top)}–${Math.round(vm.bottom)} of ${innerHeight})`);
+    s.menu = undefined;
+    await sleep(200);
 
     const tfo = await exec(s, `terraform() { printf 'bucket_name = "prod-assets"\\ndb_password = <sensitive>\\n'; }; terraform output`);
     same(view(tfo)?.kind, "terraform", "terraform output");
