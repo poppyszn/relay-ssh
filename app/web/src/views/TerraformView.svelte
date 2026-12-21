@@ -108,29 +108,28 @@
     <div class="summary ui">
       <div class="counts">
         {#if plan.summary.applied}
-          <span class="label">Applied</span>
-          <span class="pill add">{count(plan.summary.applied.add)} added</span>
-          <span class="pill update">{count(plan.summary.applied.change)} changed</span>
-          <span class="pill destroy" class:hot={plan.summary.applied.destroy > 0}>{count(plan.summary.applied.destroy)} destroyed</span>
+          <span>Applied</span>
+          <span class="add">{count(plan.summary.applied.add)} added</span>
+          <span class="update">{count(plan.summary.applied.change)} changed</span>
+          <span class:hot={plan.summary.applied.destroy > 0}>{count(plan.summary.applied.destroy)} destroyed</span>
         {:else}
-          <button class="pill add" class:on={only === "create"} onclick={() => pickAction("create")}>{count(plan.summary.add)} to add</button>
-          <button class="pill update" class:on={only === "update"} onclick={() => pickAction("update")}>{count(plan.summary.change)} to change</button>
-          <button class="pill destroy" class:hot={plan.summary.destroy > 0} class:on={only === "destroy"} onclick={() => pickAction("destroy")}>{count(plan.summary.destroy)} to destroy</button>
+          <button class="add" aria-pressed={only === "create"} onclick={() => pickAction("create")}>{count(plan.summary.add)} to add</button>
+          <button class="update" aria-pressed={only === "update"} onclick={() => pickAction("update")}>{count(plan.summary.change)} to change</button>
+          <button class:hot={plan.summary.destroy > 0} aria-pressed={only === "destroy"} onclick={() => pickAction("destroy")}>{count(plan.summary.destroy)} to destroy</button>
           {#if plan.summary.replace > 0}
-            <button class="pill replace hot" class:on={only === "replace"} onclick={() => pickAction("replace")}>{count(plan.summary.replace)} to replace</button>
+            <button class="hot" aria-pressed={only === "replace"} onclick={() => pickAction("replace")}>{count(plan.summary.replace)} to replace</button>
           {/if}
         {/if}
-        {#if only}<button class="clear" onclick={() => (only = "")}>Show all</button>{/if}
+        {#if only}<button class="quiet" onclick={() => (only = "")}>Show all</button>{/if}
       </div>
       <div class="tools">
-        {#if !filtering}<button onclick={() => (filtering = true)}>Filter</button>{/if}
-        {#if shownResources.length > 0}<button onclick={toggleAll}>{allOpen ? "Collapse all" : "Expand all"}</button>{/if}
+        {#if shownResources.length > 0}<button class="quiet" onclick={toggleAll}>{allOpen ? "Close all" : "Open all"}</button>{/if}
       </div>
     </div>
 
     {#each plan.diagnostics as d (d.from)}
       <div class="diag {d.level}">
-        <div class="diag-head ui">{d.level === "error" ? "Error" : "Warning"}</div>
+        <div class="ui">{d.level === "error" ? "Error" : "Warning"}</div>
         <pre>{d.lines.join("\n")}</pre>
       </div>
     {/each}
@@ -142,13 +141,13 @@
           {@const [prefix, tail] = splitAddr(r)}
           <div class="res {r.action}" data-i={idx}>
             <button class="head" aria-expanded={isOpen} onclick={() => toggle(i)}>
-              <span class="twist">{isOpen ? "▾" : "▸"}</span>
-              <span class="tag {r.action}"><span class="sym">{sym[r.action]}</span> {badge[r.action]}</span>
+              <span class="twist" aria-hidden="true">{isOpen ? "▾" : "▸"}</span>
+              <span class="tag {r.action}">{sym[r.action]} {badge[r.action]}</span>
               <span class="addr"><span class="prefix">{prefix}</span><span class="tail">{tail}</span></span>
               {#if r.forces.length}
-                <span class="forces ui">forces replacement: <code>{r.forces.join(", ")}</code></span>
+                <span class="forces">forces replacement: {r.forces.join(", ")}</span>
               {/if}
-              <span class="meta ui">{plural(r.changes.length, "line")}</span>
+              <span class="meta">{plural(r.changes.length, "line")}</span>
             </button>
             {#if isOpen}
               <div class="body">
@@ -156,10 +155,10 @@
                   <div class="cl" class:ctx={c.context} class:add={c.op === "+"} class:del={c.op === "-"} class:chg={c.op === "~"} class:rep={c.op === "-/+" || c.op === "+/-"} style:padding-left="{c.indent}ch">
                     <span class="op">{c.op || " "}</span>
                     {#if c.key !== undefined}
-                      <span class="k">{c.key}</span><span class="eq"> = </span>
+                      <span class="k">{c.key}</span><span class="eq">=</span>
                       {#if c.before !== undefined && c.after !== undefined}
                         <span class="val before" class:spec={special(c.before)}>{c.before}</span>
-                        <span class="arr"> → </span>
+                        <span class="arr">→</span>
                         <span class="val after" class:spec={special(c.after)} class:nullv={c.after === "null"}>{c.after}</span>
                       {:else}
                         <span class="val" class:spec={special(c.value ?? "")}>{c.value}</span>
@@ -167,7 +166,7 @@
                     {:else}
                       <span class="val" class:spec={special(c.value ?? "")}>{c.value}</span>
                     {/if}
-                    {#if c.forces}<span class="fnote ui">forces replacement</span>{/if}
+                    {#if c.forces}<span class="fnote"># forces replacement</span>{/if}
                   </div>
                 {/each}
               </div>
@@ -180,7 +179,7 @@
     {/if}
 
     {#if plan.outputs.length}
-      <div class="sec-head ui">Changes to Outputs</div>
+      <div class="sec-head ui">Changes to outputs</div>
       <div class="outs">
         {#each plan.outputs as o (o.from)}
           <div class="out-row">
@@ -189,7 +188,7 @@
             <span class="oval">
               {#if o.before !== undefined && o.after !== undefined}
                 <span class="before" class:spec={special(o.before)}>{o.before}</span>
-                <span class="arr"> → </span>
+                <span class="arr">→</span>
                 <span class="after" class:spec={special(o.after)} class:nullv={o.after === "null"}>{o.after}</span>
               {:else}
                 <span class:spec={o.sensitive || special(o.value)}>{o.value}</span>
@@ -204,29 +203,26 @@
       <div class="sec-head ui">Outputs</div>
       <div class="outs-table">
         {#each plan.appliedOutputs as e, i (e.from)}
-          <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-          <div class="ot-row" onclick={() => copyOut(e, i)}>
+          <div class="ot-row">
             <div class="ot-name">{e.name}</div>
             <div class="ot-val" class:spec={e.sensitive} class:multi={e.multiline}>{e.value}</div>
-            <div class="ot-act ui">{copied === i ? "Copied" : "Copy"}</div>
+            <button class="ot-act ui" onclick={() => copyOut(e, i)}>{copied === i ? "Copied" : "Copy"}</button>
           </div>
         {/each}
       </div>
     {/if}
   {:else if data.kind === "outputs"}
     <div class="summary ui">
-      <div class="counts"><span class="label">{plural(data.entries.length, "output")}</span></div>
-      <div class="tools">{#if !filtering}<button onclick={() => (filtering = true)}>Filter</button>{/if}</div>
+      <div class="counts"><span>{plural(data.entries.length, "output")}</span></div>
     </div>
     {#if shownOutputs.length}
       <div class="outs-table">
         <div class="ot-head ui"><span>Name</span><span>Value</span></div>
         {#each shownOutputs as { e, i }, idx (i)}
-          <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-          <div class="ot-row" data-i={idx} onclick={() => copyOut(e, i)}>
+          <div class="ot-row" data-i={idx}>
             <div class="ot-name">{e.name}</div>
             <div class="ot-val" class:spec={e.sensitive} class:multi={e.multiline}>{e.value}</div>
-            <div class="ot-act ui">{copied === i ? "Copied" : "Copy"}</div>
+            <button class="ot-act ui" onclick={() => copyOut(e, i)}>{copied === i ? "Copied" : "Copy"}</button>
           </div>
         {/each}
       </div>
@@ -237,83 +233,71 @@
 </div>
 
 <style>
-  .tf { position: relative; font-family: var(--mono); }
-  .summary { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 6px 0 10px; border-bottom: 1px solid var(--line); margin-bottom: 8px; user-select: none; -webkit-user-select: none; }
-  .counts { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-  .label { color: var(--text); font-weight: 500; }
-  .pill { padding: 2px 8px; border-radius: 4px; background: var(--l1); color: var(--sec); font: 400 calc(12px * var(--k)) / calc(16px * var(--k)) var(--ui); }
-  button.pill:hover { background: var(--l2); color: var(--text); }
-  .pill.on { outline: 1px solid var(--accent); color: var(--text); }
-  .pill.add { color: var(--ansi-2); }
-  .pill.update { color: var(--warn); }
-  .pill.destroy, .pill.replace { color: var(--muted); }
-  .pill.hot { color: var(--err); font-weight: 600; }
-  .clear { color: var(--muted); font: 400 calc(12px * var(--k)) / calc(16px * var(--k)) var(--ui); }
-  .clear:hover { color: var(--text); }
-  .tools { display: flex; gap: 14px; flex: none; }
-  .tools button { color: var(--muted); font: 400 calc(12px * var(--k)) / calc(16px * var(--k)) var(--ui); }
-  .tools button:hover { color: var(--text); }
+  .tf { position: relative; }
+  .summary { font: 400 calc(12px * var(--k)) / calc(16px * var(--k)) var(--ui); letter-spacing: 0; display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 8px; color: var(--muted); user-select: none; -webkit-user-select: none; }
+  .counts { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+  .counts button, .quiet { color: inherit; }
+  .counts button:hover, .quiet:hover { color: var(--text); }
+  .counts [aria-pressed="true"] { color: var(--text); text-decoration: underline 1px var(--accent); text-underline-offset: 4px; }
+  .add { color: var(--ansi-2) !important; }
+  .update { color: var(--warn) !important; }
+  .hot { color: var(--err) !important; font-weight: 500; }
+  .tools { display: flex; gap: 16px; flex: none; }
 
-  .diag { margin: 8px 0 12px; padding: 8px 12px; border-radius: 4px; background: var(--l1); border-left: 2px solid var(--warn); }
-  .diag.error { border-left-color: var(--err); }
-  .diag-head { font-weight: 600; margin-bottom: 4px; }
-  .diag.error .diag-head { color: var(--err); }
-  .diag.warning .diag-head { color: var(--warn); }
+  .diag { margin: 4px 0 12px; }
+  .diag .ui { color: var(--warn); }
+  .diag.error .ui { color: var(--err); }
   .diag pre { margin: 0; white-space: pre-wrap; word-break: break-word; font: inherit; color: var(--body); }
 
-  .list { display: flex; flex-direction: column; gap: 2px; }
-  .res { border-radius: 4px; border-left: 2px solid transparent; }
-  .res.destroy, .res.replace { border-left-color: var(--err); }
-  .res.update { border-left-color: var(--warn); }
-  .res.create { border-left-color: var(--ansi-2); }
-  .head { width: 100%; display: flex; align-items: baseline; gap: 8px; padding: 4px 8px; border-radius: 4px; text-align: left; font: inherit; line-height: var(--row); }
-  .head:hover { background: var(--l1); }
-  .twist { width: 1.5ch; flex: none; color: var(--muted); user-select: none; -webkit-user-select: none; }
-  .tag { flex: none; font: 500 calc(12px * var(--k)) / calc(16px * var(--k)) var(--ui); letter-spacing: 0; padding: 1px 6px; border-radius: 3px; background: var(--l1); color: var(--sec); min-width: 76px; text-align: center; user-select: none; -webkit-user-select: none; }
+  .res { position: relative; }
+  .head { width: 100%; display: flex; align-items: baseline; gap: 2ch; text-align: left; font: inherit; line-height: var(--row); }
+  .twist { position: absolute; left: -16px; width: 16px; color: var(--muted); user-select: none; -webkit-user-select: none; }
+  .head:hover .twist, .head:hover .meta { color: var(--text); }
+  .tag { flex: none; min-width: 11ch; white-space: pre; color: var(--sec); user-select: none; -webkit-user-select: none; }
   .tag.destroy, .tag.replace { color: var(--err); }
   .tag.update { color: var(--warn); }
   .tag.create { color: var(--ansi-2); }
-  .sym { font-family: var(--mono); }
   .addr { min-width: 0; overflow-wrap: anywhere; }
   .prefix { color: var(--sec); }
-  .tail { color: var(--text); font-weight: 500; }
-  .forces { flex: none; color: var(--err); font-family: var(--ui); letter-spacing: 0; }
-  .forces code { color: var(--err); }
-  .meta { margin-left: auto; flex: none; font-family: var(--ui); letter-spacing: 0; }
+  .tail { color: var(--text); }
+  .forces, .fnote { color: var(--err); }
+  .fnote { margin-left: 1ch; user-select: none; -webkit-user-select: none; }
+  .meta { margin-left: auto; flex: none; color: var(--muted); }
 
-  .body { padding: 4px 8px 8px 26px; overflow-x: auto; }
+  .body { padding: 0 0 8px 13ch; overflow-x: auto; }
   .cl { display: flex; align-items: baseline; white-space: pre-wrap; word-break: break-word; line-height: var(--row); }
   .cl.ctx { color: var(--muted); }
-  .op { width: 3.5ch; flex: none; color: var(--muted); user-select: none; -webkit-user-select: none; }
+  .op { width: 4ch; flex: none; color: var(--muted); user-select: none; -webkit-user-select: none; }
   .cl.add .op, .op.add { color: var(--ansi-2); }
   .cl.del .op, .op.del, .cl.rep .op { color: var(--err); }
   .cl.chg .op, .op.chg { color: var(--warn); }
   .k { color: var(--text); }
-  .eq, .arr { color: var(--muted); }
+  .eq, .arr { color: var(--muted); padding: 0 1ch; }
   .val { color: var(--body); }
   .cl.add .val { color: var(--ansi-2); }
   .cl.del .val { color: var(--err); }
   .before { color: var(--sec); }
   .after { color: var(--text); }
   .nullv { color: var(--err); }
-  .spec { color: var(--muted) !important; font-style: italic; }
-  .fnote { margin-left: 10px; color: var(--err); font-family: var(--ui); letter-spacing: 0; user-select: none; -webkit-user-select: none; }
+  .spec { color: var(--muted) !important; }
 
-  .sec-head { margin: 14px 0 6px; padding-top: 8px; border-top: 1px solid var(--line); font-weight: 500; color: var(--text); user-select: none; -webkit-user-select: none; }
-  .outs { display: flex; flex-direction: column; gap: 2px; }
-  .out-row { display: flex; align-items: baseline; gap: 8px; padding: 2px 4px; line-height: var(--row); }
-  .oname { color: var(--text); min-width: 160px; flex: none; }
+  .sec-head { font: 400 calc(12px * var(--k)) / calc(16px * var(--k)) var(--ui); letter-spacing: 0; margin: 16px 0 4px; color: var(--muted); user-select: none; -webkit-user-select: none; }
+  .outs { display: flex; flex-direction: column; }
+  .out-row { display: flex; align-items: baseline; gap: 2ch; line-height: var(--row); }
+  .oname { color: var(--text); min-width: 20ch; flex: none; }
   .oval { color: var(--body); white-space: pre-wrap; word-break: break-word; }
 
-  .outs-table { display: flex; flex-direction: column; }
-  .ot-head { display: grid; grid-template-columns: minmax(140px, 240px) 1fr auto; gap: 12px; padding: 2px 8px 6px; border-bottom: 1px solid var(--line); user-select: none; -webkit-user-select: none; }
-  .ot-row { display: grid; grid-template-columns: minmax(140px, 240px) 1fr auto; gap: 12px; padding: 4px 8px; border-radius: 4px; align-items: baseline; line-height: var(--row); }
-  .ot-row:hover { background: var(--l1); }
-  .ot-name { color: var(--text); font-weight: 500; overflow-wrap: anywhere; }
+  .outs-table { display: flex; flex-direction: column; margin-left: -8px; }
+  .ot-head, .ot-row { display: grid; grid-template-columns: minmax(140px, 240px) 1fr auto; gap: 16px; padding: 2px 8px; align-items: baseline; }
+  .ot-head { color: var(--muted); user-select: none; -webkit-user-select: none; }
+  .ot-row { border-radius: 3px; line-height: var(--row); }
+  .ot-row:hover, .ot-row:focus-within { background: var(--l1); }
+  .ot-name { color: var(--text); overflow-wrap: anywhere; }
   .ot-val { color: var(--body); overflow-wrap: anywhere; }
   .ot-val.multi { white-space: pre-wrap; }
-  .ot-act { opacity: 0; user-select: none; -webkit-user-select: none; }
-  .ot-row:hover .ot-act { opacity: 1; }
+  .ot-act { color: var(--muted); opacity: 0; }
+  .ot-row:hover .ot-act, .ot-act:focus-visible { opacity: 1; }
+  .ot-act:hover { color: var(--text); }
 
   .none { padding: 8px 0; font: 400 calc(13px * var(--k)) / calc(20px * var(--k)) var(--ui); letter-spacing: 0; }
   .none b { font-weight: 500; color: var(--text); }
