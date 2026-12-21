@@ -9,10 +9,13 @@ import { frames, type Pose } from "./frames";
 import { today } from "./quotes";
 import { choose, remark, scenes, scripts } from "./reid";
 
-export interface Line { text: string; by?: string; act?: () => void; until: number }
+export interface Line { text: string; by?: string; act?: () => void; until: number; fading?: boolean }
 
 const GAP = 30_000; // between two lines
-const SCENE = 10 * 60_000; // an idle scene stays at least this long
+const SCENE = 8 * 60_000; // an idle scene stays at least this long
+const TYPING_WINDOW = 1800; // ms after last keystroke at prompt
+const STROLL_EVERY = 35_000; // occasional stroll while quietly resting at prompt
+const FADE_MS = 400;
 
 class Reid {
   pose: Pose = $state("rest");
@@ -22,8 +25,11 @@ class Reid {
   pressed = $state(false);
 
   private timer = 0;
+  private fadeTimer = 0;
   said = 0; // when the last line was shown
   private active = Date.now();
+  private typedAt = 0;
+  private strollAt = Date.now();
   private reacting: { pose: Pose; until: number } | undefined;
   private scene = 0;
   private sceneAt = 0;
@@ -37,24 +43,40 @@ class Reid {
     if (this.beat) return;
     this.unlocked = vault.state.unlocked;
     this.active = Date.now();
+    this.strollAt = this.active;
     addEventListener("keydown", this.woke, true);
-    this.beat = window.setInterval(() => this.look(), 500);
+    this.beat = window.setInterval(() => this.look(), 350);
     this.morning();
     this.look();
   }
   stop() {
-    clearInterval(this.beat); this.beat = 0; clearTimeout(this.timer);
+    clearInterval(this.beat); this.beat = 0; clearTimeout(this.timer); clearTimeout(this.fadeTimer);
     removeEventListener("keydown", this.woke, true);
     this.line = undefined; this.pose = "rest"; this.frame = 0;
   }
-  private woke = () => { this.active = Date.now(); };
+  private woke = (e: KeyboardEvent) => {
+    const now = Date.now();
+    const wasAsleep = this.pose === "asleep";
+    this.active = now;
+    if (!e.metaKey && !e.ctrlKey && !e.altKey && e.key.length === 1) this.typedAt = now;
+    if (wasAsleep && !this.hovering) this.react("waking");
+    else if (this.pose === "rest" && this.typedAt === now && !app.current?.command && !app.current?.full && !this.hovering) this.look();
+  };
 
   /** A command ended in some tab. */
   finished(s: Session, r: Rec) {
     if (!this.beat || r.kind !== "command") return;
     this.active = Date.now();
-    const said = remark(r.command, r.exitCode ?? 0, r.duration);
-    if (r.exitCode === 0 ? r.duration > 10_000 : said) this.react(r.exitCode === 0 ? "happy" : "worried");
+    this.typedAt = 0;
+    const code = r.exitCode ?? 0;
+    const said = remark(r.command, code, r.duration);
+    if (code === 0) {
+      this.react(r.duration > 5000 ? "happy" : "nod");
+    } else if (code === 130) {
+      this.react("interrupted");
+    } else if (said || (code > 0 && code !== 127 && r.duration >= 400)) {
+      this.react("worried");
+    }
     if (said) this.say(said.text, said.help ? () => { s.askAbout?.(r); } : undefined);
   }
 
@@ -67,9 +89,18 @@ class Reid {
   say(text: string, act?: () => void, by?: string) {
     const now = Date.now();
     if (!settings.reidSay || app.current?.full || (!by && now - this.said < GAP)) return;
+    clearTimeout(this.fadeTimer);
     this.said = now;
     this.line = { text, by, act, until: now + (by ? 10_000 : 6000) };
-    if (this.pose === "rest") this.play("talking");
+    if (this.pose === "rest" || this.pose === "typing") this.play("talking");
+  }
+
+  private dismissLine() {
+    if (!this.line || this.line.fading) return;
+    if (still()) { this.line = undefined; return; }
+    this.line = { ...this.line, fading: true };
+    clearTimeout(this.fadeTimer);
+    this.fadeTimer = window.setTimeout(() => { if (this.line?.fading) this.line = undefined; }, FADE_MS);
   }
 
   private morning() {
@@ -86,15 +117,23 @@ class Reid {
     this.look(true);
   }
 
-  /** Works out what Reid should be doing, twice a second. */
+  /** Works out what Reid should be doing. */
   private look(again = false) {
     const now = Date.now();
-    if (this.line && now > this.line.until && !this.hovering) this.line = undefined;
+    if (this.line && now > this.line.until && !this.hovering) this.dismissLine();
     for (const s of app.tabs) {
       if (s.printedAt > this.active) this.active = s.printedAt;
       const was = this.phases.get(s);
       this.phases.set(s, s.phase);
-      if (was === "connecting" && s.phase === "live" && s.target.kind !== "local") { this.react("up"); this.say(`connected to ${label(s, false).name}`); }
+      if (was === "connecting" && s.phase === "live" && s.target.kind !== "local") {
+        this.react("up");
+        this.say(`connected to ${label(s, false).name}`);
+      } else if (was === "live" && s.phase === "ended" && s.target.kind !== "local" && (s.ending?.why === "dropped" || s.ending?.why === "failed")) {
+        this.react("dropped");
+        this.say(`lost ${label(s, false).name}`);
+      } else if (was === "connecting" && s.phase === "ended" && s.target.kind !== "local" && s.ending?.why === "failed") {
+        this.react("dropped");
+      }
     }
     if (vault.state.unlocked && !this.unlocked) this.react("vault");
     this.unlocked = vault.state.unlocked;
@@ -102,13 +141,24 @@ class Reid {
     if (this.hovering) return;
 
     const front = app.current, quiet = now - this.active;
-    if (quiet < 3 * 60_000) this.sceneAt = 0;
+    const typing = !front?.command && !front?.full && now - this.typedAt < TYPING_WINDOW;
+    if (quiet < 2.5 * 60_000) this.sceneAt = 0;
     else if (!this.sceneAt || now - this.sceneAt > SCENE) { this.scene = (this.scene + (this.sceneAt ? 1 : 0)) % scenes.length; this.sceneAt = now; }
+
+    // Occasional casual stroll while resting quietly at the prompt
+    if (!this.reacting && settings.reidIdle && !still() && this.pose === "rest" && quiet >= 18_000 && quiet < 2.5 * 60_000 && now - this.strollAt >= STROLL_EVERY) {
+      this.strollAt = now;
+      this.react("stroll");
+      return;
+    }
+
     const pose = choose({
       needs: app.tabs.some((s) => !!s.asking || !!s.card || !!s.talk?.asks.length || !!s.chat?.ask),
       thinking: app.tabs.some((s) => !!s.chat?.working || (s.talk?.state === "working" && !s.talk.asks.length)),
       connecting: app.tabs.some((s) => s.phase === "connecting"),
       running: front?.command && front.since ? now - front.since : 0,
+      full: !!front?.full,
+      typing,
       reacting: this.reacting?.pose,
       quiet, idle: settings.reidIdle, scene: scenes[this.scene],
     });
@@ -117,20 +167,23 @@ class Reid {
 
   private play(pose: Pose) {
     clearTimeout(this.timer);
-    if (this.pose === "talking" && pose === "rest" && this.line) return; // let the mouth finish
+    if (this.pose === "talking" && pose === "rest" && this.line && !this.line.fading) return; // let the mouth finish
     this.pose = pose;
     const sc = scripts[pose];
     if (still()) { this.frame = sc.still; return; }
     let i = 0;
     const next = () => {
       const [f, ms] = sc.steps[i];
-      this.frame = pose === "watching" && Date.now() - (app.current?.printedAt ?? 0) > 3000 ? 3 : f; // hands away once output stops
+      this.frame = pose === "watching" && Date.now() - (app.current?.printedAt ?? 0) > 3000 ? sc.still : f; // hands away once output pauses
       if (!ms) return;
       this.timer = window.setTimeout(() => {
         i++;
         if (i < sc.steps.length) next();
         else if (sc.loop) { i = 0; next(); }
-        else if (sc.then) { this.reacting = undefined; this.pose = "rest"; this.frame = 0; this.look(true); }
+        else if (sc.then) {
+          if (sc.then === "rest") { this.reacting = undefined; this.pose = "rest"; this.frame = 0; this.look(true); }
+          else this.react(sc.then); // chain transitions like up -> walkHome -> rest
+        }
       }, ms);
     };
     next();

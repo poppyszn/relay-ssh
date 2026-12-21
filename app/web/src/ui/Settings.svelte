@@ -6,7 +6,7 @@
   import { ask } from "../control";
   import { plural } from "../format";
   import { pressed, reserved } from "../keys";
-  import { enter, fade, sheet } from "../motion";
+  import { enter, fade, sheet, still } from "../motion";
   import { change, fonts, helpers, settings, within } from "../settings.svelte";
   import { holder, keysOf, setKeys, usual } from "../shortcuts.svelte";
   import { agents } from "../agent/agents";
@@ -31,6 +31,18 @@
   const turn = (el: HTMLElement) => untrack(() => { const at = pages.indexOf(app.settings); if (was >= 0 && at !== was) enter(el, at > was ? 20 : -20); was = at; });
   onMount(() => { tabs.querySelector<HTMLElement>("[aria-selected=true]")?.focus(); return () => stop(); });
   $effect(() => { void app.settings; body.scrollTop = 0; stop(); });
+
+  // Live preview for Reid in Appearance settings: gentle blink, waves on hover.
+  let previewHover = $state(false), previewFrame = $state(0);
+  $effect(() => {
+    if (app.settings !== "Appearance" || still()) { previewFrame = 0; return; }
+    const seq = previewHover ? [1, 2, 3, 4, 5, 6, 5] : [0, 1, 0, 2, 3, 0, 4, 0, 8, 0];
+    const ms = previewHover ? [150, 150, 150, 150, 1600, 120, 1800] : [2000, 1200, 1000, 60, 120, 2200, 1000, 1600, 420, 1800];
+    let i = 0, t = 0;
+    const step = () => { previewFrame = seq[i]; t = window.setTimeout(() => { i = (i + 1) % seq.length; step(); }, ms[i]); };
+    step();
+    return () => clearTimeout(t);
+  });
 
   const set = change; // saved as they are changed
   function number(e: Event, key: "scale" | "line" | "lines" | "viewMax" | "retries" | "lockAfter", low: number, high: number, per = 1) {
@@ -107,7 +119,7 @@
         <div class="row"><h3>Motion</h3><div>{@render choice("motion", [["system", "Match the system"], ["reduced", "Reduced"]])}<small>Reduced shows panels, menus and pages at once, without moving them.</small></div></div>
         <div class="row"><h3>Contrast</h3><div>{@render choice("contrast", [[false, "Standard"], [true, "More contrast"]])}<small>More contrast makes quiet text and lines stand out in both themes.</small></div></div>
         <div class="row"><h3>Reid</h3><div class="reid">
-          <svg class="me" viewBox="4 9 18 20" width="58" height="64" aria-hidden="true">{@html frames.rest[0]}</svg>
+          <svg class="me" viewBox="2 6 22 22" width="64" height="64" aria-hidden="true" onmouseenter={() => (previewHover = true)} onmouseleave={() => (previewHover = false)}>{@html previewHover ? frames.hover[previewFrame] ?? frames.hover[0] : frames.rest[previewFrame] ?? frames.rest[0]}</svg>
           <div>{@render tick(settings.reid, "A little companion in a bar at the bottom of the window", (on) => set("reid", on))}
           {#if settings.reid}<div class="pick">{@render tick(settings.reidSay, "Show messages", (on) => set("reidSay", on))}{@render tick(settings.reidQuote, "Show a quote in the morning", (on) => set("reidQuote", on))}{@render tick(settings.reidIdle, "Idle scenes", (on) => set("reidIdle", on))}{@render tick(settings.reidStatus, "Show connections on the right", (on) => set("reidStatus", on))}</div>{/if}
           <small>He reacts to what happens in your tabs. Click him to open the assistant.</small></div></div></div>
