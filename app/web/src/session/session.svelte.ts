@@ -1349,7 +1349,7 @@ export class Session {
     if (s) {
       add(`${names[s.kind]} ▾`, "", (b) => { const a = b.getBoundingClientRect(); this.menu = this.menu ? undefined : { r, right: innerWidth - a.right, top: a.bottom + 6 }; }).className = "now";
       add("Original", keysOf("view"), () => this.toggleView(r));
-      if (s.kind !== "agent") add(s.kind === "table" || s.kind === "log" || s.kind === "terraform" ? "Filter" : "Search", "", () => s.part.search());
+      if (s.kind !== "agent") add(s.kind === "table" || s.kind === "log" || s.kind === "terraform" || s.kind === "plan" ? "Filter" : "Search", "", () => s.part.search());
     } else if (g) add(names[g.kind], keysOf("view"), () => this.toggleView(r));
     if (r === this.recorder.cur) return; // still running
     add("Copy command", keysOf("copy-command"), () => this.copyCommand());

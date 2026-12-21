@@ -18,6 +18,7 @@ import { fade } from "../motion";
 import { table } from "./table";
 import TableView from "./TableView.svelte";
 import { parseTerraform } from "./terraform";
+import PlanMap from "./PlanMap.svelte";
 import TerraformView from "./TerraformView.svelte";
 import TreeView from "./TreeView.svelte";
 
@@ -52,6 +53,7 @@ function* build(kind: ViewKind, source: Source, command: string): Work<[any, obj
   if (kind === "json") { const t = yield* parse(source.lines.join("\n")); return t && t.size > 1 ? [TreeView, { tree: t }] : undefined; }
   if (kind === "markdown") { const d = markdown(source.lines); return d && [MarkdownView, { doc: d, source: source.lines }]; }
   if (kind === "terraform") { const d = yield* parseTerraform(source.lines, command); return d && [TerraformView, { data: d, source }]; }
+  if (kind === "plan") { const d = yield* parseTerraform(source.lines, command); return d?.kind === "plan" && d.resources.length ? [PlanMap, { plan: d, source }] : undefined; }
   const o = yield* outline(source.lines);
   return o && [OutlineView, { outline: o }];
 }

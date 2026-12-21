@@ -971,6 +971,16 @@ EOF`);
     getSelection()!.removeAllRanges(); getSelection()!.addRange(tfRange);
     must(/resource "aws_db_instance" "old"/.test(s.selected()) && /resource "aws_instance" "web"/.test(s.selected()), "terraform rows copy original");
     getSelection()!.removeAllRanges();
+    // The plan map: the experiment beside it, chosen from the menu.
+    const mapped = await new Promise<boolean>((done) => s.view(tf, "plan", done));
+    const map = view(tf)!;
+    must(mapped && map.kind === "plan" && map.el.querySelectorAll(".meter span").length === 3, "the plan map's bar");
+    same([...map.el.querySelectorAll(".ghead .gname")].map((e) => e.textContent), ["Destroyed or replaced", "root module"], "plan map groups");
+    map.el.querySelectorAll<HTMLElement>(".res .head")[1].click();
+    await sleep(30);
+    must(/"ami-1"/.test(map.el.querySelector(".diff")?.textContent ?? ""), "before and after");
+    s.view(tf, "terraform");
+    await sleep(50);
 
     const tfo = await exec(s, `terraform() { printf 'bucket_name = "prod-assets"\\ndb_password = <sensitive>\\n'; }; terraform output`);
     same(view(tfo)?.kind, "terraform", "terraform output");

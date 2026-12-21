@@ -5,10 +5,10 @@ import { table } from "./table";
 import { head } from "./log";
 import { looksLikeTerraform } from "./terraform";
 
-export type ViewKind = "table" | "log" | "json" | "yaml" | "markdown" | "terraform" | "agent";
-export const names: Record<ViewKind, string> = { table: "Table", log: "Log", json: "JSON", yaml: "YAML", markdown: "Markdown", terraform: "Terraform", agent: "Conversation" };
+export type ViewKind = "table" | "log" | "json" | "yaml" | "markdown" | "terraform" | "plan" | "agent";
+export const names: Record<ViewKind, string> = { table: "Table", log: "Log", json: "JSON", yaml: "YAML", markdown: "Markdown", terraform: "Terraform", plan: "Plan map", agent: "Conversation" };
 /** The name inside a sentence: "a table", but "JSON". */
-export const noun = (k: ViewKind) => (k === "table" || k === "log" ? k : k === "agent" ? "conversation" : names[k]);
+export const noun = (k: ViewKind) => (k === "table" || k === "log" ? k : k === "agent" ? "conversation" : k === "plan" ? "the plan map" : names[k]);
 const SAMPLE = 200;
 const TABLES = new Set(["docker", "podman", "nerdctl", "kubectl", "k", "oc", "helm", "ps", "df", "lsof", "netstat", "ss", "systemctl", "free", "lsblk", "crictl", "nomad", "gh", "psql", "mysql", "aws", "top", "w", "squeue", "terraform", "flyctl", "fly", "brew", "pip", "pip3"]);
 
