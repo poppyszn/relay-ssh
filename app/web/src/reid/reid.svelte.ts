@@ -135,8 +135,9 @@ class Reid {
         this.react("dropped");
       }
     }
-    if (vault.state.unlocked && !this.unlocked) this.react("vault");
-    this.unlocked = vault.state.unlocked;
+    // Mark it first: react() runs look() again, which would see it as newly unlocked forever.
+    const unlocked = vault.state.unlocked;
+    if (unlocked && !this.unlocked) { this.unlocked = unlocked; this.react("vault"); } else this.unlocked = unlocked;
     if (this.reacting && now > this.reacting.until) this.reacting = undefined;
     if (this.hovering) return;
 
