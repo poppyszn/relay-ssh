@@ -115,6 +115,13 @@ func Check(command string, at Where) Verdict {
 			if why := at.check(path, r.open); why != "" {
 				return ask(why)
 			}
+			// find walks recursively, so starting at / or $HOME would enumerate ~/.ssh, ~/Library, etc.
+			if name == "find" && at.walksPrivate(path) {
+				return ask(secret)
+			}
+		}
+		if name == "find" && len(rest) == 0 && at.walksPrivate(".") {
+			return ask(secret)
 		}
 	}
 	if name == "git" && (!at.Local || !at.calm()) {
@@ -188,7 +195,7 @@ func split(command string) (words []string, ok bool) {
 		case quoted != 0:
 			if c == quoted {
 				quoted = 0
-			} else if c == '!' || quoted == '"' && strings.IndexByte("$`\\", c) >= 0 {
+			} else if c == '!' || c == '\\' || quoted == '"' && strings.IndexByte("$`", c) >= 0 {
 				return nil, false
 			} else {
 				word.WriteByte(c)
@@ -221,6 +228,31 @@ var private = regexp.MustCompile(`(?i)^(\.env.*|\.ssh|\.aws|\.azure|\.gnupg|\.ku
 
 // library is where macOS and apps keep what is theirs: mail, messages, browser data.
 var library = regexp.MustCompile(`(?i)^/Users/[^/]+/Library(/|$)`)
+
+// walksPrivate reports whether a recursive walk from path would descend into $HOME or /.
+func (at Where) walksPrivate(path string) bool {
+	if path == "~" || path == "/" {
+		return true
+	}
+	if !at.Local {
+		return path == "." || path == "./"
+	}
+	p := path
+	if strings.HasPrefix(p, "~/") && at.Home != "" {
+		p = at.Home + p[1:]
+	} else if !filepath.IsAbs(p) && at.Dir != "" {
+		p = filepath.Join(at.Dir, p)
+	}
+	p = filepath.Clean(p)
+	if real, err := filepath.EvalSymlinks(p); err == nil {
+		p = real
+	}
+	home := filepath.Clean(at.Home)
+	if real, err := filepath.EvalSymlinks(home); err == nil {
+		home = real
+	}
+	return p == "/" || (home != "" && (p == home || strings.HasPrefix(home, p+string(filepath.Separator))))
+}
 
 // check says why a path shouldn't be read without asking.
 func (at Where) check(path string, open bool) string {

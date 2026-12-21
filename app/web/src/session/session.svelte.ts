@@ -131,6 +131,7 @@ export class Session {
   private focused?: Rec;
   private enc = new TextEncoder();
   private blocks = new WeakMap<Element, Piece>();
+  private resizer?: ResizeObserver;
   private near!: IntersectionObserver;
   private authed = false;
   private needed = false; // the login needed something typed
@@ -572,7 +573,8 @@ export class Session {
       setTimeout(() => { this.fit(); this.layout(); }); // not from inside the parser
     });
     this.events();
-    new ResizeObserver(() => this.fit()).observe(page);
+    this.resizer = new ResizeObserver(() => this.fit());
+    this.resizer.observe(page);
     this.tick = window.setInterval(() => this.everySecond(), 1000);
     this.connect();
     this.focus();
@@ -635,9 +637,12 @@ export class Session {
     this.evictChat?.();
     for (const done of this.ends.values()) done();
     clearInterval(this.tick);
+    clearTimeout(this.noticeEnds);
+    clearTimeout(this.remoteWait);
     const ws = this.ws;
     this.ws = undefined;
     ws?.close();
+    this.resizer?.disconnect();
     this.near?.disconnect();
     for (const s of this.shown.values()) s.remove(); // a view that stays mounted would keep the whole session
     this.shown.clear();
@@ -1317,7 +1322,7 @@ export class Session {
       if (gap < 4) this.follow();
       else if (this.userScroll > performance.now()) this.leave();
       this.place();
-    });
+    }, { passive: true });
     // The wheel scrolls the page, unless the program on screen wants it.
     page.addEventListener("wheel", (e) => {
       if (this.full || this.term.modes.mouseTrackingMode !== "none" && this.host.contains(e.target as Node)) return;
@@ -1479,12 +1484,12 @@ export class Session {
   private actionAnswer?: (yes: boolean, command?: string) => void;
 
   /** Runs a row's action as if typed at the prompt, asking first wherever the approval rules do. */
-  async runAction(a: ReadyAction, wait = false): Promise<Rec | undefined> {
+  async runAction(a: ReadyAction, wait = false, askReadOnly = false): Promise<Rec | undefined> {
     if (this.occupied) { this.say(this.occupied); return undefined; }
     if (/[\x00-\x08\x0b-\x1f\x7f]/.test(a.command)) { this.say("That command has control characters in it."); return undefined; }
     let command = a.command;
     let p = await this.checkAction(command), line = p.line;
-    if (!(p.reads && p.loose && !p.production)) {
+    if (!(p.reads && p.loose && !p.production && !askReadOnly)) {
       for (;;) {
         const asked = p;
         const reason = p.production ? "Production" : p.reads ? "Only reads, but asks here" : p.why;

@@ -11,9 +11,9 @@ export function runbookBlanks(steps: Pick<RunbookStep, "command">[]): string[] {
   return out;
 }
 
-/** A value as one shell argument; control characters are refused. */
+/** A value as one shell argument; control characters and backslashes are refused (fish escapes inside single quotes). */
 export function quoteBlank(value: string): string | undefined {
-  if (/[\x00-\x1f\x7f]/.test(value)) return undefined;
+  if (/[\x00-\x1f\x7f\\]/.test(value)) return undefined;
   return `'${value.replace(/'/g, `'\\''`)}'`;
 }
 

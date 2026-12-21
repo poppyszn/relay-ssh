@@ -65,6 +65,8 @@ func (g *gifts) give(name string, programs []string, value string, taken func())
 		defer clear(line)
 		defer taken()
 		end := time.After(giftFor)
+		ticker := time.NewTicker(20 * time.Millisecond)
+		defer ticker.Stop()
 		for {
 			select {
 			case <-stop:
@@ -72,7 +74,7 @@ func (g *gifts) give(name string, programs []string, value string, taken func())
 			case <-end:
 				g.takeBack()
 				return
-			case <-time.After(20 * time.Millisecond):
+			case <-ticker.C:
 			}
 			// Opening without waiting fails until the shell has opened the other end.
 			fd, err := unix.Open(g.path, unix.O_WRONLY|unix.O_NONBLOCK|unix.O_CLOEXEC, 0)

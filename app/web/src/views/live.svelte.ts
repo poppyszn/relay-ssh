@@ -54,7 +54,8 @@ export class LiveLog {
     this.fresh = false;
     let tail = "";
     for (let y = end; y <= cursor; y++) tail += b.getLine(y)?.translateToString(y === cursor) ?? "";
-    if (end > from || tail !== this.tail || !this.version) { this.tail = tail; this.version++; }
+    if (tail !== this.tail) this.tail = tail;
+    if (end > from || !this.version) this.version++;
     return true;
   }
 

@@ -37,14 +37,14 @@
   .bubble .d1 { animation: dot 900ms steps(1) infinite; }
   .bubble .d2 { animation: dot 900ms steps(1) 300ms infinite; }
   .bubble .d3 { animation: dot 900ms steps(1) 600ms infinite; }
-  .say { flex: 1; min-width: 0; margin: 0; font: 400 12px/16px var(--ui); color: var(--body); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .say { flex: 1; min-width: 0; margin: 0; font: 400 calc(12px * var(--k)) / calc(16px * var(--k)) var(--ui); color: var(--body); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .msg { display: inline; animation: in 120ms ease-out; transition: opacity 400ms ease-out; }
   .msg.out { opacity: 0; }
   .by, .hint { color: var(--muted); }
   .act { all: unset; cursor: pointer; } .act:hover { color: var(--text); text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--line); }
   .act:focus-visible { outline: 1px solid var(--accent); outline-offset: 2px; border-radius: 2px; }
   kbd { font: inherit; color: var(--sec); margin-left: 6px; }
-  .status { flex: none; font: 400 12px/16px var(--ui); color: var(--muted); }
+  .status { flex: none; font: 400 calc(12px * var(--k)) / calc(16px * var(--k)) var(--ui); color: var(--muted); }
   @keyframes in { from { opacity: 0; } }
   @keyframes dot { 0%, 66% { opacity: 1; } 33% { opacity: 0.35; } }
   :global(.still) .msg, :global(.still) .dot { animation: none; transition: none; }

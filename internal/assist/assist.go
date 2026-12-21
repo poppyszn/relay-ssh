@@ -224,7 +224,8 @@ type tail struct{ buf []byte }
 func (t *tail) Write(p []byte) (int, error) {
 	t.buf = append(t.buf, p...)
 	if n := len(t.buf) - 2000; n > 0 {
-		t.buf = t.buf[n:]
+		copy(t.buf, t.buf[n:])
+		t.buf = t.buf[:2000]
 	}
 	return len(p), nil
 }

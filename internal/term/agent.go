@@ -50,9 +50,12 @@ func agentSettings(url string) string {
 		hooks[name] = post(10)
 	}
 	hooks["PermissionRequest"] = post(int(agentAsk / time.Second))
-	// This one can't be sent over http.
+	// This one can't be sent over http; pass the bearer header via fd 3 so $RELAY_HOOK stays out of argv.
 	hooks["SessionStart"] = []any{hook{"hooks": []any{hook{"type": "command", "timeout": 10,
-		"command": `curl -s -m 5 -o /dev/null -H "Authorization: Bearer $RELAY_HOOK" -H "Content-Type: application/json" --data-binary @- ` + url + ` || true`}}}}
+		"command": `exec 3<<EOF
+header = "Authorization: Bearer $RELAY_HOOK"
+EOF
+curl -s -m 5 -o /dev/null -K /dev/fd/3 -H "Content-Type: application/json" --data-binary @- ` + url + ` || true`}}}}
 	out, _ := json.Marshal(hook{"hooks": hooks})
 	return string(out)
 }

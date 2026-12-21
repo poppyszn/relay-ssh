@@ -25,10 +25,6 @@ func WithClock(c Clock) Option {
 	return func(v *Vault) { v.clock = c }
 }
 
-func WithIdleTimeout(d time.Duration) Option {
-	return func(v *Vault) { v.idle = d }
-}
-
 func WithOnLock(fn func()) Option {
 	return func(v *Vault) { v.onLock = fn }
 }

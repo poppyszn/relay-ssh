@@ -104,7 +104,12 @@
   };
   export const size = () => visibleRanges.length;
 
-  const rowIndex = (lineIdx: number) => visibleRanges.findIndex(([a]) => a === lineIdx);
+  const rowMap = $derived.by(() => {
+    const m = new Map<number, number>();
+    for (let i = 0; i < visibleRanges.length; i++) if (!m.has(visibleRanges[i][0])) m.set(visibleRanges[i][0], i);
+    return m;
+  });
+  const rowIndex = (lineIdx: number) => rowMap.get(lineIdx) ?? -1;
 </script>
 
 <div class="read" bind:this={root}>

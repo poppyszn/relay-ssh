@@ -7,7 +7,7 @@ import { ask } from "../control";
 import { base } from "../format";
 import type { Rec } from "../session/recorder";
 import type { Connection, Session } from "../session/session.svelte";
-import { runbookBlanks, type Runbook } from "../runbooks";
+import { renderRunbook, runbookBlanks, type Runbook } from "../runbooks";
 import { runbooks } from "../runbooks.svelte";
 import { agents } from "../agent/agents";
 import { settings, type Helper } from "../settings.svelte";
@@ -416,12 +416,18 @@ export class Chat {
     const hit = all.find((r) => r.id === name) ?? all.find((r) => r.name.toLowerCase() === name.trim().toLowerCase());
     if (!hit) return no(`No runbook is called ${name}.`);
     for (const b of runbookBlanks(hit.steps)) if (!values[b]?.trim()) return no(`Runbook ${hit.name} needs a value for {${b}}.`);
+    const rendered: string[] = [];
+    for (const s of hit.steps) {
+      const cmd = renderRunbook(s.command, values);
+      if (!cmd) return no(`Runbook ${hit.name} has an invalid value for step "${s.title}".`);
+      rendered.push(cmd);
+    }
     if (this.tab.occupied) return no(this.tab.occupied);
     const p = await this.check("");
-    const a = await this.approve({ why: "Runs a runbook", where: this.spot(p), changes: hit.steps.map((s, i) => [`Step ${i + 1}`, "", s.title ? `${s.title}: ${s.command}` : s.command]), action: "Run", strict: p.production, warn: p.production });
+    const a = await this.approve({ why: "Runs a runbook", where: this.spot(p), changes: hit.steps.map((s, i) => [`Step ${i + 1}`, "", s.title ? `${s.title}: ${rendered[i]}` : rendered[i]]), action: "Run", strict: p.production, warn: p.production });
     if (!a.yes) return no(REJECTED);
     if (!still()) return no("The user stopped this.");
-    const msg = await app.runRunbook(hit, values, { kind: "current" });
+    const msg = await app.runRunbook(hit, values, { kind: "current" }, settings.readAsk);
     this.did(`Ran runbook ${hit.name}`, msg);
     return { text: msg };
   }

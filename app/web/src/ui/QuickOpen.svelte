@@ -95,7 +95,7 @@
   .item.off .title { color: var(--muted); }
   .title { overflow: hidden; text-overflow: ellipsis; }
   .mono { font-family: var(--mono); }
-  mark { background: none; color: inherit; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+  mark { background: none; color: inherit; font-weight: 500; text-decoration: underline; text-underline-offset: 3px; }
   .end { margin-left: auto; }
   .none { padding: 16px 16px 8px; color: var(--text); }
   .bad { color: var(--err); }

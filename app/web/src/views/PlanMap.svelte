@@ -47,11 +47,22 @@
     const risky = shown.filter(({ r }) => danger(r.action));
     if (risky.length) out.push({ name: "Destroyed or replaced", items: risky });
     const by = new Map<string, { r: Resource; i: number }[]>();
-    for (const x of shown) if (!danger(x.r.action)) by.set(moduleOf(x.r), [...(by.get(moduleOf(x.r)) ?? []), x]);
+    for (const x of shown) {
+      if (danger(x.r.action)) continue;
+      const mod = moduleOf(x.r);
+      let list = by.get(mod);
+      if (!list) by.set(mod, (list = []));
+      list.push(x);
+    }
     for (const [name, items] of by) out.push({ name, items });
     return out;
   });
   const rows = $derived(groups.flatMap((g) => (shut.has(g.name) && !words.length ? [] : g.items)));
+  const rowIndex = $derived.by(() => {
+    const m = new Map<number, number>();
+    for (let k = 0; k < rows.length; k++) m.set(rows[k].i, k);
+    return m;
+  });
 
   const flip = <T,>(set: Set<T>, x: T) => { const s = new Set(set); if (!s.delete(x)) s.add(x); return s; };
   const toggle = (i: number) => { if (getSelection()?.isCollapsed) open = flip(open, i); };
@@ -97,7 +108,7 @@
       {#if !closed}
         {#each g.items as { r, i } (i)}
           {@const on = open.has(i)}
-          <div class="res" data-i={rows.findIndex((x) => x.i === i)}>
+          <div class="res" data-i={rowIndex.get(i) ?? -1}>
             <button class="head" aria-expanded={on} onclick={() => toggle(i)}>
               <span class="twist" aria-hidden="true">{on ? "▾" : "▸"}</span>
               <span class="sym {cls(r.action)}">{sym[r.action]}</span>

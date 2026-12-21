@@ -74,6 +74,11 @@ func ValidateFolder(folder string) error {
 	if strings.Contains(folder, "//") {
 		return fmt.Errorf("folder %q must not contain an empty segment", folder)
 	}
+	for _, r := range folder {
+		if unicode.IsControl(r) || strings.ContainsRune(`*?!#"`, r) {
+			return fmt.Errorf("folder %q contains disallowed character %q", folder, r)
+		}
+	}
 	return nil
 }
 

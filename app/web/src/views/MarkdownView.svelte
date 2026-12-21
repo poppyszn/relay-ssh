@@ -85,7 +85,7 @@
   .doc { max-width: calc(720px * var(--k)); padding: 4px 0 8px; font: 400 calc(14px * var(--k)) / calc(22px * var(--k)) var(--ui); letter-spacing: 0; color: var(--body); overflow-wrap: anywhere; }
   .doc > [data-i], .doc > .table { position: relative; }
   .text { white-space: pre-line; }
-  .heading { color: var(--text); font-weight: 600; }
+  .heading { color: var(--text); font-weight: 500; }
   .h1 { font-size: calc(22px * var(--k)); line-height: calc(30px * var(--k)); }
   .h2 { font-size: calc(18px * var(--k)); line-height: calc(26px * var(--k)); }
   .h3 { font-size: calc(15px * var(--k)); }
@@ -100,13 +100,13 @@
   .link { display: inline; font: inherit; text-align: inherit; color: var(--accent); cursor: pointer; user-select: text; -webkit-user-select: text; }
   .link:hover { text-decoration: underline; text-underline-offset: 3px; }
   .path { color: var(--text); } /* a file: shown, not opened */
-  .strong { font-weight: 600; color: var(--text); }
+  .strong { font-weight: 500; color: var(--text); }
   .link.strong { color: var(--accent); }
-  .em { font-style: italic; }
+  .em { color: var(--text); }
   .del { text-decoration: line-through; }
   .image { color: var(--muted); }
   .tick { font-family: var(--mono); font-size: 0.92em; background: var(--l1); border-radius: 3px; padding: 1px 4px; color: var(--text); }
-  .box { position: relative; background: var(--l1); border-radius: 6px; }
+  .box { position: relative; background: var(--l1); border-radius: 4px; }
   pre { margin: 0; padding: 12px 14px; overflow-x: auto; font: 400 calc(13px * var(--k)) / calc(20px * var(--k)) var(--mono); color: var(--text); white-space: pre; }
   .meta pre { color: var(--muted); white-space: pre-wrap; }
   .lang { position: absolute; right: 12px; top: 8px; display: flex; gap: 12px; padding-left: 8px; background: var(--l1); user-select: none; -webkit-user-select: none; opacity: 0; }

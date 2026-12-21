@@ -57,6 +57,7 @@ function untagged(line: string): Head | undefined {
   return { time, level: word ? level(word) : "", word: word ? word.toUpperCase() : "", from };
 }
 
+const WORD_ONLY = new RegExp(`^(${WORDS})$`);
 const pick = (o: Record<string, unknown>, names: string[]) => names.find((n) => o[n] !== undefined && o[n] !== null);
 function json(line: string): Head | undefined {
   let o: Record<string, unknown>;
@@ -70,7 +71,7 @@ function json(line: string): Head | undefined {
   }
   if (l) { const v = o[l]; word = (typeof v === "number" ? ["TRACE", "TRACE", "DEBUG", "INFO", "WARN", "ERROR", "FATAL"][Math.min(6, Math.floor(v / 10))] : String(v)).toUpperCase(); }
   const rest = Object.entries(o).filter(([k]) => k !== t && k !== l && k !== m).map(([k, v]) => `${k}=${typeof v === "object" ? JSON.stringify(v) : v}`);
-  return { time, level: new RegExp(`^(${WORDS})$`).test(word) ? level(word) : "", word, from: 0, message: m ? String(o[m]) : "", fields: rest.join("  ") };
+  return { time, level: WORD_ONLY.test(word) ? level(word) : "", word, from: 0, message: m ? String(o[m]) : "", fields: rest.join("  ") };
 }
 
 /** An entry on screen, and how many like it are folded into it. */

@@ -45,15 +45,18 @@ class Reid {
     this.active = Date.now();
     this.strollAt = this.active;
     addEventListener("keydown", this.woke, true);
-    this.beat = window.setInterval(() => this.look(), 350);
+    document.addEventListener("visibilitychange", this.vis);
+    this.beat = window.setInterval(() => { if (!document.hidden) this.look(); }, 350);
     this.morning();
     this.look();
   }
   stop() {
     clearInterval(this.beat); this.beat = 0; clearTimeout(this.timer); clearTimeout(this.fadeTimer);
     removeEventListener("keydown", this.woke, true);
+    document.removeEventListener("visibilitychange", this.vis);
     this.line = undefined; this.pose = "rest"; this.frame = 0;
   }
+  private vis = () => { if (!document.hidden && this.beat) this.look(true); };
   private woke = (e: KeyboardEvent) => {
     const now = Date.now();
     const wasAsleep = this.pose === "asleep";

@@ -194,7 +194,7 @@ class App {
   }
 
   /** Runs a runbook step by step in the tab in front or on another connection. */
-  async runRunbook(rb: Runbook, values: Record<string, string>, target: { kind: "current" } | { kind: "conn"; id: string }): Promise<string> {
+  async runRunbook(rb: Runbook, values: Record<string, string>, target: { kind: "current" } | { kind: "conn"; id: string }, askReadOnly = false): Promise<string> {
     if (runbooks.running) return "Another runbook is running.";
     let msg = "";
     try {
@@ -216,7 +216,7 @@ class App {
         for (let end = Date.now() + 5000; s.occupied && Date.now() < end;) await new Promise((r) => setTimeout(r, 25));
         if (s.occupied) return (msg = `Stopped at step ${i + 1}: the shell isn't ready.`);
         runbooks.running = { id: rb.id, step: i + 1, total: rb.steps.length, title: step.title };
-        const r = await s.runAction({ name: step.title, why: `Runs step ${i + 1} of “${rb.name}”`, command }, true);
+        const r = await s.runAction({ name: step.title, why: `Runs step ${i + 1} of “${rb.name}”`, command }, true, askReadOnly);
         if (!r) return (msg = `Stopped at step ${i + 1}: ${step.title}.`);
         if (r.exitCode) return (msg = `Stopped: step ${i + 1} exited with code ${r.exitCode}.`);
       }

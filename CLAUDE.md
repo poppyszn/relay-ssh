@@ -46,11 +46,12 @@ Also:
 - `internal/term`: PTY sessions, the guarded loopback socket, the shell markers. `internal/config`, `paths`,
   `sshconfig`: saved connections and the ssh config generated from them. `internal/connections`: changing and
   importing them. `internal/vault`: the encrypted file and what each entry may be used for.
-  `internal/backup`: the backup file, and which keys to write when restoring one.
+  `internal/backup`: the backup file, and which keys to write when restoring one. `internal/fsutil`: atomic file writes.
+  `internal/ext`: declarative TOML tool extensions for actionable table rows. `internal/runbook`: saved multi-step runbooks.
 - `app/`: the window, the menu, and what the page may ask Go for (`core.go`, `connections.go`,
-  `vault.go`, `backup.go`, `settings.go`; `prompt.go` works out which program is asking for a password). `app/web/src/session`: one tab;
+  `vault.go`, `backup.go`, `runbooks.go`, `settings.go`; `prompt.go` works out which program is asking for a password). `app/web/src/session`: one tab;
   `recorder.ts` and `harvest.ts` turn finished output into page records. `app/web/src/views`: tables, logs, JSON,
-  YAML and Markdown (`detect.ts` decides, `show.svelte.ts` swaps them in). `app/web/src/agent`: Claude Code as a
+  YAML, Markdown, Terraform, and the deterministic reading engine (`read/`, `blocks/`, `detect.ts`, `show.svelte.ts`). `app/web/src/actions`: row actions from extensions. `app/web/src/agent`: Claude Code as a
   conversation, from its hooks (`internal/term/agent.go`), and Antigravity, over its protocol (`acp.ts`, `internal/term/line.go`). `internal/assist` and `app/web/src/assist`: the sidebar's
   assistant and its tools, with Claude Code or Antigravity (`agy.go`); `internal/approve` decides which of its commands run without asking. `app/web/src/reid`: Reid, the companion in the bar at the bottom (`frames.ts` comes from the design; `reid.ts` decides what he does). `app/web/src/ui`: everything around it;
   `motion.ts` is how it comes and goes.

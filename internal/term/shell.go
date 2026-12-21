@@ -6,6 +6,8 @@ import (
 	"encoding/base64"
 	"os"
 	"path/filepath"
+
+	"github.com/poppyszn/relay-ssh/internal/fsutil"
 )
 
 // The page learns where each prompt and command begins from markers the shell prints (OSC 133).
@@ -78,7 +80,7 @@ func Shell(shell, dir string, keepPrompt bool) Command {
 		return plain
 	}
 	for name, body := range files {
-		if os.WriteFile(filepath.Join(dir, name), []byte(body), 0o600) != nil {
+		if fsutil.WriteFile(filepath.Join(dir, name), []byte(body), 0o600) != nil {
 			return plain
 		}
 	}

@@ -113,7 +113,7 @@ function rawField(b: Binding, table: Table, lines: string[], row: number, name: 
 
 /** A value as one shell argument, or nothing if it can't be passed safely. */
 export function quoteValue(value: string): string | undefined {
-  if (!value || /[\x00-\x1f\x7f]/.test(value) || value.startsWith("-")) return undefined;
+  if (!value || /[\x00-\x1f\x7f\\]/.test(value) || value.startsWith("-")) return undefined;
   return `'${value.replace(/'/g, `'\\''`)}'`;
 }
 

@@ -5,5 +5,17 @@ import { defineConfig } from "vite";
 export default defineConfig(({ mode }) => ({
   plugins: [svelte()],
   define: { __CHECKS__: JSON.stringify(mode === "dev") },
-  build: { target: "safari17", assetsInlineLimit: 0, chunkSizeWarningLimit: 1000 },
+  build: {
+    target: "safari17",
+    assetsInlineLimit: 0,
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (id.includes("@xterm/")) return "xterm";
+          if (id.includes("/marked/")) return "marked";
+          if (id.includes("/svelte/")) return "svelte";
+        },
+      },
+    },
+  },
 }));

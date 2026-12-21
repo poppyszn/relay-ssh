@@ -101,17 +101,19 @@ export function harvest(term: Terminal, from: number, end: number, emit: (p: Pie
 
 /** Puts a piece's text into its block. */
 export function draw(el: HTMLElement, p: Piece) {
+  const frag = document.createDocumentFragment();
   let at = 0;
   for (let i = 0; i < p.runs.length; i += 3) {
     const [from, to, st] = [p.runs[i], p.runs[i + 1], p.runs[i + 2]];
-    if (from > at) el.append(p.text.slice(at, from));
+    if (from > at) frag.append(p.text.slice(at, from));
     const s = document.createElement("span");
     s.style.cssText = STYLES[st];
     s.textContent = p.text.slice(from, to);
-    el.append(s);
+    frag.append(s);
     at = to;
   }
-  if (at < p.text.length) el.append(p.text.slice(at));
+  if (at < p.text.length) frag.append(p.text.slice(at));
+  el.append(frag);
   // An empty first or last line has no height of its own in HTML.
   if (p.text === "" || p.text.endsWith("\n")) el.append(document.createElement("br"));
 }
