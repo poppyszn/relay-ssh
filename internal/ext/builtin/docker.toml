@@ -1,0 +1,30 @@
+# Docker: what can be done with a container in the `docker ps` table.
+id = "docker"
+name = "Docker"
+
+[[tables]]
+commands = ["docker ps", "docker container ls", "docker container ps"]
+
+[tables.fields]
+# The first column that has a value becomes {container}.
+container = ["NAMES", "CONTAINER ID"]
+
+[[actions]]
+name = "Logs"
+why = "Shows the container's last 200 lines"
+command = "docker logs --tail 200 {container}"
+
+[[actions]]
+name = "Restart"
+why = "Restarts the container"
+command = "docker restart {container}"
+
+[[actions]]
+name = "Stop"
+why = "Stops the container"
+command = "docker stop {container}"
+
+[[actions]]
+name = "Shell"
+why = "Opens a shell inside the container"
+command = "docker exec -it {container} sh"

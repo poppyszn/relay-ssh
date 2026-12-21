@@ -17,6 +17,7 @@ import { drive, Source, type Work } from "./source";
 import { fade } from "../motion";
 import { table } from "./table";
 import TableView from "./TableView.svelte";
+import { extensionTable, type ReadyAction } from "../actions/extension";
 import { parseTerraform } from "./terraform";
 import PlanMap from "./PlanMap.svelte";
 import { parseRead, type ScreenMotion } from "./read/read";
@@ -51,8 +52,8 @@ export function guess(r: Rec): Guess | undefined {
   return ask ? { ...g, sure: false } : g;
 }
 
-function* build(kind: ViewKind, source: Source, command: string, exitCode = 0, prevLines?: string[], motion?: ScreenMotion): Work<[any, object] | undefined> {
-  if (kind === "table") { const t = yield* table(source.lines); return t && [TableView, { table: t, source }]; }
+function* build(kind: ViewKind, source: Source, command: string, exitCode = 0, prevLines?: string[], motion?: ScreenMotion, act?: (a: ReadyAction) => void): Work<[any, object] | undefined> {
+  if (kind === "table") { const t = extensionTable(command, source.lines) ?? (yield* table(source.lines)); return t && [TableView, { table: t, source, command, act }]; }
   if (kind === "log") { const l = yield* new Log().read(source.lines); return l.entries.length ? [LogView, { log: l, source }] : undefined; }
   if (kind === "json") { const t = yield* parse(source.lines.join("\n")); return t && t.size > 1 ? [TreeView, { tree: t }] : undefined; }
   if (kind === "markdown") { const d = markdown(source.lines); return d && [MarkdownView, { doc: d, source: source.lines }]; }
@@ -68,8 +69,8 @@ function* build(kind: ViewKind, source: Source, command: string, exitCode = 0, p
 export const showLive = (live: LiveLog, frame: Frame, leave: () => void) => new Shown("log", LogView, { live, filter: live.filter, frame, leave }, live);
 
 /** Short output is ready before this returns, so the original never flashes up first. */
-export function show(r: Rec, kind: ViewKind, frame: Frame, leave: () => void, done: (s: Shown | undefined) => void, stopped: () => boolean, filter = "", prevLines?: string[]) {
-  drive(build(kind, new Source(r.pieces), r.command, r.exitCode ?? 0, prevLines, motionOf(r)), (b) => done(b && new Shown(kind, b[0], { ...b[1], ...(kind === "log" && { filter }), frame, leave })), stopped);
+export function show(r: Rec, kind: ViewKind, frame: Frame, leave: () => void, done: (s: Shown | undefined) => void, stopped: () => boolean, filter = "", prevLines?: string[], act?: (a: ReadyAction) => void) {
+  drive(build(kind, new Source(r.pieces), r.command, r.exitCode ?? 0, prevLines, motionOf(r), act), (b) => done(b && new Shown(kind, b[0], { ...b[1], ...(kind === "log" && { filter }), frame, leave })), stopped);
 }
 
 /** A conversation with Claude Code that has ended. */

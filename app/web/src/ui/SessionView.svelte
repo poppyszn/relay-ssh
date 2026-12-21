@@ -9,6 +9,7 @@
   import Mark from "../agent/Mark.svelte";
   import AgentView from "../agent/AgentView.svelte";
   import PromptCard from "./PromptCard.svelte";
+  import ActionCard from "./ActionCard.svelte";
   import AwsVault from "./AwsVault.svelte";
   import { sameKey } from "../session/login";
   import { isLight, save, settings } from "../settings.svelte";
@@ -104,6 +105,13 @@
     {/if}
 
     <PromptCard session={s} {active} />
+
+    {#if s.pending}
+      {@const pending = s.pending}
+      <div class="panel float" role="presentation">
+        {#key pending}<ActionCard {pending} answer={(yes, command) => s.answerAction(yes, command)} />{/key}
+      </div>
+    {/if}
 
     {#if q?.kind === "host"}
       <div {@attach rise} class="panel float" role="dialog" aria-label={`First connection to ${q.host}`}>

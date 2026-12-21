@@ -84,6 +84,29 @@ and gives way to the terminal when output comes too fast to follow or the progra
 Selecting inside one row copies that text. Over several rows of a table or log it copies the printed lines; in JSON,
 the rows as shown. "Copy output" is always the original. Find searches the original too, and shows it.
 
+### Actions on a row
+
+A picked row of a table offers what can be done with it next to its cell, as `1`–`9` keys or buttons: a Docker container's
+logs, restart, stop or shell; a pm2 process's logs, restart, start, stop or details; a Git branch's switch, log, diff or
+merge; what is using a port, its process details, or stopping it.
+
+- An action is a command with blanks filled from the row. Every value is quoted as one argument; control characters and
+  values starting with `-` are refused.
+- The command is typed into the terminal where it can be seen.
+- It goes through the same approval rules as the assistant (`assist-check`): a read-only command on this Mac runs straight
+  away, using the checked line with `command` so aliases and functions are bypassed; anything else, a remote shell,
+  production, or a shell Relay can't place shows the exact command first and asks. Production and unplaced shells need
+  `⌘⇧↵`; the command can be edited, and Esc or typing in the terminal cancels.
+- Reid reacts to the command like any other it sees finish.
+
+### Extensions
+
+Each tool is described in a TOML file under `internal/ext/builtin/`, parsed and checked by Go, and sent to the page when
+the window opens. Relay's own tools use the same format an extension will: a table's command prefixes and columns (or,
+for headerless output such as `git branch`, a pattern with capture groups), fields taken from a cell or a regex group,
+and actions as command templates. An extension is a description, not a program: it cannot run code, read files or reach
+the network. Values from output stay untrusted and are only ever substituted as one quoted argument.
+
 ## 3. Connections
 
 A connection is a saved command with named fields. An adapter turns it into an argument list:

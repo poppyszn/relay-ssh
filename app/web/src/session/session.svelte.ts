@@ -3,7 +3,7 @@ import { reid } from "../reid/reid.svelte";
 import { WebglAddon } from "@xterm/addon-webgl";
 import { Terminal } from "@xterm/xterm";
 import { ask, copyText, socketBase, token } from "../control";
-import { count, duration, elapsed } from "../format";
+import { base, count, duration, elapsed } from "../format";
 import { change, fontFamily, isLight, save, settings } from "../settings.svelte";
 import { keysOf } from "../shortcuts.svelte";
 import { dials, prompts, switches } from "./dial";
@@ -12,7 +12,8 @@ import type { TalkFind } from "../agent/find.svelte";
 import { pattern, rangeIn, search, type Match, type Query } from "./find";
 import { draw, rowsAt, type Piece } from "./harvest";
 import { Recorder, type Rec } from "./recorder";
-import type { Chat } from "../assist/assist.svelte";
+import type { Chat, Place } from "../assist/assist.svelte";
+import type { PendingAction, ReadyAction } from "../actions/extension";
 import { flushSync, untrack } from "svelte";
 import { asksPassword, asksRemotely, type Offer } from "../vault";
 import { detect, names, noun, program, type ViewKind } from "../views/detect";
@@ -613,6 +614,7 @@ export class Session {
 
   dispose() {
     this.gone = true;
+    this.actionAnswer?.(false);
     this.chat?.close();
     for (const done of this.ends.values()) done();
     clearInterval(this.tick);
@@ -633,6 +635,7 @@ export class Session {
   private typed(d: string) {
     // Answers the terminal gives by itself, such as its cursor position, are not typing.
     if (!/^\x1b\[[?>\d;]*[Rcn]$/.test(d) && !d.startsWith("\x1b]")) {
+      if (this.pending) this.actionAnswer?.(false); // typing goes to the terminal, as with a password card
       if (this.phase === "connecting") this.needed = true;
       if (this.offer && d.includes("\r")) this.passOver();
       // Answered on Claude Code's own screen: it doesn't say so until what it asked about is done.
@@ -1005,7 +1008,7 @@ export class Session {
         if (p.kind === "command" && p.command === r.command && p.pieces.length) { prevLines = p.pieces.map((x) => x.text).join("\n").split("\n"); break; }
       }
     }
-    showView(r, kind, this.frame, () => this.focus(), put, () => this.gone || !this.views.has(r), this.shown.get(r)?.live?.filter, prevLines);
+    showView(r, kind, this.frame, () => this.focus(), put, () => this.gone || !this.views.has(r), this.shown.get(r)?.live?.filter, prevLines, (a) => void this.runAction(a).catch((e: Error) => this.say(e.message)));
   }
 
   original(r: Rec) {
@@ -1426,6 +1429,54 @@ export class Session {
     this.focus();
     this.follow();
   }
+
+  // --- actions on a row of a table -------------------------------------------------------------------
+
+  pending: PendingAction | undefined = $state.raw();
+  private actionAnswer?: (yes: boolean, command?: string) => void;
+
+  /** Runs a row's action as if typed at the prompt, asking first wherever the approval rules do. */
+  async runAction(a: ReadyAction) {
+    if (this.occupied) return this.say(this.occupied);
+    if (/[\x00-\x08\x0b-\x1f\x7f]/.test(a.command)) return this.say("That command has control characters in it.");
+    let command = a.command;
+    let p = await this.checkAction(command), line = p.line;
+    if (!(p.reads && p.loose && !p.production)) {
+      for (;;) {
+        const asked = p;
+        const reason = p.production ? "Production" : p.reads ? "Only reads, but asks here" : p.why;
+        const yes = await this.askAction({ ...a, command, where: this.actionSpot(p), reason, strict: p.production || p.place === "unknown", warn: p.production });
+        if (!yes.yes) { this.focus(); return; }
+        if (yes.command && yes.command !== command) command = yes.command;
+        const next = await this.checkAction(command);
+        // The tab went elsewhere while the question was open: the answer was about another place.
+        if (next.place === asked.place && next.doing === asked.doing && next.production === asked.production) break;
+        p = next;
+      }
+      line = command; // what the user approved, as shown
+    }
+    if (this.occupied) { this.focus(); return this.say(this.occupied); }
+    if (/\n/.test(line) && !this.term.modes.bracketedPasteMode) { this.focus(); return this.say("This shell takes one line at a time."); }
+    this.put(line);
+    this.focus();
+  }
+  private checkAction(command: string): Promise<Place> {
+    return ask<Place>("assist-check", { tab: this.tab, remote: this.remote || !!this.away || !!this.dialled, conn: this.conn?.id ?? "", command });
+  }
+  private actionSpot(p: Place) {
+    if (p.place === "mac") return `This Mac · ${this.cwd}`;
+    if (p.place === "remote") return `${this.dialled || this.where || base(this.cwd)} · ${this.cwd}`;
+    return `Unknown shell${p.doing ? ` · started by ${p.doing}` : ""}`;
+  }
+  private askAction(a: PendingAction): Promise<{ yes: boolean; command?: string }> {
+    return new Promise((res) => {
+      this.actionAnswer = (yes, command) => { this.actionAnswer = undefined; this.pending = undefined; this.layoutSoon(); res({ yes, command }); };
+      this.pending = a;
+      this.follow();
+      this.layoutSoon();
+    });
+  }
+  answerAction(yes: boolean, command?: string) { this.actionAnswer?.(yes, command); }
 
   /** The selected commands and output, whether or not they are drawn at the moment. */
   selected(prompts = false): string {

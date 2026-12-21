@@ -5,7 +5,8 @@
   import Rows, { type Frame } from "./Rows.svelte";
   import type { Source } from "./source";
   import { sorted, type Table } from "./table";
-  let { table: t, source, frame, leave }: { table: Table; source: Source; frame: Frame; leave: () => void } = $props();
+  import { actionsFor, type ReadyAction } from "../actions/extension";
+  let { table: t, source, frame, leave, command = "", act }: { table: Table; source: Source; frame: Frame; leave: () => void; command?: string; act?: (a: ReadyAction) => void } = $props();
 
   const CAP = 48; // characters; a longer value is cut, and shown whole when it is picked
   let by = $state(-1), down = $state(false), filtering = $state(false), filter = $state("");
@@ -24,6 +25,9 @@
   const tall = $derived(frame.ch + 4);
   const value = (r: number, c: number) => source.lines[t.rows[shown[r]].line].slice(...t.rows[shown[r]].cells[c]);
   const pick = $derived(cell && cell.row < shown.length ? cell : undefined);
+  const acts = $derived(command && pick ? actionsFor(command, t, source, shown[pick.row]) : undefined);
+  const choices = $derived(acts?.actions ?? []);
+  function run(a: ReadyAction) { cell = undefined; said = ""; act?.(a); }
 
   function sort(c: number) {
     // Numbers are usually wanted highest first.
@@ -34,6 +38,12 @@
   const copy = (what: string, text: string) => { void copyText(text); said = what; };
   function onkeydown(e: KeyboardEvent) {
     if (!pick || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (/^[1-9]$/.test(e.key)) {
+      const a = choices[+e.key - 1];
+      if (a) { run(a); e.preventDefault(); e.stopPropagation(); }
+      else if ((e.target as Element).closest(".act")) return;
+      return;
+    }
     const { row: r, col: c } = pick, go = (row: number, col: number) => { cell = { row: Math.min(shown.length - 1, Math.max(0, row)), col: Math.min(t.columns.length - 1, Math.max(0, col)) }; said = ""; if (row !== r) rows.reveal(cell.row); };
     const k = e.key.toLowerCase();
     if (k === "arrowup") go(r - 1, c); else if (k === "arrowdown") go(r + 1, c); else if (k === "arrowleft") go(r, c - 1); else if (k === "arrowright") go(r, c + 1);
@@ -88,9 +98,16 @@
   {/if}
   {#each t.after as i (i)}<div class="note">{source.lines[i]}</div>{/each}
   {#if pick}
-    <div class="cell float" role="status">
+    <div class="cell float" role="region" aria-label="Picked cell">
       <div class="ui">{t.columns[pick.col].name}{pick.col ? ` · ${value(pick.row, 0)}` : ""}</div>
       <div class="whole">{value(pick.row, pick.col) || "(empty)"}</div>
+      {#if choices.length && acts}
+        <div class="row-acts" role="group" aria-label="Actions for {acts.subject || 'this row'}">
+          {#each choices as a, i (a.name)}
+            <button class="b act" title={a.why} onclick={() => run(a)}><b>{i + 1}</b>{a.name}</button>
+          {/each}
+        </div>
+      {/if}
       <div class="ui keys"><span><b>C</b> copy cell</span><span><b>R</b> copy row</span><span><b>K</b> copy column</span><span class="said">{said}</span><span>Esc to close</span></div>
     </div>
   {/if}
@@ -117,6 +134,10 @@
   .none b { font-weight: 500; color: var(--text); }
   .cell { margin-top: 8px; max-width: 760px; padding: 10px 14px; animation: none; }
   .whole { color: var(--text); white-space: pre-wrap; word-break: break-all; margin: 6px 0 8px; max-height: 200px; overflow-y: auto; user-select: text; }
+  .row-acts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  .act { padding: 4px 8px; border-color: var(--line); font-weight: 400; gap: 6px; }
+  .act b { font: 400 calc(12px * var(--k)) / 1 var(--mono); color: var(--muted); }
+  .act:hover { border-color: var(--outline); }
   .keys { display: flex; gap: 16px; font-family: var(--ui); letter-spacing: 0; }
   .keys b { color: var(--text); font-weight: 500; }
   .cell > .ui { font-family: var(--ui); letter-spacing: 0; }

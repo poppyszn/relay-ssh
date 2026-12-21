@@ -1,0 +1,40 @@
+# Git: what can be done with a branch in `git branch` output.
+id = "git"
+name = "Git"
+
+[[tables]]
+commands = ["git branch"]
+
+[tables.reader]
+# `git branch` prints no header, so each row is matched by a pattern instead of read as aligned columns.
+# Groups 3, 5 and 7 only hold the spacing around the values; `groups` picks the captures that become columns.
+pattern = '^([*+]?)\s+(\S+)(\s+([0-9a-f]{4,64})(\s+\[([^\]]+)\])?(\s+(.*))?)?$'
+columns = ["Current", "Branch", "Commit", "Upstream", "Subject"]
+groups = [1, 2, 4, 6, 8]
+
+[tables.fields]
+branch = ["Branch"]
+current = ["Current"]
+
+[[actions]]
+name = "Switch"
+why = "Switches to the branch"
+command = "git switch {branch}"
+# Hidden on the branch that is already current.
+unless = "current"
+
+[[actions]]
+name = "Log"
+why = "Shows the branch's last 20 commits"
+command = "git log --oneline -20 {branch}"
+
+[[actions]]
+name = "Diff"
+why = "Shows what differs from the branch"
+command = "git diff {branch}..."
+
+[[actions]]
+name = "Merge"
+why = "Merges the branch into this one"
+command = "git merge {branch}"
+unless = "current"

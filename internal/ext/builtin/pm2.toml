@@ -1,0 +1,34 @@
+# pm2: what can be done with a process in the `pm2 list` table.
+id = "pm2"
+name = "pm2"
+
+[[tables]]
+commands = ["pm2 list", "pm2 ls", "pm2 status"]
+
+[tables.fields]
+process = ["name", "id"]
+
+[[actions]]
+name = "Logs"
+why = "Shows the last 200 lines of its logs"
+command = "pm2 logs {process} --lines 200 --nostream"
+
+[[actions]]
+name = "Restart"
+why = "Restarts the process"
+command = "pm2 restart {process}"
+
+[[actions]]
+name = "Stop"
+why = "Stops the process"
+command = "pm2 stop {process}"
+
+[[actions]]
+name = "Start"
+why = "Starts the process"
+command = "pm2 start {process}"
+
+[[actions]]
+name = "Describe"
+why = "Shows the process's details"
+command = "pm2 describe {process}"

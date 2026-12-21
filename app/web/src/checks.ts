@@ -1339,6 +1339,126 @@ EOF`);
     await exec(s, "rm -f /tmp/relay-assist");
   },
 
+  async act() {
+    const s = await fresh();
+    const until = async (what: string, ok: () => unknown, ms = 6000) => { for (const end = Date.now() + ms; !ok(); await sleep(15)) must(Date.now() < end, `never: ${what}`); };
+    const pickRow = async (view: Element, row: number) => {
+      const cell = view.querySelector<HTMLElement>(`.tr[data-i="${row}"] [role=gridcell]`)!;
+      must(cell, `row ${row} exists`);
+      cell.click();
+      await sleep(30);
+      return view.querySelector<HTMLElement>(".cell")!;
+    };
+    const labels = (card: HTMLElement) => [...card.querySelectorAll<HTMLElement>(".row-acts .act")].map((b) => b.textContent!.replace(/^\d/, ""));
+    const key = (k: string, init: KeyboardEventInit = {}) => {
+      const at = document.activeElement && document.activeElement !== document.body ? document.activeElement : document.querySelector<HTMLElement>(".session:not([hidden]) .table")!;
+      at.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true, ...init }));
+    };
+
+    // The tools are stand-ins on PATH, so read-only actions (which bypass functions) still reach them.
+    const dir = "/tmp/relay-checks-act-bin";
+    const tools: Record<string, string[]> = {
+      docker: [
+        `if [ "$1" = ps ]; then`,
+        `echo "CONTAINER ID   IMAGE   COMMAND   CREATED   STATUS   PORTS    NAMES"`,
+        `echo "abc123         nginx   nginx     2h ago    Up 2h    80/tcp   web"`,
+        `echo "def456         redis   redis     1h ago    Up 1h    90/tcp   cache"`,
+        `else echo "ran $*"; fi`,
+      ],
+      git: [
+        `if [ "$1" = branch ]; then`,
+        `echo "* main 9f6ebff [origin/main] first"`,
+        `echo "  feat a95f2bb [origin/feat] second"`,
+        `else echo "ran $*"; fi`,
+      ],
+      pm2: [
+        `if [ "$1" = list ]; then`,
+        `echo "┌────┬──────┬─────────┬────────┐"`,
+        `echo "│ id │ name │ version │ status │"`,
+        `echo "├────┼──────┼─────────┼────────┤"`,
+        `echo "│ 0  │ api  │ 1.0.0   │ online │"`,
+        `echo "│ 1  │ jobs │ 2.0.0   │ stopped │"`,
+        `echo "└────┴──────┴─────────┴────────┘"`,
+        `else echo "ran $*"; fi`,
+      ],
+      lsof: [
+        `if [ "$1" = "-nP" ]; then echo "ran $*"; else`,
+        `echo "COMMAND PID USER FD  TYPE DEVICE SIZE/OFF NODE NAME"`,
+        `echo "node    123 me   20u IPv4 0x1    0t0      TCP  *:3000 (LISTEN)"`,
+        `echo "node    124 me   21u IPv4 0x2    0t0      TCP  *:8080 (LISTEN)"`,
+        `fi`,
+      ],
+    };
+    await exec(s, `rm -rf ${dir} && mkdir -p ${dir}`);
+    for (const [name, lines] of Object.entries(tools)) {
+      const body = ["#!/bin/sh", ...lines].map((l) => `'${l.replace(/'/g, `'\\''`)}'`).join(" ");
+      await exec(s, `printf '%s\\n' ${body} > ${dir}/${name} && chmod +x ${dir}/${name}`);
+    }
+    // After the stand-ins exist, so the prompt's own `git` call caches the stand-in too.
+    await exec(s, `export PATH="${dir}:$PATH" && hash -r`);
+
+    // Docker: a row's actions come from its extension file; logs run straight away by the approval rules.
+    const ps = await exec(s, "docker ps");
+    await until("docker table view", () => s.shown.get(ps)?.kind === "table");
+    const dv = el(s, ps).el;
+    let card = await pickRow(dv, 0);
+    same(labels(card), ["Logs", "Restart", "Stop", "Shell"], "docker actions");
+    key("1");
+    await until("logs ran without asking", () => s.recs.some((r) => r.command.startsWith("command docker logs")));
+    const logs = s.recs.findLast((r) => r.command.startsWith("command docker logs"))!;
+    same([logs.command, text(logs), !!s.pending], ["command docker logs --tail 200 web", "ran logs --tail 200 web", false], "logs action");
+
+    // A risky action shows its exact command, asks first, and Esc cancels it.
+    const before = s.recs.length;
+    card = await pickRow(dv, 0);
+    key("2");
+    await until("restart asks first", () => !!s.pending);
+    must(!s.recs.slice(before).some((r) => r.command.includes("docker restart")), "restart ran before the answer");
+    const asks = $(".panel .card");
+    must(asks && /Needs approval · Not recognised as read-only/.test(asks.textContent!) && asks.textContent!.includes("docker restart 'web'"), `the question: ${asks?.textContent}`);
+    await sleep(650);
+    key("Escape");
+    await until("restart cancelled", () => !s.pending);
+    await sleep(100);
+    must(!s.recs.slice(before).some((r) => r.command.includes("docker restart")), "cancelled restart ran");
+
+    // Approving runs the command where it can be seen, and it becomes an ordinary block.
+    card = await pickRow(dv, 0);
+    key("2");
+    await until("restart asks again", () => !!s.pending);
+    await sleep(650);
+    key("Enter", { metaKey: true });
+    await until("restart ran", () => s.recs.some((r) => r.command === "docker restart 'web'"));
+    same(text(s.recs.findLast((r) => r.command === "docker restart 'web'")!), "ran restart web", "restart output");
+
+    // Git reads `git branch` without a header; the current branch hides Switch and Merge.
+    const gb = await exec(s, "git branch -vv");
+    await until("git branch table", () => s.shown.get(gb)?.kind === "table");
+    const gv = el(s, gb).el;
+    const l0 = labels(await pickRow(gv, 0)), l1 = labels(await pickRow(gv, 1));
+    same([l0, l1], [["Log", "Diff"], ["Switch", "Log", "Diff", "Merge"]], "git actions");
+    key("2");
+    await until("git log asks", () => !!s.pending && s.pending!.command === "git log --oneline -20 'feat'");
+    await sleep(650);
+    key("Escape");
+    await until("git log cancelled", () => !s.pending);
+
+    // pm2 and lsof rows carry their own actions too; lsof shows only the port actions when it has no pid.
+    const pl = await exec(s, "pm2 list");
+    await until("pm2 table", () => s.shown.get(pl)?.kind === "table");
+    same(labels(await pickRow(el(s, pl).el, 0)), ["Logs", "Restart", "Stop", "Start", "Describe"], "pm2 actions");
+    const lo = await exec(s, "lsof -i");
+    await until("lsof table", () => s.shown.get(lo)?.kind === "table");
+    const lv = el(s, lo).el;
+    same(labels(await pickRow(lv, 0)), ["Who's using it", "Process details", "Stop process"], "lsof actions");
+    key("1");
+    await until("port lookup ran", () => s.recs.some((r) => r.command.startsWith("command lsof -nP")));
+    must(s.recs.some((r) => r.command === "command lsof -nP -i :3000"), "the port action command");
+    await exec(s, `rm -rf ${dir}`);
+    app.close(s, true);
+    return "actions";
+  },
+
   async read() {
     const s = await fresh();
     const r = await exec(s, `sh -c "printf '✓ auth/login.spec (12ms)\\n✓ auth/token.spec (8ms)\\n✗ billing/charge.spec (45ms)\\n  at chargeCard (billing/charge.ts:88:4)\\n2 passed, 1 failed in 65ms\\n'; exit 1"`);

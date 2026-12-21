@@ -18,6 +18,7 @@ import (
 	"github.com/poppyszn/relay-ssh/internal/backup"
 	"github.com/poppyszn/relay-ssh/internal/config"
 	"github.com/poppyszn/relay-ssh/internal/connections"
+	"github.com/poppyszn/relay-ssh/internal/ext"
 	"github.com/poppyszn/relay-ssh/internal/paths"
 	"github.com/poppyszn/relay-ssh/internal/sshconfig"
 	"github.com/poppyszn/relay-ssh/internal/term"
@@ -88,6 +89,8 @@ func (c *core) handle(kind string, body json.RawMessage) (any, error) {
 		return c.backups(kind, body)
 	case "assist-send", "assist-stop", "assist-answer", "assist-check", "assist-found", "assist-models":
 		return c.assist(kind, body)
+	case "extensions":
+		return ext.Builtins()
 	case "prefs":
 		return nil, c.prefs(body)
 	case "agent-open", "agent-line", "agent-close":

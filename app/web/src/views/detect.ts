@@ -2,6 +2,7 @@
 // the first 200 lines. A wrong guess is worse than none: when in doubt, the original stays.
 import { finish } from "./source";
 import { table } from "./table";
+import { extensionTable } from "../actions/extension";
 import { head } from "./log";
 import { looksLikeTerraform } from "./terraform";
 import { looksReadable, type ScreenMotion } from "./read/read";
@@ -62,6 +63,9 @@ export function detect(command: string, lines: string[], dropped = 0, exitCode =
   if (looksLikeTerraform(last, sample, /^(terraform|tofu|terragrunt)$/.test(name))) return { kind: "terraform", sure: true };
 
   if (md === false) return { kind: "markdown", sure: false };
+
+  // Headerless tables an extension knows how to read (such as `git branch`).
+  if (extensionTable(command, sample)) return { kind: "table", sure: true };
 
   const t = finish(table(sample));
   if (t) {

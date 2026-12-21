@@ -1,0 +1,39 @@
+# Ports: what can be done with a row in lsof, netstat and ss listings.
+id = "ports"
+name = "Ports"
+
+[[tables]]
+commands = ["lsof"]
+
+[tables.fields]
+# The first captured group is the value. The last group is the delimiter, and is ignored.
+port = { column = "NAME", pattern = '^\S*?[:.]([0-9]{1,5})( |->|$)' }
+pid = ["PID"]
+
+[[tables]]
+commands = ["netstat"]
+
+[tables.fields]
+port = { column = "Local Address", pattern = '^\S*?[:.]([0-9]{1,5})( |->|$)' }
+
+[[tables]]
+commands = ["ss"]
+
+[tables.fields]
+port = { column = "Local Address:Port", pattern = '^\S*?[:.]([0-9]{1,5})( |->|$)' }
+pid = { column = "Process", pattern = 'pid=([0-9]+)' }
+
+[[actions]]
+name = "Who's using it"
+why = "Lists the processes using the port"
+command = "lsof -nP -i :{port}"
+
+[[actions]]
+name = "Process details"
+why = "Shows the process behind the port"
+command = "ps -p {pid} -o pid,ppid,user,command"
+
+[[actions]]
+name = "Stop process"
+why = "Stops the process listening on the port"
+command = "kill {pid}"
