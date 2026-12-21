@@ -3,7 +3,8 @@
 Relay is a terminal that shows command output in a readable form, with an assistant, connections and a
 password vault in one sidebar. It starts, remembers and signs in to the tools you already use. It does not
 replace them. How it works is in
-[docs/design.md](docs/design.md), and what comes next in [docs/roadmap.md](docs/roadmap.md).
+[docs/design.md](docs/design.md), and what comes next in [docs/roadmap.md](docs/roadmap.md). **Read
+[docs/design-language.md](docs/design-language.md) before changing anything the user sees.**
 
 The app before this one, and its CLI, are whole on the `legacy` branch. Code comes back only when a build step needs it,
 one piece at a time, with its tests and after a review. `git show legacy:<path>` reads it.

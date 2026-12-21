@@ -33,7 +33,7 @@ or whatever the system uses.
 
 ## Capabilities and Constraints
 
-What Relay does is in the README, and its rules are in CLAUDE.md. Words to use: "connection" (not "host" or "server
+What Relay does is in the README, its rules are in CLAUDE.md, and its look in docs/design-language.md. Words to use: "connection" (not "host" or "server
 profile"), "block", "view", "original", "vault", "jump host", "port forward", "assistant".
 
 ## Brand Commitments

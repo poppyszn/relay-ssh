@@ -27,9 +27,7 @@ make run                              # build the app and open it
 - **Run the checks and read their output:** `make check`, and `make checks` for what you touched.
 - **Write atomically** where a half-written file could lock someone out of their hosts: a temporary file, then rename.
 - **Use conventional commits** (`feat:`, `fix:`, `refactor:`, `docs:`, `test:`, `chore:`), one logical change each.
-- **For the interface:** one accent, used for
-  focus and selection; text of 12 px or more; every control works from the keyboard; nothing appears from nowhere, and
-  "Reduced motion" is respected. Add a screenshot.
+- **For the interface:** follow [docs/design-language.md](docs/design-language.md) and add a screenshot.
 
 ## Reporting bugs and ideas
 
