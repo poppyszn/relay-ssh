@@ -106,7 +106,7 @@ export class Session {
   cw = $state(8); ch = $state(20); cols = $state(80);
   shown = new Map<Rec, Shown>(); // commands drawn as a table, a log or a tree
   guesses = new Map<Rec, Guess>();
-  menu: { r: Rec; right: number; top: number } | undefined = $state.raw();
+  menu: { r: Rec; right: number; top: number; above: number } | undefined = $state.raw();
   last = { handoverMs: 0 };
   onReady?: () => void; onFinish?: (r: Rec) => void; // for the checks
   onTick?: () => void;
@@ -1347,7 +1347,7 @@ export class Session {
       return b;
     };
     if (s) {
-      add(`${names[s.kind]} ▾`, "", (b) => { const a = b.getBoundingClientRect(); this.menu = this.menu ? undefined : { r, right: innerWidth - a.right, top: a.bottom + 6 }; }).className = "now";
+      add(`${names[s.kind]} ▾`, "", (b) => { const a = b.getBoundingClientRect(); this.menu = this.menu ? undefined : { r, right: innerWidth - a.right, top: a.bottom + 6, above: a.top - 6 }; }).className = "now";
       add("Original", keysOf("view"), () => this.toggleView(r));
       if (s.kind !== "agent") add(s.kind === "table" || s.kind === "log" || s.kind === "terraform" || s.kind === "plan" ? "Filter" : "Search", "", () => s.part.search());
     } else if (g) add(names[g.kind], keysOf("view"), () => this.toggleView(r));

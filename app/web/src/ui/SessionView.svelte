@@ -167,7 +167,7 @@
     {@const r = s.menu.r}
     {@const now = s.shown.get(r)?.kind}
     {@const pick = (run: () => void) => { run(); s.menu = undefined; s.focus(); }}
-    <div {@attach menu} class="views float" role="menu" tabindex="-1" style:right="{s.menu.right}px" style:top="{s.menu.top}px" onkeydown={(ev) => { ev.stopPropagation(); if (ev.key === "Escape") pick(() => {}); }}>
+    <div {@attach menu} {@attach (el) => { const b = el.getBoundingClientRect(), m = s.menu!; if (b.bottom > innerHeight - 8 && m.above - b.height > 8) el.style.top = `${m.above - b.height + (m.top - b.top)}px`; }} class="views float" role="menu" tabindex="-1" style:right="{s.menu.right}px" style:top="{s.menu.top}px" onkeydown={(ev) => { ev.stopPropagation(); if (ev.key === "Escape") pick(() => {}); }}>
       <button role="menuitem" {@attach (b) => b.focus()} onclick={() => pick(() => s.original(r))}>Show original this time <kbd>{keysOf("view")}</kbd></button>
       <button role="menuitem" onclick={() => pick(() => s.alwaysOriginal(r))}>Always show original for {program(r.command)}</button>
       {#each (Object.keys(names) as ViewKind[]).filter((k) => k !== now && (k !== "agent" || s.talks.has(r))) as k (k)}
