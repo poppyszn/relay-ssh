@@ -37,8 +37,11 @@ export class Chat {
   working = $state(false);
   running: { command: string; since: number; how: string; where: string } | undefined = $state.raw();
   shares: Shares = $state({ ...settings.share });
+  askTab: Session | undefined = $state.raw(); // which tab the current question or running command belongs to
   about: Rec | undefined = $state.raw(); // the command the next message is about, instead of the newest
+  aboutTab?: Session;
   explainFor: Rec | undefined = $state.raw(); // the failed command being explained, until the next message
+  explainTab?: Session;
   place: Place | undefined = $state.raw();
   text = $state(""); // being written
   waits = $state(""); // sent while the last one was still being answered
@@ -47,11 +50,19 @@ export class Chat {
   private round = 0; // counts up when the user stops it, so nothing that was on its way goes on
   private queue: Promise<unknown> = Promise.resolve();
   private known = new Set<Rec>(); // commands it has seen already
+  runningTab?: Session;
 
-  constructor(public tab: Session) {}
+  constructor(private fallback: Session) {}
 
+  /** The tab in front; tools act there unless told another tab. */
+  get tab(): Session {
+    const s = app.current;
+    if (s) this.fallback = s;
+    return s ?? this.fallback;
+  }
+  private nameOf(s: Session) { return s.dialled || s.where || base(s.cwd); }
   get who() { return agents[this.agent].name; }
-  get name() { const s = this.tab; return s.dialled || s.where || base(s.cwd); }
+  get name() { return this.nameOf(this.tab); }
   private put(...more: Item[]) { this.items = [...this.items, ...more]; }
   private did(title: string, note: string, more: Partial<Did> = {}): number {
     const k = key();
@@ -65,29 +76,32 @@ export class Chat {
   async send(text: string, explaining = false): Promise<void> {
     if (!text.trim() || !settings.connected[this.agent]) return;
     if (this.working) { this.waits = this.waits ? `${this.waits}\n${text}` : text; return; }
-    if (!explaining) this.explainFor = undefined;
+    if (!explaining) { this.explainFor = undefined; this.explainTab = undefined; }
+    const s = this.tab, around = this.aboutTab ?? s;
     this.put({ kind: "you", text, at: Date.now() });
     this.working = true;
-    const about = this.about ?? this.newest, seen = this.seen(about);
+    const about = this.about ?? this.newestOf(around), seen = this.seen(about, around);
     if (about && seen.last && !seen.last.running && this.known.has(about)) seen.last.text = "[you have seen this output]";
     const message = `${context(seen, this.shares)}\n\n${text}`;
     if (about && this.shares.last) this.known.add(about);
-    this.about = undefined;
+    this.about = undefined; this.aboutTab = undefined;
     try { await ask("assist-send", { chat: this.id, agent: this.agent, session: this.session, resume: this.begun, model: settings.model[this.agent], text: message }); }
     catch (e) { this.working = false; this.put({ kind: "note", bad: true, title: "The message wasn't sent.", text: (e as Error).message, again: text }); }
   }
 
   /** Asks why a command failed, with the cause and one command that fixes it. */
-  explain(r: Rec) {
+  explain(r: Rec, s: Session = this.tab) {
     this.explainFor = r;
+    this.explainTab = s;
     this.about = r;
+    this.aboutTab = s;
     return this.send("Why did this fail? Explain the cause in one or two short sentences, then give one command that fixes it in a single ```sh code block. Don't run anything.", true);
   }
   /** Runs a suggested fix in the tab, under the same approval rules as any assistant command. */
   async runFix(command: string) {
     const line = command.trim();
     if (!line) return;
-    await this.run(line, "A fix suggested for the failed command", () => true);
+    await this.run(line, "A fix suggested for the failed command", () => true, this.explainTab);
   }
 
   hear(e: Event) {
@@ -132,61 +146,98 @@ export class Chat {
   stop() {
     if (!this.working) return;
     const ran = this.running;
-    if (ran) this.tab.send("\x03");
+    if (ran) (this.runningTab ?? this.tab).send("\x03");
     this.halt();
     this.put({ kind: "note", title: `You stopped ${this.who} at ${clock()}`, text: `${ran ? "The command was cancelled with ⌃C. " : ""}Nothing else runs until you send a message.` });
   }
   takeOver() {
-    if (!this.working) return this.tab.focus();
+    const s = this.askTab ?? this.runningTab ?? this.tab;
+    if (!this.working) return s.focus();
     const command = this.ask?.command;
     this.halt();
-    if (command && !this.tab.occupied) this.tab.insert(command);
+    if (command && !s.occupied) s.insert(command);
     this.put({ kind: "note", title: `You took over at ${clock()}`, text: `${command ? "The proposed command is in your prompt, unchanged. " : this.running ? "The command goes on. " : ""}${this.who} is paused and won't run anything until you send a message.` });
-    this.tab.focus();
+    s.focus();
+  }
+  /** A tab closed: stop referring to it in the conversation. */
+  tabClosed(s: Session) {
+    if (this.runningTab === s) this.runningTab = undefined;
+    if (this.askTab === s && this.ask?.command) this.ask.answer({ yes: false });
+    if (this.explainTab === s) { this.explainFor = undefined; this.explainTab = undefined; }
+    if (this.aboutTab === s) { this.about = undefined; this.aboutTab = undefined; }
+    if (this.fallback === s && app.current) this.fallback = app.current;
   }
   /** Another agent takes over with a conversation of its own: it knows nothing of this one. */
   use(agent: Helper) { if (agent === this.agent) return; this.clear(); this.agent = agent; }
-  clear() { this.halt(); this.items = []; this.begun = false; this.session = crypto.randomUUID(); this.known.clear(); this.shares = { ...settings.share }; this.about = undefined; this.explainFor = undefined; }
+  clear() { this.halt(); this.items = []; this.begun = false; this.session = crypto.randomUUID(); this.known.clear(); this.shares = { ...settings.share }; this.about = undefined; this.aboutTab = undefined; this.explainFor = undefined; this.explainTab = undefined; this.place = undefined; }
   close() { if (this.working) this.halt(); }
 
   // --- what it sees ----------------------------------------------------------------------------------------
 
-  private get commands() { return this.tab.recs.filter((r) => r.kind === "command" || r.kind === "login"); }
-  get newest(): Rec | undefined { const c = this.tab.recorder?.cur; return c && this.tab.recorder.running ? c : this.commands.at(-1); }
-  private look(r: Rec): Seen {
-    const running = r === this.tab.recorder.cur;
+  private commandsIn(s: Session) { return s.recs.filter((r) => r.kind === "command" || r.kind === "login"); }
+  private newestOf(s: Session): Rec | undefined { const c = s.recorder?.cur; return c && s.recorder.running ? c : this.commandsIn(s).at(-1); }
+  get newest(): Rec | undefined { return this.newestOf(this.tab); }
+  private look(r: Rec, s: Session): Seen {
+    const running = r === s.recorder?.cur;
     return { command: r.command || "(output)", where: [r.user, r.host, r.cwd].filter(Boolean).join(" "), running, exitCode: r.exitCode, seconds: Math.round((running ? Date.now() - r.startedAt : r.duration) / 100) / 10,
-      text: running ? this.tab.liveText(300) : r.pieces.map((p) => p.text).join("\n") };
+      text: running ? s.liveText(300) : r.pieces.map((p) => p.text).join("\n") };
   }
-  private seen(about = this.newest) {
-    const s = this.tab, where = { mac: "on this Mac", remote: "on another machine", unknown: "in a shell Relay can't place" }[this.place?.place ?? (s.remote || s.where || s.dialled ? "remote" : "mac")];
-    return { name: this.name, place: where, folder: s.cwd, doing: s.phase === "ended" ? "the session has ended" : s.running ? `running ${s.command}` : "", last: about && this.look(about), earlier: this.commands.filter((r) => r !== about).slice(-8).map((r) => this.look(r)) };
+  private seen(about: Rec | undefined = this.newest, s: Session = this.tab) {
+    const place = s === this.tab && this.place ? this.place.place : s.remote || s.where || s.dialled ? "remote" : "mac";
+    const where = { mac: "on this Mac", remote: "on another machine", unknown: "in a shell Relay can't place" }[place];
+    const doing = s.phase === "ended" ? "the session has ended" : s.running ? `running ${s.command}` : "";
+    const tabs = app.tabs.map((t, i) => ({ index: i + 1, current: t === s, name: this.nameOf(t), folder: t.cwd, doing: t.phase === "ended" ? "the session has ended" : t.running ? `running ${t.command}` : "" }));
+    return { name: this.nameOf(s), place: where, folder: s.cwd, doing, last: about && this.look(about, s), earlier: this.commandsIn(s).filter((r) => r !== about).slice(-8).map((r) => this.look(r, s)), tabs };
   }
   /** Where a command would run, and what Go makes of it. */
-  async check(command = ""): Promise<Place> {
-    const s = this.tab;
-    const p = await ask<Place>("assist-check", { tab: s.tab, remote: s.remote || !!s.away || !!s.dialled, conn: s.conn?.id ?? "", command });
-    return (this.place = p);
+  private async lookup(command: string, s: Session): Promise<Place> {
+    return ask<Place>("assist-check", { tab: s.tab, remote: s.remote || !!s.away || !!s.dialled, conn: s.conn?.id ?? "", command });
   }
-  private spot(p: Place) {
-    if (p.place === "mac") return `This Mac · ${this.tab.cwd}`;
-    if (p.place === "remote") return `${this.name} · ${this.tab.cwd}`;
+  async check(command = ""): Promise<Place> {
+    return (this.place = await this.lookup(command, this.tab));
+  }
+  private spot(p: Place, s: Session = this.tab) {
+    if (p.place === "mac") return `This Mac · ${s.cwd}`;
+    if (p.place === "remote") return `${this.nameOf(s)} · ${s.cwd}`;
     return `Unknown shell${p.doing ? ` · started by ${p.doing}` : ""}`;
+  }
+  /** Resolves a tab by number, saved connection name, alias or host; empty is the tab in front. */
+  private target(input?: string | number | Session): Session {
+    const cur = this.tab;
+    if (input && typeof input === "object") return app.tabs.includes(input) ? input : cur;
+    const raw = typeof input === "number" ? String(input) : String(input ?? "").trim();
+    if (!raw || /^(current|this|here|active)$/i.test(raw)) return cur;
+    const numbered = /^tab\s*(\d+)$/i.exec(raw) ?? /^(\d+)$/.exec(raw);
+    if (numbered) {
+      const hit = app.tabs[+numbered[1] - 1];
+      if (hit) return hit;
+      throw new Error(`There is no tab ${numbered[1]}; ${app.tabs.length} ${app.tabs.length === 1 ? "tab is" : "tabs are"} open.`);
+    }
+    const q = raw.toLowerCase();
+    const hits = app.tabs.filter((t) => {
+      const names = [t.conn?.name, t.conn?.alias, t.conn?.id, t.conn?.host, t.conn?.folder, t.conn?.folder && t.conn.name ? `${t.conn.folder}/${t.conn.name}` : "", t.name, t.where, t.away, t.target.kind === "host" ? t.target.host : "", t.tab, base(t.cwd)].filter(Boolean) as string[];
+      return names.some((x) => x.toLowerCase() === q) || (q.length >= 3 && names.some((x) => x.toLowerCase().includes(q)));
+    });
+    if (hits.length === 1) return hits[0];
+    if (!hits.length) throw new Error(`No open tab matches “${raw}”. Open tabs: ${app.tabs.map((t, i) => `${i + 1}. ${this.nameOf(t)}`).join(", ")}.`);
+    throw new Error(`“${raw}” matches more than one tab: ${hits.map((t) => `tab ${app.tabs.indexOf(t) + 1} (${this.nameOf(t)})`).join(", ")}. Use its number.`);
   }
 
   // --- what it may do --------------------------------------------------------------------------------------
 
-  private approve(a: Omit<Ask, "answer" | "about"> & { about?: string }): Promise<Yes> {
+  private approve(a: Omit<Ask, "answer" | "about"> & { about?: string }, tab: Session = this.tab): Promise<Yes> {
     return new Promise((res) => {
-      this.ask = { about: "", ...a, answer: (v) => { this.ask = undefined; res(v); } };
-      if (app.current !== this.tab || !app.sidebar || app.side !== "assistant") app.current?.say(`${this.who} needs your OK${app.current === this.tab ? "" : ` in ${this.name}`}`);
+      this.askTab = tab;
+      this.ask = { about: "", ...a, answer: (v) => { this.ask = undefined; this.askTab = undefined; res(v); } };
+      if (app.current !== tab || !app.sidebar || app.side !== "assistant") app.current?.say(`${this.who} needs your OK${app.current === tab ? "" : ` in ${this.nameOf(tab)}`}`);
     });
   }
 
   private async perform(tool: string, input: Record<string, any>, still: () => boolean): Promise<Result> {
     switch (tool) {
-      case "run_command": return this.run(String(input.command ?? "").trim(), String(input.reason ?? ""), still);
-      case "read_session": return this.read(Math.min(20, Math.max(1, +input.commands || 1)));
+      case "run_command": return this.run(String(input.command ?? "").trim(), String(input.reason ?? ""), still, input.tab);
+      case "read_session": return this.read(Math.min(20, Math.max(1, +input.commands || 1)), input.tab);
+      case "list_tabs": return { text: JSON.stringify(app.tabs.map((t, i) => ({ tab: i + 1, current: t === this.tab, ...(this.shares.host ? { name: this.nameOf(t), folder: t.cwd, doing: t.phase === "ended" ? "the session has ended" : t.running ? `running ${t.command}` : "" } : {}) }))) };
       case "list_connections": return { text: JSON.stringify(app.connections.map(shownConnection)) };
       case "open_connection": return this.open(String(input.name ?? ""), still);
       case "save_connection": return this.save(input);
@@ -205,36 +256,39 @@ export class Chat {
     return no("Relay has no such tool.");
   }
 
-  private async read(n: number): Promise<Result> {
-    const all = this.commands, cur = this.tab.recorder.cur;
-    if (cur && this.tab.recorder.running) all.push(cur);
-    const want = all.slice(-n), own = (r: Rec) => this.known.has(r) || this.tab.by.has(r);
+  private async read(n: number, tab?: string | number | Session): Promise<Result> {
+    let s: Session;
+    try { s = this.target(tab); } catch (e) { return no((e as Error).message); }
+    const all = this.commandsIn(s), cur = s.recorder?.cur;
+    if (cur && s.recorder.running) all.push(cur);
+    const want = all.slice(-n), own = (r: Rec) => this.known.has(r) || s.by.has(r);
     const hidden = want.filter((r) => !own(r) && !(r === want.at(-1) ? this.shares.last : this.shares.earlier));
     if (hidden.length) {
-      const a = await this.approve({ why: "Not shared so far", where: this.name, command: undefined, changes: hidden.map((r) => ["Reads", "", r.command || "output"]), action: "Share", strict: false, warn: false });
+      const a = await this.approve({ why: "Not shared so far", where: this.nameOf(s), command: undefined, changes: hidden.map((r) => ["Reads", "", r.command || "output"]), action: "Share", strict: false, warn: false }, s);
       if (!a.yes) return no("The user doesn't share that.");
       this.shares.last = true;
       if (hidden.length > 1 || hidden[0] !== want.at(-1)) this.shares.earlier = true;
     }
     for (const r of want) this.known.add(r);
-    this.did(`Read ${want.length === 1 ? "the last command" : `${want.length} commands`}`, "");
-    const t = this.seen();
-    return { text: [this.shares.host ? `${t.name}, ${t.place}, in ${t.folder}. ${t.doing || "Waiting at its prompt"}.` : "", ...want.map((r) => told(this.look(r), Math.max(2500, 24_000 / want.length)))].filter(Boolean).join("\n\n") || "Nothing has been run in this tab yet." };
+    this.did(`Read ${want.length === 1 ? "the last command" : `${want.length} commands`}${s === this.tab ? "" : ` in ${this.nameOf(s)}`}`, "");
+    const t = this.seen(this.newestOf(s), s);
+    return { text: [this.shares.host ? `${t.name}, ${t.place}, in ${t.folder}. ${t.doing || "Waiting at its prompt"}.` : "", ...want.map((r) => told(this.look(r, s), Math.max(2500, 24_000 / want.length)))].filter(Boolean).join("\n\n") || "Nothing has been run in this tab yet." };
   }
 
-  private async run(command: string, reason: string, still: () => boolean): Promise<Result> {
-    const s = this.tab;
+  private async run(command: string, reason: string, still: () => boolean, tab?: string | number | Session): Promise<Result> {
+    let s: Session;
+    try { s = this.target(tab); } catch (e) { return no((e as Error).message); }
     if (!command) return no("There is no command.");
     if (/[\x00-\x08\x0b-\x1f\x7f]/.test(command)) return no("The command has control characters in it.");
-    let p = await this.check(command), how = "read-only, ran without asking", line = p.line;
+    let p = await this.lookup(command, s), how = "read-only, ran without asking", line = p.line;
     if (s.occupied) return no(s.occupied);
     if (!(p.reads && p.loose && !p.production) || (p.place === "mac" && settings.readAsk)) {
       for (;;) {
         const asked = p;
-        const a = await this.approve({ why: p.production ? "Production" : p.reads ? "Only reads, but asks here" : p.why, where: this.spot(p), about: reason, command, action: "Run", strict: p.production || p.place === "unknown", warn: p.production });
-        if (!a.yes) { if (still()) this.did(`Didn't run ${command}`, `rejected by you at ${clock()}`, { state: "failed" }); return no(`${REJECTED} Nothing was run.`); }
+        const a = await this.approve({ why: p.production ? "Production" : p.reads ? "Only reads, but asks here" : p.why, where: this.spot(p, s), about: reason, command, action: "Run", strict: p.production || p.place === "unknown", warn: p.production }, s);
+        if (!a.yes) { if (still()) this.did(`Didn't run ${command}${s === this.tab ? "" : ` in ${this.nameOf(s)}`}`, `rejected by you at ${clock()}`, { state: "failed" }); return no(`${REJECTED} Nothing was run.`); }
         if (a.command && a.command !== command) { reason = "Edited by the user."; command = a.command; }
-        p = await this.check(command);
+        p = await this.lookup(command, s);
         // The tab went somewhere else while the question was open: the answer was about another place.
         if (p.place === asked.place && p.doing === asked.doing && p.production === asked.production) break;
       }
@@ -245,9 +299,11 @@ export class Chat {
     if (s.occupied) return no(s.occupied);
     if (/\n/.test(line) && !s.term.modes.bracketedPasteMode) return no("This shell takes one line at a time.");
 
-    const k = this.did(`Running ${command}`, how, { state: "running" }), since = Date.now(), edited = reason === "Edited by the user." ? `The user changed the command to: ${command}\n` : "";
-    this.running = { command, since, how, where: this.spot(p) };
-    const end = (text: string, note: string, ok: boolean, go?: () => void) => { this.running = undefined; this.update(k, { title: `${ok ? "Ran" : "Failed:"} ${command}`, note: `${how}${note}`, state: ok ? "done" : "failed", go }); return { text: edited + text }; };
+    const where = s === this.tab ? "" : ` in ${this.nameOf(s)}`;
+    const k = this.did(`Running ${command}${where}`, how, { state: "running" }), since = Date.now(), edited = reason === "Edited by the user." ? `The user changed the command to: ${command}\n` : "";
+    this.running = { command, since, how, where: this.spot(p, s) };
+    this.runningTab = s;
+    const end = (text: string, note: string, ok: boolean, go?: () => void) => { this.running = undefined; this.runningTab = undefined; this.update(k, { title: `${ok ? "Ran" : "Failed:"} ${command}${where}`, note: `${how}${note}`, state: ok ? "done" : "failed", go }); return { text: edited + text }; };
     if (!s.integrated || s.running) {
       const r = await s.runBare(line, still);
       return end(`${r.back ? "" : "The prompt isn't back yet. So far:\n"}${clip(r.text) || "[no output]"}`, "", true);
@@ -255,8 +311,8 @@ export class Chat {
     const r = await s.runFor(line, this.agent);
     if (!r) { s.send("\x03"); return end("The shell didn't run it. It may wait for the rest, such as a closing quote. It was cancelled.", "", false); }
     this.known.add(r);
-    const go = () => this.tab.reveal(r), over = s.over(r).then(() => end(told(this.look(r)), still() ? "" : ` · ${r.exitCode === 130 ? "stopped by you" : "you took over"}`, !r.exitCode, go));
-    const slow = new Promise<Result>((res) => setTimeout(() => res({ text: `${edited}It is still running. Use read_session to look again later. So far:\n${told(this.look(r))}` }), 120_000));
+    const go = () => s.reveal(r), over = s.over(r).then(() => end(told(this.look(r, s)), still() ? "" : ` · ${r.exitCode === 130 ? "stopped by you" : "you took over"}`, !r.exitCode, go));
+    const slow = new Promise<Result>((res) => setTimeout(() => res({ text: `${edited}It is still running${where}. Use read_session to look again later. So far:\n${told(this.look(r, s))}` }), 120_000));
     return Promise.race([over, slow]);
   }
 
@@ -270,19 +326,16 @@ export class Chat {
   private async open(name: string, still: () => boolean): Promise<Result> {
     const c = this.find(name);
     if (c.protocol === "rdp") return no("Remote Desktop isn't available in this version.");
-    const a = await this.approve({ why: "Opens a connection", where: c.folder ? `${c.folder} · ${kinds[c.protocol]}` : kinds[c.protocol], about: c.production ? "This is production." : "", changes: [["Runs", "", c.run]], action: "Open", strict: false, warn: c.production });
+    const a = await this.approve({ why: "Opens a connection", where: c.folder ? `${c.folder} · ${kinds[c.protocol]}` : kinds[c.protocol], about: c.production ? "This is production." : "", changes: [["Runs", "", c.run]], action: "Open", strict: false, warn: c.production }, this.tab);
     if (!a.yes) return no(REJECTED);
     if (c.restored) { app.connect(c); return no("It came from a backup, so the user checks its command first. They have the question on screen."); }
-    const was = this.tab, s = app.open({ kind: "saved", conn: c });
-    was.chat = undefined;
-    s.chat = this; // the conversation goes with it
-    this.tab = s;
+    const s = app.open({ kind: "saved", conn: c });
     this.place = undefined;
     this.did(`Opened ${c.name}`, `approved by you at ${clock()}`);
     for (let i = 0; i < 450 && still(); i++) {
       await new Promise((r) => setTimeout(r, 200));
-      if (s.phase === "ended") return no(`It didn't connect. ${this.newest ? clip(this.look(this.newest).text, 3000) : ""}`);
-      if (s.phase === "live" && (s.integrated || s.plain || s.offer)) return { text: `${c.name} is open in a new tab, and this conversation is about that tab now. ${s.integrated ? "It is at its prompt." : "Its shell has no blocks, so wait for each command's output."}` };
+      if (s.phase === "ended") { const last = this.newestOf(s); return no(`It didn't connect. ${last ? clip(this.look(last, s).text, 3000) : ""}`); }
+      if (s.phase === "live" && (s.integrated || s.plain || s.offer)) return { text: `${c.name} is open in a new tab (tab ${app.tabs.indexOf(s) + 1}), and the user is looking at it. ${s.integrated ? "It is at its prompt." : "Its shell has no blocks, so wait for each command's output."} Other tabs are still open; pass tab to run_command or read_session to work in one of them.` };
     }
     return { text: "The tab is open, but it isn't at a prompt yet. The user may have to type a password there." };
   }

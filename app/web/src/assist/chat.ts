@@ -66,7 +66,8 @@ export function trouble(said: string, code = 0, agent: Helper = "claude"): Note 
 
 export interface Shares { host: boolean; last: boolean; earlier: boolean }
 export interface Seen { command: string; where: string; running: boolean; exitCode: number | null; seconds: number; text: string }
-export interface Tab { name: string; place: string; folder: string; doing: string; last?: Seen; earlier: Seen[] }
+export interface OtherTab { index: number; current: boolean; name?: string; folder?: string; doing?: string }
+export interface Tab { name: string; place: string; folder: string; doing: string; last?: Seen; earlier: Seen[]; tabs?: OtherTab[] }
 
 const MOST = 24_000;
 /** A long output keeps its start and, as that is where the news is, more of its end. */
@@ -84,6 +85,10 @@ export function told(s: Seen, most = MOST): string {
 /** What goes with a message. Something printed can't end the part that says it was printed. */
 export function context(t: Tab, shares: Shares): string {
   const parts = shares.host ? [`Tab: ${t.name}, ${t.place}`, `Folder: ${t.folder}`, `Now: ${t.doing || "waiting at its prompt"}`] : ["The user doesn't share where this tab is."];
+  if (t.tabs?.length && t.tabs.length > 1) {
+    parts.push("", "Open tabs (pass the number or name as `tab` to run_command or read_session; without it, the current tab is used):");
+    for (const x of t.tabs) parts.push(shares.host ? `- ${x.index}${x.current ? " (current)" : ""}: ${x.name ?? ""} · ${x.folder ?? ""}${x.doing ? ` · ${x.doing}` : ""}` : `- ${x.index}${x.current ? " (current)" : ""}`);
+  }
   if (shares.earlier && t.earlier.length) parts.push("", "Earlier commands:", ...t.earlier.map((s) => told(s, 2500)));
   if (shares.last && t.last) parts.push("", "Newest command:", told(t.last));
   return `<tab>\n${parts.join("\n").replace(/<(?=\/?tab>)/g, "‹")}\n</tab>`;

@@ -81,7 +81,7 @@
   <header>
     <div class="line">{#if others.length > 1}<label class="pick who" title="Another agent begins a new conversation"><b><Mark of={c.agent} />{WHO}</b><svg width="8" height="8" viewBox="0 0 8 8" fill="none" stroke="currentColor" stroke-width="1.2" aria-hidden="true"><path d="M1.5 3 4 5.5 6.5 3" /></svg>
       <select aria-label="Agent" value={c.agent} onchange={(e) => { app.enlist(e.currentTarget.value as Helper); field.focus(); }}>{#each others as h (h)}<option value={h}>{agents[h].name}</option>{/each}</select></label>{:else}<b><Mark of={c.agent} />{WHO}</b>{/if}{#if c.items.length}<button class="ui" onclick={() => { c.clear(); field.focus(); }}>New conversation</button>{/if}</div>
-    <div class="ui">Sees and acts on <em>{!p || p.place !== "unknown" ? `${c.name}${p?.place === "remote" ? (s.through === "aws" ? " over AWS" : s.conn?.protocol === "command" ? "" : " over SSH") : " on this Mac"}` : "an unknown shell"}</em> · this tab only</div>
+    <div class="ui">Sees and acts on <em>{!p || p.place !== "unknown" ? `${c.name}${p?.place === "remote" ? (s.through === "aws" ? " over AWS" : s.conn?.protocol === "command" ? "" : " over SSH") : " on this Mac"}` : "an unknown shell"}</em> · the tab in front, or any open tab it names</div>
     {#if p?.production}<div class="ui warn">Production · every command asks first</div>
     {:else if p?.place === "unknown" && s.phase === "live" && s.running}<div class="ui warn">Relay can't tell where this shell is running, so it's treated as remote: every command asks first.</div>{/if}
   </header>

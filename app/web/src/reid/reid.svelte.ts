@@ -154,8 +154,8 @@ class Reid {
     }
 
     const pose = choose({
-      needs: app.tabs.some((s) => !!s.asking || !!s.card || !!s.talk?.asks.length || !!s.chat?.ask),
-      thinking: app.tabs.some((s) => !!s.chat?.working || (s.talk?.state === "working" && !s.talk.asks.length)),
+      needs: app.tabs.some((s) => !!s.asking || !!s.card || !!s.talk?.asks.length) || !!app.sideChat?.ask,
+      thinking: !!app.sideChat?.working || app.tabs.some((s) => s.talk?.state === "working" && !s.talk.asks.length),
       connecting: app.tabs.some((s) => s.phase === "connecting"),
       running: front?.command && front.since ? now - front.since : 0,
       full: !!front?.full,

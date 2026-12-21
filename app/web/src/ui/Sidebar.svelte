@@ -79,7 +79,7 @@
   </nav>
   <div class="pane">
     {#if app.side === "vault"}<div class="part" {@attach forward}><Vault /></div>
-    {:else if app.side === "assistant"}{#if app.current}{#key app.current.id}<div class="part" {@attach fade}>{#if settings.connected[app.current.chat?.agent ?? settings.agent]}<Assistant session={app.current} />{:else}<Connect session={app.current} />{/if}</div>{/key}{/if}
+    {:else if app.side === "assistant"}{#if app.current}{#key app.current.id}<div class="part" {@attach fade}>{#if settings.connected[app.sideChat?.agent ?? settings.agent]}<Assistant session={app.current} />{:else}<Connect session={app.current} />{/if}</div>{/key}{/if}
     {:else if app.side === "runbooks"}<div class="part" {@attach forward}><Runbooks /></div>
     {:else if app.editing}
       {#key app.editing}<div class="part" {@attach forward}><ConnectionForm start={app.editing} /></div>{/key}

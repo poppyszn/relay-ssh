@@ -12,7 +12,7 @@ import type { TalkFind } from "../agent/find.svelte";
 import { pattern, rangeIn, search, type Match, type Query } from "./find";
 import { draw, rowsAt, type Piece } from "./harvest";
 import { Recorder, type Rec } from "./recorder";
-import type { Chat, Place } from "../assist/assist.svelte";
+import type { Place } from "../assist/assist.svelte";
 import type { PendingAction, ReadyAction } from "../actions/extension";
 import { flushSync, untrack } from "svelte";
 import { asksPassword, asksRemotely, type Offer } from "../vault";
@@ -262,13 +262,14 @@ export class Session {
   dropTyped() { this.held = 0; this.saving = undefined; void ask("prompt-drop", { tab: this.tab }); if (this.visible) this.focus(); }
   needVault?: () => void; saved?: () => void;
 
-  // --- the sidebar's assistant: it acts here, in the terminal the user sees ---------------------------------
+  // --- the sidebar's assistant: one conversation across tabs, acting here when asked -----------------------
 
-  chat: Chat | undefined = $state.raw();
   by = new Map<Rec, AgentId>(); // who ran a command, if not the user
   askAbout?: (r: Rec) => void;
   explain?: (r: Rec) => void;
   saveRunbook?: (command: string) => void;
+  clearExplain?: () => void;
+  evictChat?: () => void;
   notify?: (r: Rec) => void;
   notifyAgent?: (title: string, command: string, detail: string, bad?: boolean) => void;
   private expecting?: (r: Rec) => void;
@@ -631,7 +632,7 @@ export class Session {
   dispose() {
     this.gone = true;
     this.actionAnswer?.(false);
-    this.chat?.close();
+    this.evictChat?.();
     for (const done of this.ends.values()) done();
     clearInterval(this.tick);
     const ws = this.ws;
@@ -861,7 +862,7 @@ export class Session {
     this.command = r.command;
     this.since = r.startedAt;
     if (r.kind === "command") this.expecting?.(r);
-    if (r.kind === "command" && !this.by.has(r)) this.chat && (this.chat.explainFor = undefined);
+    if (r.kind === "command" && !this.by.has(r)) this.clearExplain?.();
     this.nextLook = 3;
     if (r.kind === "command") { this.untouched = false; this.dial(r); }
     this.caption(r);

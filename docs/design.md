@@ -280,9 +280,12 @@ speaks the Agent Client Protocol (`agy acp`, JSON lines on stdin and stdout).
 
 ## 6. Assistant sidebar
 
-The user's own Claude Code or Antigravity, with Relay's tools in place of its own: read this session, run a command, list, open,
-add, change and delete saved connections, read and change Relay's settings, and open a part of the app. It works
-with one named tab at a time. Opening a connection takes the conversation to the new tab.
+The user's own Claude Code or Antigravity, with Relay's tools in place of its own: read a tab, run a command, list
+open tabs, list, open, add, change and delete saved connections, read and change Relay's settings, and open a part of
+the app. There is one conversation across all tabs; the tab in front is its default context, and the message lists the
+other open tabs. `list_tabs`, `read_session` and `run_command` can name another tab by number, saved connection name
+or host, so the agent can open a connection and work in one tab while comparing another. Approvals always name the
+tab they act on and follow that tab's connection rules; Stop and Take over reach the tab where the command is running.
 
 - Before the first message, the sidebar shows which agents were found, what they see and do, and waits for "Connect".
   With both connected, the agent's name at the top changes it. The other one starts a conversation of its own.

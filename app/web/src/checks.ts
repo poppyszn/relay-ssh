@@ -1248,7 +1248,7 @@ EOF`);
     const s = await fresh(), side = () => document.querySelector<HTMLElement>(".assist")!, field = () => side().querySelector<HTMLTextAreaElement>(".foot textarea")!, card = () => side()?.querySelector<HTMLElement>(".card");
     const until = async (ok: () => unknown, what: string) => { for (let i = 0; i < 120; i++) { if (ok()) return; await sleep(50); } throw new Error(`${what}: ${side()?.innerText.slice(-1400) ?? "no sidebar"}`); };
     const press = (key: string, more = {}) => document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...more }));
-    const say = async (t: string) => { await until(() => !app.current!.chat!.working, "still at it"); field().focus(); field().value = t; field().dispatchEvent(new Event("input", { bubbles: true })); press("Enter"); };
+    const say = async (t: string) => { await until(() => !app.sideChat!.working, "still at it"); field().focus(); field().value = t; field().dispatchEvent(new Event("input", { bubbles: true })); press("Enter"); };
     const has = (t: string) => () => side()?.innerText.includes(t), asks = () => until(card, "no question"), yes = async () => { await asks(); await sleep(650); press("Enter", { metaKey: true }); };
     const call = (tool: string, input: object) => `${tool} ${JSON.stringify(input)}`, run = (command: string) => call("run_command", { command, reason: "to see" });
     const theme = settings.theme;
@@ -1256,7 +1256,7 @@ EOF`);
     const found = await ask<Record<string, { path: string }>>("assist-found", true);
     standIn(found.claude.path); must(found.antigravity.path.includes("testdata/bin/agy"), `the real Antigravity would run: ${found.antigravity.path}`);
     // Nothing is sent before a yes.
-    settings.connected = {}; settings.agent = "claude"; s.chat = undefined; app.do("assistant");
+    settings.connected = {}; settings.agent = "claude"; app.sideChat?.close(); app.sideChat = undefined; app.do("assistant");
     const connect = () => [...document.querySelectorAll<HTMLElement>(".connect .b")].find((b) => b.textContent === "Connect Claude Code");
     await until(() => connect() && document.activeElement === connect(), "the first screen");
     await app.chat(s).send("echo"); same(app.chat(s).items.length, 0, "sent before it was connected");
@@ -1347,13 +1347,21 @@ EOF`);
     await say("cheat"); await until(has("Relay stopped Claude Code"), "its own tools went unnoticed");
     await say("crash"); await until(has("Lost contact with Claude Code"), "nothing says that it broke"); must(has("boom")() && has("Try again")(), "or why");
 
-    // A connection opens in a tab of its own, the conversation goes along, and there even reading asks.
+    // A connection opens in a tab of its own; the conversation stays, and can reach both tabs.
     await say(call("open_connection", { name: "web" })); await yes();
     await until(() => app.current !== s && app.current!.phase === "live", "not open");
-    const w = app.current!; must(w.chat && w.chat !== s.chat && has("open_connection")(), "the conversation stayed behind");
+    const w = app.current!; must(!!app.sideChat && has("open_connection")(), "the conversation was lost");
     await until(has("in a new tab"), "it didn't hear of it"); await until(has("web over SSH"), "the header");
     if (w.offer) { await w.turnOnBlocks(false); await until(() => w.integrated && !w.running, "no blocks"); }
+    // Remote commands still ask, in whichever tab is named.
     await say(run("pwd")); await asks(); must(has("Only reads, but asks here")(), "it didn't say why"); await yes(); await until(has("Got: $ pwd"), "not run there");
+    app.select(s);
+    await until(() => has("on this Mac")(), "header didn't follow the tab in front");
+    await say(call("run_command", { command: "ls -d /etc", reason: "check the other tab", tab: "web" })); await asks();
+    must(has("Only reads, but asks here")() && /web ·/.test(card()?.textContent ?? ""), `the approval didn't name the other tab: ${card()?.textContent}`);
+    await yes(); await until(has("Got: $ ls -d /etc"), "not run in the named tab");
+    must(w.recs.some((r) => r.command.includes("ls -d /etc")), "the named tab didn't run it");
+    must(!s.recs.some((r) => r.command.includes("ls -d /etc")), "the tab in front ran it instead");
     app.close(w, true); app.sidebar = false;
     await exec(s, "rm -f /tmp/relay-assist");
   },
@@ -1539,25 +1547,25 @@ EOF`);
   async explain() {
     const was = { connected: settings.connected, agent: settings.agent };
     settings.connected = { claude: true }; settings.agent = "claude"; save();
-    const s = await fresh(), side = () => document.querySelector<HTMLElement>(".assist");
+    const s = await fresh(), side = () => document.querySelector<HTMLElement>(".side:not([data-leaving]) .assist");
     const until = async (what: string, ok: () => unknown) => { for (let i = 0; i < 160; i++) { if (ok()) return; await sleep(50); } throw new Error(`${what}: ${side()?.innerText.slice(-900) ?? "no sidebar"}`); };
     try {
-      s.chat = undefined;
+      app.sideChat?.close(); app.sideChat = undefined;
       const failed = await exec(s, "sh -c 'exit 3'");
       await sleep(80);
       el(s, failed).el.dispatchEvent(new MouseEvent("mouseenter"));
       await sleep(30);
       must(/Explain/.test(el(s, failed).cap.textContent ?? ""), "no Explain action on a failed block");
-      must(!(s.chat as unknown as { items?: unknown[] } | undefined)?.items?.length, "sent before the key");
+      must(!(app.sideChat as unknown as { items?: unknown[] } | undefined)?.items?.length, "sent before the key");
       app.do("explain");
-      await until("explanation and fix", () => s.chat?.explainFor === failed && !s.chat.working && !!side()?.querySelector(".fix"));
+      await until("explanation and fix", () => app.sideChat?.explainFor === failed && !app.sideChat?.working && !!side()?.querySelector(".fix"));
       const fix = side()!.querySelector<HTMLElement>(".fix")!;
       must(/ls -d \/tmp/.test(fix.textContent!) && /Run fix/.test(fix.textContent!), `fix card: ${fix.textContent}`);
       fix.querySelector<HTMLButtonElement>("button.b.primary")!.click();
       await until("the fix ran", () => s.recs.some((r) => r.command.includes("ls -d /tmp") && r.exitCode === 0));
       same(text(s.recs.findLast((r) => r.command.includes("ls -d /tmp"))!), "/tmp", "fix output");
       await exec(s, "echo fine");
-      must(!s.chat!.explainFor, "a later command kept the explanation");
+      must(!app.sideChat!.explainFor, "a later command kept the explanation");
     } finally {
       settings.connected = was.connected; settings.agent = was.agent; save();
       if (app.sidebar) app.do("sidebar");

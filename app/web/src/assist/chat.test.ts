@@ -53,6 +53,19 @@ test("Antigravity's lines become the same conversation", () => {
   expect(begins({ event: "init", conversation_id: "c1" })).toBe("c1");
 });
 
+test("context names the tab in front and lists the other open tabs", () => {
+  const t: Tab = { name: "web", place: "on another machine", folder: "/srv", doing: "", earlier: [], tabs: [
+    { index: 1, current: false, name: "local", folder: "/tmp", doing: "" },
+    { index: 2, current: true, name: "web", folder: "/srv", doing: "running make" },
+  ] };
+  const shown = context(t, { host: true, last: false, earlier: false });
+  expect(shown).toContain("Open tabs");
+  expect(shown).toContain("2 (current): web · /srv · running make");
+  const hidden = context(t, { host: false, last: false, earlier: false });
+  expect(hidden).toContain("- 2 (current)");
+  expect(hidden).not.toContain("web");
+});
+
 test("a fix is the last fenced command in a reply", () => {
   expect(fixCommand("It failed because the port was taken.\n\n```sh\nlsof -nP -i :3000\n```")).toBe("lsof -nP -i :3000");
   expect(fixCommand("Try:\n```\necho one\n```\nor\n```bash\necho two\n```")).toBe("echo two");

@@ -73,9 +73,10 @@
     };
   }
 
-  function fromAssistant(s: Session): Row | undefined {
-    const c = s.chat;
-    if (!c || (!c.working && !c.ask && !c.items.length && !c.running)) return undefined;
+  function fromAssistant(): Row | undefined {
+    const c = app.sideChat;
+    const s = c?.askTab ?? c?.runningTab ?? app.current;
+    if (!c || !s || (!c.working && !c.ask && !c.items.length && !c.running)) return undefined;
     const who = `Assistant · ${agents[c.agent].name}`, tabName = label(s, s.id === app.active).name;
     let detail = "", reason: string | undefined, command: string | undefined, actions: Action[] = [];
     if (c.ask) {
@@ -103,7 +104,7 @@
   }
 
   const rows = $derived.by(() => {
-    const all = app.tabs.flatMap((s) => [fromTalk(s), fromAssistant(s)].filter((x): x is Row => !!x));
+    const all = [...app.tabs.map((s) => fromTalk(s)).filter((x): x is Row => !!x), fromAssistant()].filter((x): x is Row => !!x);
     return all.sort((a, b) => (a.status === "waiting" ? 0 : a.status === "working" ? 1 : 2) - (b.status === "waiting" ? 0 : b.status === "working" ? 1 : 2));
   });
   const waiting = $derived(rows.filter((r) => r.status === "waiting").length);

@@ -45,6 +45,7 @@ class App {
   merging = $state(false); // a vault that came in a backup
   checking: Connection | undefined = $state.raw(); // a restored command, before it runs the first time
   missing: string[] = $state.raw([]); // programs a saved connection needs that aren't installed
+  sideChat: Chat | undefined = $state.raw(); // one conversation across all tabs; the tab in front is its default context
   private checked = new Map<string, Promise<void>>();
   problem = $state(""); // why the connections couldn't be read
 
@@ -54,9 +55,11 @@ class App {
     const s = new Session(target);
     s.needVault = () => this.do("vault");
     s.saved = () => void vault.load();
-    s.askAbout = (r) => { this.chat(s).about = r; this.do("assistant"); };
+    s.askAbout = (r) => { const c = this.chat(s); c.about = r; c.aboutTab = s; this.do("assistant"); };
     s.explain = (r) => this.explain(s, r);
     s.saveRunbook = (command) => this.saveRunbook(command);
+    s.clearExplain = () => { if (this.sideChat?.explainTab === s) { this.sideChat.explainFor = undefined; this.sideChat.explainTab = undefined; } };
+    s.evictChat = () => { if (this.sideChat?.askTab === s || this.sideChat?.runningTab === s) { /* keep the chat; a closed tab ends what was there */ this.sideChat?.tabClosed(s); } };
     s.notify = (r) => this.notify(s, r);
     s.notifyAgent = (title, command, detail, bad = false) => this.notifyAgent(s, title, command, detail, bad);
     const at = this.tabs.findIndex((t) => t.id === this.active);
@@ -180,7 +183,7 @@ class App {
     this.do("assistant");
     const c = this.chat(s);
     if (!settings.connected[c.agent]) { s.say("Connect an assistant in the sidebar to explain a failure"); return; }
-    void c.explain(r);
+    void c.explain(r, s);
   }
 
   /** Opens the runbook editor with a finished block's command as its first step. */
@@ -243,15 +246,15 @@ class App {
   disconnect(agent: Helper) {
     change("connected", { ...settings.connected, [agent]: false });
     const other = helpers.find((h) => settings.connected[h]);
-    for (const t of this.tabs) if (t.chat?.agent === agent) { if (other) t.chat.use(other); else { t.chat.close(); t.chat = undefined; } }
+    if (this.sideChat?.agent === agent) { if (other) this.sideChat.use(other); else { this.sideChat.close(); this.sideChat = undefined; } }
     if (other && settings.agent === agent) change("agent", other);
   }
   /** The user says yes to an agent, or goes back to one. The conversation on screen becomes one with it. */
-  enlist(agent: Helper) { change("connected", { ...settings.connected, [agent]: true }); change("agent", agent); this.current?.chat?.use(agent); }
-  chat(s: Session) { return (s.chat ??= new Chat(s)); }
+  enlist(agent: Helper) { change("connected", { ...settings.connected, [agent]: true }); change("agent", agent); this.sideChat?.use(agent); }
+  chat(s: Session = this.current!) { return (this.sideChat ??= new Chat(s)); }
   assisted(e: Assisted) {
-    const c = this.tabs.find((t) => t.chat?.id === e.chat)?.chat;
-    if (c) c.hear(e); else if (e.call) void ask("assist-stop", e.chat);
+    const c = this.sideChat;
+    if (c?.id === e.chat) c.hear(e); else if (e.call) void ask("assist-stop", e.chat);
   }
   given(tab: string) { for (const t of this.tabs) if (t.tab === tab) t.gift = undefined; }
   takeBack(s: Session) { s.gift = undefined; void ask("give-back", { tab: s.tab }); s.focus(); }
@@ -317,8 +320,8 @@ class App {
       case "quick-open": this.show("open"); break;
       case "sidebar": this.sidebar = !this.sidebar; if (this.sidebar) { leave(); void this.load(); void vault.load(); } else s?.focus(); break;
       case "assistant": leave(); this.overlay = ""; this.sidebar = true; this.side = "assistant"; this.called++; break;
-      case "assist-stop": s?.chat?.stop(); break;
-      case "assist-over": s?.chat?.takeOver(); break;
+      case "assist-stop": this.sideChat?.stop(); break;
+      case "assist-over": this.sideChat?.takeOver(); break;
       case "connections": this.editing = undefined; this.sidebar = true; this.side = "connections"; this.called++; void this.load(); break;
       case "vault": leave(); this.overlay = ""; vault.editing = undefined; this.sidebar = true; this.side = "vault"; this.called++; void vault.load(); break;
       case "vault-lock": void vault.run("vault-lock"); break;
@@ -385,7 +388,7 @@ export function label(s: Session, active: boolean): { name: string; state: strin
     const e = s.ending;
     return e?.why === "dropped" ? out(e.left ? "reconnecting" : "disconnected", !e.left) : e?.why === "failed" ? out(s.remote ? "not connected" : "didn't start", true) : out(s.remote ? "closed" : "exited");
   }
-  if (s.chat?.ask) return out("needs your OK");
+  if (app.sideChat?.ask && app.sideChat.askTab === s) return out("needs your OK");
   if (s.talk) {
     const waits = s.talk.asks.length > 0 || !!s.talk.elsewhere;
     return waits ? { name: agents[s.talk.agent].runs, state: "waiting", bad: false } : { name: `${agents[s.talk.agent].runs} · ${base(s.cwd)}`, state: s.unseen && !active ? (s.unseen === "done" ? "done ✓" : "failed") : active || s.talk.state !== "working" ? "" : "working", bad: s.unseen === "failed" && !active };
