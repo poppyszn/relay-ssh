@@ -19,7 +19,7 @@ import { table } from "./table";
 import TableView from "./TableView.svelte";
 import { parseTerraform } from "./terraform";
 import PlanMap from "./PlanMap.svelte";
-import { parseRead } from "./read/read";
+import { parseRead, type ScreenMotion } from "./read/read";
 import ReadView from "./ReadView.svelte";
 import TerraformView from "./TerraformView.svelte";
 import TreeView from "./TreeView.svelte";
@@ -41,15 +41,17 @@ export class Shown {
 /** What Relay thinks of an output, and whether it shows it that way. */
 export interface Guess { kind: ViewKind; sure: boolean; failed?: boolean }
 
+const motionOf = (r: Rec): ScreenMotion => ({ rewrites: r.rewrites, duration: r.duration, lines: r.lines });
+
 export function guess(r: Rec): Guess | undefined {
   if (settings.views === "never" || r.kind !== "command" || !r.lines) return;
-  const g = detect(r.command, r.pieces[0].text.split("\n"), r.dropped, r.exitCode ?? 0);
+  const g = detect(r.command, r.pieces[0].text.split("\n"), r.dropped, r.exitCode ?? 0, motionOf(r));
   if (!g || settings.hidden[g.kind]) return;
   const ask = settings.views === "offer" || settings.original[program(r.command)] || r.pieces.reduce((n, p) => n + p.text.length, 0) > settings.viewMax * 1e6;
   return ask ? { ...g, sure: false } : g;
 }
 
-function* build(kind: ViewKind, source: Source, command: string, exitCode = 0, prevLines?: string[]): Work<[any, object] | undefined> {
+function* build(kind: ViewKind, source: Source, command: string, exitCode = 0, prevLines?: string[], motion?: ScreenMotion): Work<[any, object] | undefined> {
   if (kind === "table") { const t = yield* table(source.lines); return t && [TableView, { table: t, source }]; }
   if (kind === "log") { const l = yield* new Log().read(source.lines); return l.entries.length ? [LogView, { log: l, source }] : undefined; }
   if (kind === "json") { const t = yield* parse(source.lines.join("\n")); return t && t.size > 1 ? [TreeView, { tree: t }] : undefined; }
@@ -57,7 +59,7 @@ function* build(kind: ViewKind, source: Source, command: string, exitCode = 0, p
   // A plan with resources is shown as a map; "Terraform list" is the same plan as one list. Outputs are always a list.
   if (kind === "terraform") { const d = yield* parseTerraform(source.lines, command); return d && (d.kind === "plan" && d.resources.length ? [PlanMap, { plan: d, source }] : [TerraformView, { data: d, source }]); }
   if (kind === "plan") { const d = yield* parseTerraform(source.lines, command); return d?.kind === "plan" && d.resources.length ? [TerraformView, { data: d, source }] : undefined; }
-  if (kind === "read") { const d = yield* parseRead(source.lines, command, exitCode, prevLines); return d && [ReadView, { doc: d, source }]; }
+  if (kind === "read") { const d = yield* parseRead(source.lines, command, exitCode, prevLines, motion); return d && [ReadView, { doc: d, source }]; }
   const o = yield* outline(source.lines);
   return o && [OutlineView, { outline: o }];
 }
@@ -67,7 +69,7 @@ export const showLive = (live: LiveLog, frame: Frame, leave: () => void) => new 
 
 /** Short output is ready before this returns, so the original never flashes up first. */
 export function show(r: Rec, kind: ViewKind, frame: Frame, leave: () => void, done: (s: Shown | undefined) => void, stopped: () => boolean, filter = "", prevLines?: string[]) {
-  drive(build(kind, new Source(r.pieces), r.command, r.exitCode ?? 0, prevLines), (b) => done(b && new Shown(kind, b[0], { ...b[1], ...(kind === "log" && { filter }), frame, leave })), stopped);
+  drive(build(kind, new Source(r.pieces), r.command, r.exitCode ?? 0, prevLines, motionOf(r)), (b) => done(b && new Shown(kind, b[0], { ...b[1], ...(kind === "log" && { filter }), frame, leave })), stopped);
 }
 
 /** A conversation with Claude Code that has ended. */

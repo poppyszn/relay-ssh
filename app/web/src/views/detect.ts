@@ -4,7 +4,7 @@ import { finish } from "./source";
 import { table } from "./table";
 import { head } from "./log";
 import { looksLikeTerraform } from "./terraform";
-import { looksReadable } from "./read/read";
+import { looksReadable, type ScreenMotion } from "./read/read";
 
 export type ViewKind = "table" | "log" | "json" | "yaml" | "markdown" | "terraform" | "plan" | "read" | "agent";
 export const names: Record<ViewKind, string> = { table: "Table", log: "Log", json: "JSON", yaml: "YAML", markdown: "Markdown", terraform: "Terraform", plan: "Terraform list", read: "Summary", agent: "Conversation" };
@@ -38,7 +38,7 @@ function isMarkdown(command: string, text: string[]): boolean | undefined {
   return kinds >= 2 && heads + fences + signs >= 3 ? false : undefined;
 }
 
-export function detect(command: string, lines: string[], dropped = 0, exitCode = 0): { kind: ViewKind; sure: boolean } | undefined {
+export function detect(command: string, lines: string[], dropped = 0, exitCode = 0, motion?: ScreenMotion): { kind: ViewKind; sure: boolean } | undefined {
   const sample = lines.slice(0, SAMPLE), text = sample.filter((l) => l.trim());
   if (!text.length) return;
   const last = command.split(/[|;&]+/).filter((c) => c.trim()).at(-1) ?? "", name = program(last);
@@ -74,6 +74,6 @@ export function detect(command: string, lines: string[], dropped = 0, exitCode =
     }
   }
 
-  const r = looksReadable(sample, exitCode);
+  const r = looksReadable(sample, exitCode, motion);
   if (r) return { kind: "read", sure: r.sure };
 }

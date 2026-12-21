@@ -18,6 +18,7 @@ export interface Rec {
   pieces: Piece[];
   lines: number;
   dropped: number; // rows that had left the terminal before the command finished
+  rewrites?: number; // in-place line rewrites (CSI A/F/G/K) while running: progress/steps vs append-only log
   kind: "command" | "login" | "background" | "startup"; // startup: printed before the first prompt
 }
 
@@ -81,6 +82,13 @@ export class Recorder {
       } else if (p[0] === 2 && !this.running && this.cur) this.on.wiped();
       return false;
     });
+    // Track in-place screen rewrites (progress bars, spinners, step updaters) without reading bytes.
+    for (const final of ["A", "F", "G", "K"]) {
+      term.parser.registerCsiHandler({ final }, () => {
+        if (this.running && this.cur) this.cur.rewrites = (this.cur.rewrites ?? 0) + 1;
+        return false;
+      });
+    }
   }
 
   private get rows() { return (this.term as any)._core.buffer.lines; }
@@ -187,6 +195,7 @@ export class Recorder {
     // What a background job printed while the prompt was waiting sits above the command.
     this.keep(at > 0 ? typed[at].y : from);
     r.startedAt = Date.now();
+    r.rewrites = 0;
     this.reset();
     this.on.started(r);
   }

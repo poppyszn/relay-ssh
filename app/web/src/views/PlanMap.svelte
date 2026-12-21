@@ -4,6 +4,7 @@
   import { onMount } from "svelte";
   import { count, plural } from "../format";
   import Bar from "./Bar.svelte";
+  import SummaryBar, { type BarPart } from "./blocks/SummaryBar.svelte";
   import type { Frame } from "./Rows.svelte";
   import type { Source } from "./source";
   import type { Action, ChangeLine, Resource, TerraformPlan } from "./terraform";
@@ -35,6 +36,12 @@
   const shown = $derived(plan.resources.map((r, i) => ({ r, i })).filter(({ r }) => words.every((w) => `${r.address} ${r.action}`.toLowerCase().includes(w))));
   const counted = $derived(kinds.map((k) => ({ ...k, n: plan.resources.filter((r) => r.action === k.action).length })).filter((k) => k.n));
   const total = $derived(counted.reduce((n, k) => n + k.n, 0));
+  const barParts: BarPart[] = $derived(counted.map((k) => ({
+    label: k.word,
+    count: k.n,
+    tone: k.action === "create" ? "ok" : k.action === "update" ? "warn" : "err",
+    hatch: k.action === "replace",
+  })));
   const groups = $derived.by(() => {
     const out: { name: string; items: { r: Resource; i: number }[] }[] = [];
     const risky = shown.filter(({ r }) => danger(r.action));
@@ -74,14 +81,8 @@
     </Bar>
   {/if}
 
-  <div class="impact ui">
-    <div class="meter" role="img" aria-label={counted.map((k) => `${k.n} ${k.word}`).join(", ")}>
-      {#each counted as k (k.action)}<span class={k.cls} class:hatch={k.action === "replace"} style:flex-grow={k.n}></span>{/each}
-    </div>
-    <div class="legend">
-      {#each counted as k (k.action)}<span class={k.cls}><b>{count(k.n)}</b> {k.word}</span>{/each}
-      <span class="of">{plural(total, "resource")}</span>
-    </div>
+  <div class="impact">
+    <SummaryBar parts={barParts} note={plural(total, "resource")} />
   </div>
 
   {#each groups as g (g.name)}
@@ -131,13 +132,7 @@
   .ui { font: 400 calc(12px * var(--k)) / calc(16px * var(--k)) var(--ui); letter-spacing: 0; }
   .add { color: var(--ansi-2); } .chg { color: var(--warn); } .del { color: var(--err); }
 
-  .impact { margin-bottom: 16px; user-select: none; -webkit-user-select: none; }
-  .meter { display: flex; gap: 2px; height: 6px; max-width: 480px; margin-bottom: 8px; }
-  .meter span { height: 6px; flex-basis: 0; min-width: 6px; border-radius: 3px; background: currentColor; }
-  .meter .hatch { background: repeating-linear-gradient(135deg, currentColor 0 3px, transparent 3px 5px); }
-  .legend { display: flex; gap: 16px; flex-wrap: wrap; }
-  .legend b { font-weight: 500; }
-  .of { color: var(--muted); }
+  .impact { user-select: none; -webkit-user-select: none; }
 
   .group { margin-bottom: 12px; }
   .ghead { position: relative; display: flex; gap: 12px; align-items: baseline; padding: 2px 0; color: var(--muted); }

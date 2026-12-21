@@ -30,6 +30,17 @@ export function misreads(): Misread[] {
   }
 }
 
+/** Aggregates misreads by program + shape so we can see where the engine falls short. */
+export function misreadSummary(): { program: string; shape: string; count: number }[] {
+  const map = new Map<string, { program: string; shape: string; count: number }>();
+  for (const m of misreads()) {
+    const k = `${m.program}\0${m.shape}`;
+    const cur = map.get(k);
+    if (cur) cur.count++; else map.set(k, { program: m.program, shape: m.shape, count: 1 });
+  }
+  return [...map.values()].sort((a, b) => b.count - a.count);
+}
+
 export function clearMisreads(): void {
   try { localStorage.removeItem(KEY); } catch { /* ignore */ }
 }

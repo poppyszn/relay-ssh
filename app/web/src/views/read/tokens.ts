@@ -26,10 +26,10 @@ const RULES: [TokenKind, RegExp][] = [
   // Versions: v1.2.3, 1.22.0-rc.1 (at least major.minor.patch)
   ["version", /(?<![\w.])v?\d+\.\d+\.\d+(?:-[\w.-]+)?(?![\w.])/g],
   // Status symbols and words
-  ["err", /(?:^|(?<=\s))(?:FAIL(?:ED)?|ERROR|ERR|FATAL|PANIC|✗|✘|✖)(?=$|[\s:.,;)\]])/g],
+  ["err", /(?:^|(?<=\s))(?:FAIL(?:ED)?|ERROR|ERR|FATAL|PANIC|✗|✘|✖)(?=$|[\s:.,;)\]])|(?:^|(?<=\s))error(?=(?:\[[^\]]+\])?:|\s+[A-Z]+\d+:)/g],
   ["warn", /(?:^|(?<=\s))(?:WARN(?:ING)?|DEPRECATED|⚠)(?=$|[\s:.,;)\]])/g],
-  ["ok", /(?:^|(?<=\s))(?:PASS(?:ED)?|OK|DONE|SUCCESS|READY|✓|✔)(?=$|[\s:.,;)\]])/g],
-  ["skip", /(?:^|(?<=\s))(?:SKIP(?:PED)?|PENDING|IGNORED|↓)(?=$|[\s:.,;)\]])/g],
+  ["ok", /(?:^|(?<=\s))(?:PASS(?:ED)?|OK|DONE|SUCCESS|READY|✓|✔)(?=$|[\s:.,;)\]])|(?<=\.\.\.\s)ok(?=$|\s)/g],
+  ["skip", /(?:^|(?<=\s))(?:SKIP(?:PED)?|PENDING|IGNORED|↓)(?=$|[\s:.,;)\]])|(?<=\.\.\.\s)ignored(?=$|\s)/g],
 ];
 
 /** Extracts non-overlapping universal tokens from a single line, sorted by start offset. */
