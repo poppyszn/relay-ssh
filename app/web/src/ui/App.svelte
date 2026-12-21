@@ -16,6 +16,7 @@
   import { vault } from "../vault.svelte";
   import Settings from "./Settings.svelte";
   import Tabs from "./Tabs.svelte";
+  import ReidBar from "../reid/ReidBar.svelte";
 
   $effect.pre(() => {
     document.documentElement.classList.toggle("light", isLight());
@@ -54,6 +55,7 @@
   {#if app.sidebar}<Sidebar />{/if}
   {#if app.settings}<Settings />{/if}
   </div>
+  {#if settings.reid}<ReidBar />{/if}
 </div>
 
 {#if app.overlay === "open" || app.overlay === "palette"}

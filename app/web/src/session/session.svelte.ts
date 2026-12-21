@@ -1,4 +1,5 @@
 // One tab: finished commands as page content, one live terminal below them, one scrollbar for both.
+import { reid } from "../reid/reid.svelte";
 import { WebglAddon } from "@xterm/addon-webgl";
 import { Terminal } from "@xterm/xterm";
 import { ask, copyText, socketBase, token } from "../control";
@@ -110,6 +111,7 @@ export class Session {
   last = { handoverMs: 0 };
   onReady?: () => void; onFinish?: (r: Rec) => void; // for the checks
   onTick?: () => void;
+  printedAt = 0; // when output last arrived; plain, so arriving output wakes nothing
 
   private page!: HTMLElement; private records!: HTMLElement; private live!: HTMLElement; private host!: HTMLElement;
   private actions!: HTMLElement;
@@ -599,6 +601,7 @@ export class Session {
         return;
       }
       const data = new Uint8Array(e.data as ArrayBuffer);
+      this.printedAt = Date.now();
       for (let i = 0; i < data.length; i += WRITE_MAX) {
         const part = data.subarray(i, i + WRITE_MAX);
         this.term.write(part, () => { unacked += part.length; if (unacked >= ACK_BATCH) ack(); else flush ||= window.setTimeout(ack, 50); });
@@ -881,6 +884,7 @@ export class Session {
     this.ends.get(r)?.();
     this.ends.delete(r);
     this.onFinish?.(r);
+    reid.finished(this, r);
   }
 
   private paintNear(v: View) {

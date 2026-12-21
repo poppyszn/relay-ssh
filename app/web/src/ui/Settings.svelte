@@ -14,6 +14,7 @@
   import ModelPick from "../assist/ModelPick.svelte";
   import { vault, words } from "../vault.svelte";
   import { names, type ViewKind } from "../views/detect";
+  import { frames } from "../reid/frames";
 
   const pages = ["Appearance", "Terminal", "Views", "Connections", "Vault", "Assistant", "Backups", "Shortcuts", "About"];
   interface About { version: string; commit: string; shell: string; shells: string[] }
@@ -105,6 +106,11 @@
         <div class="row"><h3>Line height</h3><div><div class="line"><input class="n" value={shown("line")} aria-label="Line height" onchange={(e) => number(e, "line", 1.2, 2)} /><span>for commands and output</span></div></div></div>
         <div class="row"><h3>Motion</h3><div>{@render choice("motion", [["system", "Match the system"], ["reduced", "Reduced"]])}<small>Reduced shows panels, menus and pages at once, without moving them.</small></div></div>
         <div class="row"><h3>Contrast</h3><div>{@render choice("contrast", [[false, "Standard"], [true, "More contrast"]])}<small>More contrast makes quiet text and lines stand out in both themes.</small></div></div>
+        <div class="row"><h3>Reid</h3><div class="reid">
+          <svg class="me" viewBox="4 9 18 20" width="58" height="64" aria-hidden="true">{@html frames.rest[0]}</svg>
+          <div>{@render tick(settings.reid, "A little companion in a bar at the bottom of the window", (on) => set("reid", on))}
+          {#if settings.reid}<div class="pick">{@render tick(settings.reidSay, "Show messages", (on) => set("reidSay", on))}{@render tick(settings.reidQuote, "Show a quote in the morning", (on) => set("reidQuote", on))}{@render tick(settings.reidIdle, "Idle scenes", (on) => set("reidIdle", on))}{@render tick(settings.reidStatus, "Show connections on the right", (on) => set("reidStatus", on))}</div>{/if}
+          <small>He reacts to what happens in your tabs. Click him to open the assistant.</small></div></div></div>
       {:else if app.settings === "Terminal"}
         <div class="row"><h3>Shell</h3><div>
           <select value={settings.shell} aria-label="Shell" onchange={(e) => set("shell", e.currentTarget.value)}><option value="">{about?.shell ?? ""} (login shell)</option>{#each (about?.shells ?? []).filter((s) => s !== about?.shell) as s (s)}<option value={s}>{s}</option>{/each}</select>
@@ -231,6 +237,9 @@
   small { font-size: calc(12px * var(--k)); line-height: calc(16px * var(--k)); color: var(--muted); }
   label { display: flex; align-items: center; gap: 8px; } input[type="radio"] { accent-color: var(--accent); margin: 0; width: 14px; height: 14px; flex: none; }
   .pick { display: flex; flex-direction: column; gap: 8px; }
+  .reid { display: flex; gap: 20px; align-items: flex-start; }
+  .reid .me { flex: none; }
+  .reid .pick { margin: 10px 0 0 22px; }
   .line { display: flex; align-items: center; gap: 8px; } .line > span { color: var(--muted); } .line > .on { color: var(--text); } .line > .bad { color: var(--err); }
   .n, .find input, select, .sheet :global(select) { all: unset; box-sizing: border-box; background: var(--l1); border-radius: 4px; padding: 5px 10px; color: var(--text); user-select: text; -webkit-user-select: text; }
   .n { width: 64px; text-align: right; font-family: var(--mono); } .n.wide { width: 96px; }

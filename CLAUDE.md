@@ -52,7 +52,7 @@ Also:
   `recorder.ts` and `harvest.ts` turn finished output into page records. `app/web/src/views`: tables, logs, JSON,
   YAML and Markdown (`detect.ts` decides, `show.svelte.ts` swaps them in). `app/web/src/agent`: Claude Code as a
   conversation, from its hooks (`internal/term/agent.go`), and Antigravity, over its protocol (`acp.ts`, `internal/term/line.go`). `internal/assist` and `app/web/src/assist`: the sidebar's
-  assistant and its tools, with Claude Code or Antigravity (`agy.go`); `internal/approve` decides which of its commands run without asking. `app/web/src/ui`: everything around it;
+  assistant and its tools, with Claude Code or Antigravity (`agy.go`); `internal/approve` decides which of its commands run without asking. `app/web/src/reid`: Reid, the companion in the bar at the bottom (`frames.ts` comes from the design; `reid.ts` decides what he does). `app/web/src/ui`: everything around it;
   `motion.ts` is how it comes and goes.
 - `make app` builds `build/Relay.app`, and `make run` opens it. The version is in `app/macos/Info.plist`. There are no releases
   yet: a build is `make check`, the full `make checks`, then `make app` (signed ad hoc).

@@ -36,6 +36,12 @@ export interface Settings {
   connected: Partial<Record<Helper, boolean>>; // the agents the user said yes to
   model: Record<Helper, string>; // "" is what the agent itself would take
   lastBackup: number; // when one was last made here; 0 is never
+  reid: boolean; // the bar at the bottom, with Reid in it
+  reidSay: boolean; // he shows a line now and then
+  reidQuote: boolean; // a quote, once in the morning
+  reidIdle: boolean; // idle scenes when nothing happens
+  reidStatus: boolean; // connections on the right of the bar
+  quoteDay: string; // the day the quote was last shown
 }
 
 /** The agents that can be the assistant: they can do without tools of their own. */
@@ -44,7 +50,8 @@ export const helpers: Helper[] = ["claude", "antigravity"];
 
 const KEY = "relay.settings";
 const defaults: Settings = { theme: "system", scale: 1, motion: "system", keepPrompt: false, welcomed: false, font: "", line: 1.5, contrast: false, shell: "", lines: 200_000, suggest: true, optionIsMeta: false, askPaste: true, bell: "flash",
-  views: "auto", hidden: {}, viewMax: 20, remote: "ask", retries: 5, lockAfter: 15, stayOpen: false, keys: {}, original: {}, blocks: {}, folded: {}, offerFill: true, offerSave: true, neverSave: {}, share: { host: true, last: true, earlier: false }, readAsk: false, agy: "", agent: "claude", connected: {}, model: { claude: "", antigravity: "" }, lastBackup: 0 };
+  views: "auto", hidden: {}, viewMax: 20, remote: "ask", retries: 5, lockAfter: 15, stayOpen: false, keys: {}, original: {}, blocks: {}, folded: {}, offerFill: true, offerSave: true, neverSave: {}, share: { host: true, last: true, earlier: false }, readAsk: false, agy: "", agent: "claude", connected: {}, model: { claude: "", antigravity: "" }, lastBackup: 0,
+  reid: true, reidSay: true, reidQuote: true, reidIdle: true, reidStatus: true, quoteDay: "" };
 function load(): Settings {
   try {
     const s = { ...defaults, ...JSON.parse(localStorage.getItem(KEY) ?? "{}") };

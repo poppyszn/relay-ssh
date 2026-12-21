@@ -3,7 +3,8 @@
 import { app } from "./app.svelte";
 import { blank } from "./connections";
 import { ask } from "./control";
-import { isLight, save, settings } from "./settings.svelte";
+import { change, isLight, save, settings } from "./settings.svelte";
+import { reid } from "./reid/reid.svelte";
 import { vault } from "./vault.svelte";
 import type { Rec } from "./session/recorder";
 import type { Session } from "./session/session.svelte";
@@ -1338,6 +1339,43 @@ EOF`);
     await exec(s, "rm -f /tmp/relay-assist");
   },
 
+  async reid() {
+    change("reid", true); change("reidSay", true); change("reidStatus", true);
+    const s = await fresh();
+    await sleep(300);
+    const bar = document.querySelector<HTMLElement>("footer.reid"), main = document.querySelector("main")!;
+    must(bar, "Reid's bar isn't there, though it is on by default");
+    const b = bar!.getBoundingClientRect();
+    same([Math.round(b.height), Math.round(b.bottom)], [40, innerHeight], "the bar's place");
+    must(main.getBoundingClientRect().bottom <= b.top + 0.5, "the terminal runs under the bar");
+    const cube = bar!.querySelector<SVGRectElement>("svg rect[rx='2']");
+    must(cube && cube.getBoundingClientRect().width > 15, "Reid isn't drawn");
+    const probe = document.body.appendChild(Object.assign(document.createElement("i"), { style: "color: var(--text)" }));
+    same(getComputedStyle(cube!).fill, getComputedStyle(probe).color, "Reid's colour is the theme's text colour");
+    probe.remove();
+    reid.said = 0;
+    await exec(s, "sh -c 'sleep 2.2; exit 3'");
+    await sleep(100);
+    same(reid.pose, "worried", "after a failed command");
+    must(bar!.querySelector(".say")!.textContent!.includes("sh failed, want a hand?"), `the line: ${bar!.querySelector(".say")!.textContent}`);
+    bar!.querySelector<HTMLButtonElement>(".act")!.click();
+    await sleep(300);
+    must(app.sidebar && app.side === "assistant", "want a hand? doesn't open the assistant");
+    app.do("sidebar");
+    const stage = bar!.querySelector(".stage")!;
+    stage.dispatchEvent(new MouseEvent("mouseenter"));
+    await sleep(50);
+    must(bar!.querySelector(".hint")?.textContent?.startsWith("Open assistant") && bar!.querySelector(".bubble"), "hovering Reid shows no bubble");
+    bar!.querySelector<HTMLButtonElement>(".who")!.click();
+    await sleep(300);
+    must(app.sidebar && app.side === "assistant", "clicking Reid doesn't open the assistant");
+    stage.dispatchEvent(new MouseEvent("mouseleave"));
+    app.do("sidebar");
+    change("reid", false);
+    await sleep(200);
+    must(!document.querySelector("footer.reid"), "the bar stays when Reid is turned off");
+    change("reid", true);
+  },
   async typing() {
     const s = await fresh(), stop = lag(), p = exec(s, "yes 'some heavy output that keeps going'");
     await sleep(1500);
