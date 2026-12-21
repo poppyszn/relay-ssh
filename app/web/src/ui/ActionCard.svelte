@@ -4,10 +4,11 @@
   import { untrack } from "svelte";
   import { rise } from "../motion";
   import type { PendingAction } from "../actions/extension";
-  let { pending: a, answer }: { pending: PendingAction; answer: (yes: boolean, command?: string) => void } = $props();
+  let { pending: a, answer, take = true }: { pending: PendingAction; answer: (yes: boolean, command?: string) => void; take?: boolean } = $props();
 
   const born = performance.now();
   let editing = $state(false), text = $state(untrack(() => a.command)), hint = $state(""), card: HTMLElement;
+  $effect(() => { if (take && card) card.focus({ preventScroll: true }); });
   const keysFor = $derived(a.strict ? "⌘⇧↵" : "⌘↵");
   const yes = () => { if (text.trim()) answer(true, text.trim()); };
   const edit = () => { editing = true; };
@@ -25,7 +26,7 @@
 </script>
 
 <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
-<div class="card" role="alertdialog" aria-label={`Needs approval: ${a.reason}`} tabindex="0" bind:this={card} {onkeydown} {@attach rise} {@attach (el) => el.focus({ preventScroll: true })}>
+<div class="card" role="alertdialog" aria-label={`Needs approval: ${a.reason}`} tabindex="0" bind:this={card} {onkeydown} {@attach rise}>
   <div class="why" class:warn={a.warn}><svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true"><circle cx="6" cy="6" r="5" /><path d="M6 3.2v3.4M6 8.4v.4" stroke-linecap="round" /></svg>Needs approval · {a.reason}</div>
   <div class="ui">{a.where}</div>
   <p>{a.why}</p>
@@ -41,7 +42,8 @@
 
 <style>
   .card { display: flex; flex-direction: column; gap: 6px; outline: none; }
-  .card:focus-visible .why { text-decoration: underline; text-decoration-color: var(--accent); text-underline-offset: 4px; text-decoration-thickness: 2px; }
+  .card:focus { outline: none; }
+  .card:focus .why { text-decoration: underline; text-decoration-color: var(--accent); text-underline-offset: 4px; text-decoration-thickness: 2px; }
   .why { display: flex; align-items: center; gap: 8px; color: var(--text); font-size: calc(12px * var(--k)); line-height: calc(16px * var(--k)); } .why svg { flex: none; } .warn { color: var(--warn); }
   p { margin: 0; overflow-wrap: anywhere; }
   pre, textarea { all: unset; box-sizing: border-box; display: block; background: var(--bg); border-radius: 4px; padding: 8px 12px; font: 400 calc(13px * var(--k)) / calc(20px * var(--k)) var(--mono); color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 40vh; overflow-y: auto; user-select: text; -webkit-user-select: text; }

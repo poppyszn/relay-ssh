@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onMount } from "svelte";
   import { copyText } from "../control";
   import { count, plural } from "../format";
   import Bar from "./Bar.svelte";
@@ -12,6 +13,30 @@
   let by = $state(-1), down = $state(false), filtering = $state(false), filter = $state("");
   let cell: { row: number; col: number } | undefined = $state.raw(), said = $state("");
   let root: HTMLElement, rows: Rows;
+  let pop: HTMLElement | undefined = $state(), where = $state.raw<{ top: number; left: number } | undefined>(), moved = $state(0);
+  onMount(() => {
+    const bump = () => moved++, seen = new ResizeObserver(bump);
+    seen.observe(frame.page);
+    const away = (e: PointerEvent) => { if (cell && !root.contains(e.target as Node)) cell = undefined; };
+    document.addEventListener("pointerdown", away, true);
+    addEventListener("resize", bump);
+    return () => { seen.disconnect(); document.removeEventListener("pointerdown", away, true); removeEventListener("resize", bump); };
+  });
+  /** Keeps the picked-cell card next to its cell, inside the visible page, without moving the layout. */
+  function place() {
+    if (!pick || !pop) return;
+    const el = root.querySelector<HTMLElement>(`.tr[data-i="${pick.row}"]`)?.querySelectorAll<HTMLElement>("[role=gridcell]")[pick.col];
+    if (!el) return;
+    const c = el.getBoundingClientRect(), r = root.getBoundingClientRect(), p = frame.page.getBoundingClientRect(), pad = 8;
+    pop.style.maxWidth = `${Math.min(560, Math.max(200, p.width - pad * 2))}px`;
+    const w = pop.offsetWidth, h = pop.offsetHeight;
+    const left = Math.max(p.left - r.left + pad, Math.min(c.left - r.left, p.right - r.left - w - pad));
+    let top = c.bottom - r.top + 6;
+    if (c.bottom + 6 + h > p.bottom - pad) top = c.top - r.top - h - 6;
+    top = Math.max(p.top - r.top + pad, top);
+    where = { top, left };
+  }
+  $effect(() => { pick; pop; moved; if (!pick || !pop) where = undefined; else place(); });
 
   const order = $derived(by < 0 ? t.rows.map((_, i) => i) : sorted(t, source.lines, by, down));
   const shown = $derived.by(() => {
@@ -73,7 +98,7 @@
     </Bar>
   {/if}
   {#each t.before as i (i)}<div class="note">{source.lines[i]}</div>{/each}
-  <div class="scroll" data-keep>
+  <div class="scroll" data-keep onscroll={() => moved++}>
     <div style:min-width="{wide}px">
       <div class="head" role="row" style:grid-template-columns={grid}>
         {#each t.columns as c, i (i)}
@@ -98,7 +123,7 @@
   {/if}
   {#each t.after as i (i)}<div class="note">{source.lines[i]}</div>{/each}
   {#if pick}
-    <div class="cell float" role="region" aria-label="Picked cell">
+    <div class="cell float" role="region" aria-label="Picked cell" bind:this={pop} style:top="{where?.top ?? 0}px" style:left="{where?.left ?? 0}px" style:visibility={where ? "visible" : "hidden"}>
       <div class="ui">{t.columns[pick.col].name}{pick.col ? ` · ${value(pick.row, 0)}` : ""}</div>
       <div class="whole">{value(pick.row, pick.col) || "(empty)"}</div>
       {#if choices.length && acts}
@@ -132,7 +157,7 @@
   .note { white-space: pre-wrap; margin: 8px 0; color: var(--sec); }
   .none { padding: 8px 0; font: 400 calc(13px * var(--k)) / calc(20px * var(--k)) var(--ui); letter-spacing: 0; }
   .none b { font-weight: 500; color: var(--text); }
-  .cell { margin-top: 8px; max-width: 760px; padding: 10px 14px; animation: none; }
+  .cell { position: absolute; z-index: 4; margin: 0; width: max-content; min-width: min(280px, calc(100vw - 16px)); max-width: min(560px, calc(100vw - 16px)); padding: 10px 14px; animation: none; }
   .whole { color: var(--text); white-space: pre-wrap; word-break: break-all; margin: 6px 0 8px; max-height: 200px; overflow-y: auto; user-select: text; }
   .row-acts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
   .act { padding: 4px 8px; border-color: var(--line); font-weight: 400; gap: 6px; }

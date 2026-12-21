@@ -65,10 +65,9 @@
     if (e.key === "Enter" && !e.shiftKey && !e.altKey) { e.preventDefault(); if (!c.ask) send(); }
     else if (e.key === "Escape") { e.preventDefault(); if (reviewing) reviewing = false; else s.focus(); }
   }
-  // A question that comes takes the keyboard only from the sidebar; the field gets it back.
+  // A question that comes takes the keyboard; the field gets it back.
   let asked = false;
   $effect(() => { const on = !!c.ask; if (asked && !on) queueMicrotask(() => { if (document.activeElement === document.body) field?.focus(); }); asked = on; });
-  const mine = () => document.activeElement === document.body || !!document.activeElement?.closest(".assist");
   const read = (r: Reply) => markdown(r.text.split("\n"), true);
   let top = 0;
   // Only going up leaves the end; text that grows below doesn't.
@@ -109,7 +108,7 @@
             {#if i.again && at === c.items.length - 1}{@const again = i.again}<div class="row"><button class="b" onclick={() => send(again)}>Try again</button></div>{/if}</div>
         {/if}
       {/each}
-      {#if c.ask}{#key c.ask}<ApproveCard ask={c.ask} take={mine()} />{/key}
+      {#if c.ask}{#key c.ask}<ApproveCard ask={c.ask} take={!app.covered} />{/key}
       {:else if c.running}
         <div class="going" {@attach fade}><div class="head">Running on {p?.place === "mac" ? "this Mac" : c.name} · {elapsed(Math.max(0, now - c.running.since))}</div><code>{c.running.command}</code><div class="ui">{c.running.how[0].toUpperCase() + c.running.how.slice(1)}</div></div>
       {:else if quiet}<Thinking of={c.agent} />{/if}

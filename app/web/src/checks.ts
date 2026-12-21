@@ -468,6 +468,7 @@ const all: Record<string, () => Promise<unknown>> = {
     must(!t.saving && !card(), "a wrong password was offered");
     t.term.input("open-sesame\r");
     await until("the offer to save", () => /Save this password/.test(says()));
+    must(document.activeElement === card(), "the save card isn't focused");
     must(!t.term.buffer.active.getLine(0)?.translateToString().includes("sesame"), "the password is on the page");
     press("Enter", { metaKey: true });
     await until("the entry", () => vault.state.entries.length === 1);
@@ -477,6 +478,7 @@ const all: Record<string, () => Promise<unknown>> = {
     // The next time it is offered, and only Return, after a moment, fills it.
     t = app.open({ kind: "host", host: "locked" });
     await until("the card", () => t.card?.open);
+    must(document.activeElement === card(), "the password card isn't focused");
     press("Enter"); await sleep(50);
     must(t.card?.open && !t.phase.includes("live"), "a key already on its way filled it");
     must(/checked: the prompt comes from ssh/.test(says()) && !says().includes("sesame"), says());
@@ -524,7 +526,8 @@ const all: Record<string, () => Promise<unknown>> = {
     await until("two entries", () => vault.state.entries.length === 2);
     s.send("sudo echo it ran\r");
     await until("its card", () => s.card?.open);
-    s.term.input("x");
+    must(document.activeElement === card(), "the sudo card isn't focused");
+    press("x"); // typed from the focused card; goes to the program and puts the card away
     await sleep(50);
     must(!s.card, "typing left the card there");
     s.term.input("\x7flocal-one\r");
@@ -1266,6 +1269,7 @@ EOF`);
     must(el(s, r).cap.innerText.startsWith("Run by Claude Code"), "nobody says who ran it");
     await until(has("Got: $ command ls -d /tmp"), "it didn't hear the result");
     await say(run("echo one > /tmp/relay-assist; cat /tmp/relay-assist"));
+    s.focus(); // the card still takes the keyboard from the terminal
     await asks();
     must(document.activeElement === card() && has("Not one plain command")() && s.recs.at(-1) === r, "it didn't ask, or ran already");
     press("Enter", { metaKey: true }); await sleep(50); must(card(), "answered by a key that was on its way");
@@ -1403,6 +1407,12 @@ EOF`);
     const dv = el(s, ps).el;
     let card = await pickRow(dv, 0);
     same(labels(card), ["Logs", "Restart", "Stop", "Shell"], "docker actions");
+    const cellBox = dv.querySelector<HTMLElement>('.tr[data-i="0"] [role=gridcell]')!.getBoundingClientRect();
+    const cardBox = card.getBoundingClientRect(), pageBox = $(".page").getBoundingClientRect();
+    const below = cardBox.top >= cellBox.bottom - 1 && cardBox.top <= cellBox.bottom + 24;
+    const above = cardBox.bottom <= cellBox.top + 1 && cardBox.bottom >= cellBox.top - 24;
+    must(cardBox.height > 0 && (below || above), `the cell card isn't next to its cell ${JSON.stringify({ cell: [cellBox.top, cellBox.bottom], card: [cardBox.top, cardBox.bottom] })}`);
+    must(cardBox.left >= pageBox.left && cardBox.right <= pageBox.right + 1 && cardBox.top >= pageBox.top && cardBox.bottom <= pageBox.bottom + 1, "the cell card is outside the page");
     key("1");
     await until("logs ran without asking", () => s.recs.some((r) => r.command.startsWith("command docker logs")));
     const logs = s.recs.findLast((r) => r.command.startsWith("command docker logs"))!;
@@ -1415,6 +1425,7 @@ EOF`);
     await until("restart asks first", () => !!s.pending);
     must(!s.recs.slice(before).some((r) => r.command.includes("docker restart")), "restart ran before the answer");
     const asks = $(".panel .card");
+    must(document.activeElement === asks, "the action card isn't focused");
     must(asks && /Needs approval · Not recognised as read-only/.test(asks.textContent!) && asks.textContent!.includes("docker restart 'web'"), `the question: ${asks?.textContent}`);
     await sleep(650);
     key("Escape");

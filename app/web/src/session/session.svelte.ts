@@ -632,6 +632,8 @@ export class Session {
   private tell(m: object) { if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(m)); }
   send(d: string) { this.raw(this.enc.encode(d)); }
 
+  /** Types as if at the terminal, even when a prompt card has the keyboard. */
+  typeThrough(d: string) { this.focus(); this.typed(d); }
   private typed(d: string) {
     // Answers the terminal gives by itself, such as its cursor position, are not typing.
     if (!/^\x1b\[[?>\d;]*[Rcn]$/.test(d) && !d.startsWith("\x1b]")) {

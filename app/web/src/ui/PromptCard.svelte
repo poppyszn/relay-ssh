@@ -12,16 +12,47 @@
   const sure = $derived(!!c && c.checked && exact && !o!.moved && !c.refused);
   let at = $state(0);
   $effect(() => { c?.choosing; at = 0; });
+  let promptEl = $state<HTMLElement>(), saveEl = $state<HTMLElement>(), focused: HTMLElement | undefined;
+  // A card that comes up takes the keyboard, unless a dialog is in front or the tab is hidden.
+  $effect(() => {
+    const target = !active || app.covered ? undefined : c?.open ? promptEl : s.saving ? saveEl : undefined;
+    if (target && target !== focused) { focused = target; target.focus({ preventScroll: true }); }
+    if (!target) focused = undefined;
+  });
 
   const since = () => performance.now() - (c?.at ?? 0);
   const choose = () => { if (c && all.length) s.card = { ...c, choosing: true, at: performance.now() }; };
   const pick = (x: Offer) => { if (c) s.card = { ...c, pick: x, choosing: false, at: performance.now() }; };
   const why = (x: Offer) => (x.program && x.host ? "" : !x.uses.length ? "isn't saved for anything yet" : x.host ? `saved for another program` : x.program ? "saved for another host" : "saved for something else");
+  /** A key that types in the terminal, for when the card itself has the keyboard. */
+  function typedData(e: KeyboardEvent): string | undefined {
+    if (e.metaKey) return undefined;
+    if (e.ctrlKey && !e.altKey && e.key.length === 1) {
+      const n = e.key.toUpperCase().charCodeAt(0);
+      return n >= 64 && n <= 95 ? String.fromCharCode(n - 64) : undefined;
+    }
+    if (e.altKey) return undefined;
+    if (e.key.length === 1) return e.key;
+    if (e.key === "Backspace") return "\x7f";
+    return undefined;
+  }
 
   function keys(e: KeyboardEvent) {
     if (!active || app.covered || (e.target as Element).closest?.(".side")) return;
     const stop = () => { e.preventDefault(); e.stopPropagation(); };
+    const inCard = !!promptEl?.contains(e.target as Node) || !!saveEl?.contains(e.target as Node);
     if (s.saving && e.metaKey && !e.shiftKey && e.key === "Enter") { stop(); if (!e.repeat) void s.saveTyped(); return; }
+    if (s.saving && e.key === "Escape") { stop(); if (!e.repeat) s.dropTyped(); return; }
+    // Starting to type puts the card away and sends that key to the program, as the design says.
+    if (inCard && !/^(Enter|Escape|Arrow|Tab)/.test(e.key)) {
+      const d = typedData(e);
+      if (d) {
+        stop();
+        if (s.saving) s.dropTyped();
+        s.typeThrough(d);
+        return;
+      }
+    }
     if (!c?.open) return;
     const early = e.repeat || since() < 400; // a key that was on its way before the card came
     if (c.choosing) {
@@ -47,7 +78,7 @@
 <svelte:window onkeydowncapture={keys} />
 
 {#if c?.open}
-  <div {@attach rise} class="panel float card" role="dialog" aria-label={`${what} is asking for a password`}>
+  <div {@attach rise} class="panel float card" role="dialog" aria-label={`${what} is asking for a password`} tabindex="-1" bind:this={promptEl}>
     <p class="ui">{what} is asking for a password{c.target ? ` · ${here(c.target)}` : ""} · {c.checked ? `checked: the prompt comes from ${what} on this Mac` : "not checked"}</p>
     {#if c.locked}
       <h2>The vault is locked</h2>
@@ -83,7 +114,7 @@
 
 {#if s.saving}
   {@const k = s.saving}
-  <div {@attach rise} class="panel float card" role="dialog" aria-label="Save this password?">
+  <div {@attach rise} class="panel float card" role="dialog" aria-label="Save this password?" tabindex="-1" bind:this={saveEl}>
     <h2>{k.id ? `Update the password in “${k.name}”?` : "Save this password in the vault?"}</h2>
     <p>It worked for {k.program} on {here(k.target)}. {k.exists ? "Relay will offer it the next time, and fill it only when you press ↵." : "You don't have a vault yet. Creating one takes a master password, and Relay then keeps this one in it."}</p>
     <div class="row">
@@ -96,6 +127,8 @@
 
 <style>
   .card { margin: 10px 0 0; max-width: 680px; padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; }
+  .card:focus { outline: none; }
+  .card:focus h2 { text-decoration: underline; text-decoration-color: var(--accent); text-underline-offset: 4px; text-decoration-thickness: 2px; }
   p, h2 { margin: 0; } p.ui { font-size: calc(12px * var(--k)); line-height: calc(16px * var(--k)); }
   .warn { color: var(--warn); }
   .all { max-height: 240px; overflow-y: auto; margin: 0 -8px; }
