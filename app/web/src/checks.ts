@@ -528,7 +528,13 @@ const all: Record<string, () => Promise<unknown>> = {
     s.send("sudo echo it ran\r");
     await until("its card", () => s.card?.open);
     must(document.activeElement === card(), "the sudo card isn't focused");
-    press("x"); // typed from the focused card; goes to the program and puts the card away
+    press("v", { metaKey: true }); // the terminal has to have the keyboard for what is pasted
+    must(s.card?.open && document.activeElement?.closest(".xterm"), "a paste would be lost in the card");
+    card().focus();
+    card().querySelector("button")!.focus(); press(" ");
+    must(s.card?.open, "Space on a button was typed into the prompt");
+    card().focus();
+    press("x", { altKey: true }); // typed from the focused card, here with ⌥; goes to the program and puts the card away
     await sleep(50);
     must(!s.card, "typing left the card there");
     s.term.input("\x7flocal-one\r");
@@ -1611,6 +1617,11 @@ EOF`);
       await sleep(50);
       panel().querySelector<HTMLButtonElement>("button.b.primary")!.click();
       const other = () => app.tabs.find((t) => t !== s && t.conn?.name === "web");
+      // Blocks on a server are the user's to turn on: the runbook waits for the answer.
+      await until("the question about blocks", () => other()?.offer, 25000);
+      await sleep(400);
+      must(other()!.offer && !other()!.integrated, "the runbook answered the question about blocks by itself");
+      await other()!.turnOnBlocks(false);
       await until("remote tab asks", () => !!other()?.pending, 25000);
       await sleep(650);
       const remoteCard = $(".panel .card");
@@ -1698,6 +1709,13 @@ EOF`);
     s.original(r);
     await sleep(50);
     must(!s.shown.get(r), "original restored");
+    // The same file in two commits, as `git log -p` prints it: both are there, each under its message.
+    const patch = (n: number) => `commit ${n}\\n\\n    Message ${n}\\n\\ndiff --git a/a.txt b/a.txt\\n--- a/a.txt\\n+++ b/a.txt\\n@@ -1 +1 @@\\n-one\\n+two\\n`;
+    const d = await exec(s, `printf '${patch(1)}${patch(2)}'`);
+    await sleep(150);
+    same(s.shown.get(d)?.kind, "read", "a view for a patch");
+    const patches = el(s, d).el.querySelector(".read")!;
+    same([patches.querySelectorAll(".group").length, /Message 1/.test(patches.textContent!), /Message 2/.test(patches.textContent!)], [2, true, true], "two patches of one file");
   },
 
   async reid() {

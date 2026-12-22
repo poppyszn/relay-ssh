@@ -31,8 +31,7 @@
       const n = e.key.toUpperCase().charCodeAt(0);
       return n >= 64 && n <= 95 ? String.fromCharCode(n - 64) : undefined;
     }
-    if (e.altKey) return undefined;
-    if (e.key.length === 1) return e.key;
+    if (e.key.length === 1) return e.key; // with ⌥ too: it is the character the layout gives
     if (e.key === "Backspace") return "\x7f";
     return undefined;
   }
@@ -43,6 +42,9 @@
     const inCard = !!promptEl?.contains(e.target as Node) || !!saveEl?.contains(e.target as Node);
     if (s.saving && e.metaKey && !e.shiftKey && e.key === "Enter") { stop(); if (!e.repeat) void s.saveTyped(); return; }
     if (s.saving && e.key === "Escape") { stop(); if (!e.repeat) s.dropTyped(); return; }
+    // The terminal takes these itself: ⌥ may begin an accent, and ⌘V pastes where the keyboard is.
+    if (inCard && (e.key === "Alt" || e.key === "Dead" || e.metaKey && e.key.toLowerCase() === "v")) return s.focus();
+    if (inCard && e.key === " " && (e.target as Element).closest?.("button")) return; // presses that button
     // Starting to type puts the card away and sends that key to the program, as the design says.
     if (inCard && !/^(Enter|Escape|Arrow|Tab)/.test(e.key)) {
       const d = typedData(e);
