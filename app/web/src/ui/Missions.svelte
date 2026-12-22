@@ -135,11 +135,11 @@
               {#if r.reason}<div class="reason">{r.reason}</div>{/if}
               {#if r.command}<pre><i>$</i> {r.command}</pre>{/if}
               {#if r.actions.length}
-                <div class="row actions">{#each r.actions as a (a.label)}<button class="b" class:primary={a.primary} class:bad={a.danger} onclick={a.run}>{a.label}</button>{/each}</div>
+                <div class="row actions">{#each r.actions as a, n (n)}<button class="b" class:primary={a.primary} class:bad={a.danger} onclick={a.run}>{a.label}</button>{/each}</div>
               {:else}
                 <div class="detail">{r.detail}</div>
               {/if}
-              {#if r.did.length}<div class="did ui">{#each r.did as d (d)}<span>{d}</span>{/each}</div>{/if}
+              {#if r.did.length}<div class="did ui">{#each r.did as d, n (n)}<span>{d}</span>{/each}</div>{/if}
             </div>
             <div class="side">
               {#if r.files.length}

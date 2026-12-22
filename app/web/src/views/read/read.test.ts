@@ -3,6 +3,7 @@ import { detect } from "../detect";
 import { finish } from "../source";
 import { looksReadable, parseRead } from "./read";
 import { groupLines } from "./sections";
+import { extractDiffFiles, extractSteps } from "./shapes";
 import { extractTemplates } from "./templates";
 import { scanTokens } from "./tokens";
 
@@ -51,6 +52,30 @@ describe("Reading engine: stack traces", () => {
     expect(grouped[0].tone).toBe("err");
     expect(grouped[0].trace).toEqual([1, 2]);
     expect(grouped[1].tone).toBe("ok");
+  });
+});
+
+describe("Reading engine: diffs", () => {
+  const patch = (msg: string) => ["commit 1f2e", "", `    ${msg}`, "", "diff --git a/q.sql b/q.sql", "index 1a2b3c..4d5e6f 100644", "--- a/q.sql", "+++ b/q.sql", "@@ -1,3 +1,3 @@", " a", "--- old comment", "+++ new comment", " b"];
+  it("counts by the hunk, keeps commit messages, and reads the same file twice", () => {
+    const raw = [...patch("First"), "", ...patch("Second"), "\\ No newline at end of file", "commit 9a"];
+    const files = extractDiffFiles(raw);
+    expect(files.map((f) => [f.name, f.from, f.added, f.removed])).toEqual([["q.sql", 4, 1, 1], ["q.sql", 18, 1, 1]]);
+    expect(files.map((f) => f.before.map((n) => n.text))).toEqual([["commit 1f2e", "    First"], ["commit 1f2e", "    Second"]]);
+    expect(files[1].after).toEqual([{ line: raw.length - 1, text: "commit 9a" }]);
+  });
+  it("separates plain diffs, and keeps the note of a file without lines", () => {
+    const two = ["--- a.txt", "+++ b.txt", "@@ -1 +1 @@", "-x", "+y", "--- c.txt", "+++ d.txt", "@@ -1 +1 @@", "-x", "+y"];
+    expect(extractDiffFiles(two).map((f) => f.name)).toEqual(["b.txt", "d.txt"]);
+    const moved = ["diff --git a/i.png b/i.png", "Binary files a/i.png and b/i.png differ", ...patch("x").slice(4)];
+    expect(extractDiffFiles(moved)[0].before.map((n) => n.text)).toEqual(["Binary files a/i.png and b/i.png differ"]);
+  });
+  it("points at the right words of an indented step, and passes over a very long line quickly", () => {
+    const [step] = extractSteps(groupLines(["  ✓ built in 412ms"]));
+    for (const t of step.tokens!) expect(step.label.slice(t.start, t.end)).toBe(t.text);
+    const at = performance.now();
+    expect(scanTokens("a-".repeat(200_000))).toEqual([]);
+    expect(performance.now() - at).toBeLessThan(50);
   });
 });
 

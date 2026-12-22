@@ -35,6 +35,7 @@ const RULES: [TokenKind, RegExp][] = [
 /** Extracts non-overlapping universal tokens from a single line, sorted by start offset. */
 export function scanTokens(line: string): Token[] {
   const found: Token[] = [];
+  if (line.length > 2000) return found; // minified or encoded: nothing to read, and slow to look through
   for (const [kind, re] of RULES) {
     re.lastIndex = 0;
     let m: RegExpExecArray | null;

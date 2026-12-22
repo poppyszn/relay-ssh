@@ -14,58 +14,63 @@ export interface DiffFile {
   from: number;
   to: number;
   lines: DiffLine[];
+  before: { line: number; text: string }[]; // what was printed before it, such as a commit's message
+  after?: { line: number; text: string }[]; // and after the last one
 }
+
+const HEADER = /^(?:index [0-9a-f]+\.\.|(?:old|new|deleted file|new file) mode |(?:dis)?similarity index )/;
 
 /** Parses unified diff output (`git diff`, `diff -u`, patches) into per-file diff blocks. */
 export function extractDiffFiles(raw: string[]): DiffFile[] {
   const files: DiffFile[] = [];
   let cur: DiffFile | undefined;
-  let inHunk = false;
+  let left = 0, right = 0; // lines the hunk still has on each side: only they say where it ends
+  let before: DiffFile["before"] = [];
 
   const push = () => {
-    if (cur && cur.lines.length) files.push(cur);
+    if (cur?.lines.length) files.push(cur);
+    else if (cur) before = [...cur.before, ...before]; // only renamed, or binary: its notes go to the next
     cur = undefined;
-    inHunk = false;
   };
+  const start = (name: string, i: number) => { push(); cur = { name, added: 0, removed: 0, from: i, to: i, lines: [], before }; before = []; };
 
   for (let i = 0; i < raw.length; i++) {
     const l = raw[i];
+    if (cur && (left > 0 || right > 0)) {
+      const kind = l[0] === "+" ? "add" : l[0] === "-" ? "del" : l === "" || l[0] === " " ? "ctx" : l[0] === "\\" ? "note" : undefined;
+      if (kind) {
+        if (kind === "add") { cur.added++; right--; } else if (kind === "del") { cur.removed++; left--; } else if (kind === "ctx") { left--; right--; }
+        cur.to = i;
+        cur.lines.push({ line: i, kind: kind === "note" ? "ctx" : kind, text: l });
+        continue;
+      }
+      left = right = 0; // cut short
+    }
     const git = l.match(/^diff --git a\/(.+) b\/(.+)$/);
     if (git) {
-      push();
-      cur = { name: git[2], added: 0, removed: 0, from: i, to: i, lines: [] };
+      start(git[2], i);
       continue;
     }
     if (l.startsWith("--- ") && raw[i + 1]?.startsWith("+++ ")) {
-      if (!cur) {
+      if (!cur || cur.lines.length) {
         const name = raw[i + 1].slice(4).replace(/^[ab]\//, "").split("\t")[0].trim() || "diff";
-        cur = { name, added: 0, removed: 0, from: i, to: i, lines: [] };
+        start(name, i);
       }
       i++; // skip +++ header line
       continue;
     }
-    if (!cur) continue;
-    if (l.startsWith("@@ ")) {
-      inHunk = true;
+    const hunk = cur && l.match(/^@@ -\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@/);
+    if (cur && hunk) {
+      left = +(hunk[1] ?? 1); right = +(hunk[2] ?? 1);
       cur.to = i;
       cur.lines.push({ line: i, kind: "hunk", text: l });
       continue;
     }
-    if (!inHunk) continue;
-    if (l.startsWith("+") && !l.startsWith("+++")) {
-      cur.added++;
-      cur.to = i;
-      cur.lines.push({ line: i, kind: "add", text: l });
-    } else if (l.startsWith("-") && !l.startsWith("---")) {
-      cur.removed++;
-      cur.to = i;
-      cur.lines.push({ line: i, kind: "del", text: l });
-    } else if (l.startsWith(" ") || l === "") {
-      cur.to = i;
-      cur.lines.push({ line: i, kind: "ctx", text: l });
-    }
+    if (cur && l[0] === "\\") { cur.to = i; cur.lines.push({ line: i, kind: "ctx", text: l }); continue; } // "No newline at end of file"
+    if (l.trim() && !HEADER.test(l)) before.push({ line: i, text: l });
   }
   push();
+  if (before.length && files.length) files.at(-1)!.after = before;
   return files;
 }
 
@@ -104,12 +109,12 @@ export function extractSteps(grouped: ReadLine[]): StepItem[] {
         label: text,
         tone: l.tone,
         duration: dur,
-        tokens: l.tokens,
+        tokens: scanTokens(text), // the label has no indentation, so neither can its offsets
         changed: l.changed,
       });
     } else if (steps.length) {
       const prev = steps.at(-1)!;
-      (prev.details ??= []).push({ line: l.index, text, tokens: l.tokens });
+      (prev.details ??= []).push({ line: l.index, text, tokens: scanTokens(text) });
     }
   }
   return steps;

@@ -24,7 +24,7 @@
   let openTrace: Set<number> = $state.raw(new Set());
   let openSections: Set<string> = $state.raw(new Set());
   let openTables: Set<number> = $state.raw(new Set());
-  let openDiffs: Set<string> = $state.raw(new Set());
+  let openDiffs: Set<number> = $state.raw(new Set());
   let openTimeline = $state(false);
 
   onMount(() => {
@@ -61,7 +61,9 @@
     const out: [number, number][] = [];
     if (doc.shape === "diff") {
       for (const f of doc.diffFiles) {
-        if (openDiffs.has(f.name) || words.length > 0) for (const d of f.lines) out.push([d.line, d.line]);
+        for (const n of f.before) out.push([n.line, n.line]);
+        if (openDiffs.has(f.from) || words.length > 0) for (const d of f.lines) out.push([d.line, d.line]);
+        for (const n of f.after ?? []) out.push([n.line, n.line]);
       }
       return out;
     }
@@ -112,6 +114,10 @@
   const rowIndex = (lineIdx: number) => rowMap.get(lineIdx) ?? -1;
 </script>
 
+{#snippet notes(list: { line: number; text: string }[] | undefined)}
+  {#each list ?? [] as n (n.line)}<div class="rline" data-i={rowIndex(n.line)}>{n.text}</div>{/each}
+{/snippet}
+
 <div class="read" bind:this={root}>
   {#if filtering}
     <Bar bind:value={filter} label="filter output" close={() => { filtering = false; filter = ""; leave(); }}>
@@ -133,16 +139,18 @@
   {/if}
 
   {#if doc.shape === "diff"}
-    {#each doc.diffFiles as f (f.name)}
-      {@const isOpen = openDiffs.has(f.name) || words.length > 0}
+    {#each doc.diffFiles as f (f.from)}
+      {@const isOpen = openDiffs.has(f.from) || words.length > 0}
+      {@render notes(f.before)}
       <FoldGroup
         title={`${f.name}  +${f.added} -${f.removed}`}
         count={f.lines.length}
         open={isOpen}
-        ontoggle={() => (openDiffs = flip(openDiffs, f.name))}
+        ontoggle={() => (openDiffs = flip(openDiffs, f.from))}
       >
         <DiffBlock lines={f.lines} {rowIndex} />
       </FoldGroup>
+      {@render notes(f.after)}
     {/each}
   {:else}
     {#if doc.errors.length}
