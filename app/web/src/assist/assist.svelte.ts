@@ -43,6 +43,7 @@ export class Chat {
   explainFor: Rec | undefined = $state.raw(); // the failed command being explained, until the next message
   explainTab?: Session;
   place: Place | undefined = $state.raw();
+  private placeOf?: Session; // the tab it is about
   text = $state(""); // being written
   waits = $state(""); // sent while the last one was still being answered
   private session: string = crypto.randomUUID();
@@ -183,7 +184,7 @@ export class Chat {
       text: running ? s.liveText(300) : r.pieces.map((p) => p.text).join("\n") };
   }
   private seen(about: Rec | undefined = this.newest, s: Session = this.tab) {
-    const place = s === this.tab && this.place ? this.place.place : s.remote || s.where || s.dialled ? "remote" : "mac";
+    const place = this.place && this.placeOf === s ? this.place.place : s.remote || s.where || s.dialled ? "remote" : "mac";
     const where = { mac: "on this Mac", remote: "on another machine", unknown: "in a shell Relay can't place" }[place];
     const doing = s.phase === "ended" ? "the session has ended" : s.running ? `running ${s.command}` : "";
     const tabs = app.tabs.map((t, i) => ({ index: i + 1, current: t === s, name: this.nameOf(t), folder: t.cwd, doing: t.phase === "ended" ? "the session has ended" : t.running ? `running ${t.command}` : "" }));
@@ -194,7 +195,12 @@ export class Chat {
     return ask<Place>("assist-check", { tab: s.tab, remote: s.remote || !!s.away || !!s.dialled, conn: s.conn?.id ?? "", command });
   }
   async check(command = ""): Promise<Place> {
-    return (this.place = await this.lookup(command, this.tab));
+    const s = this.tab;
+    if (s !== this.placeOf) this.place = undefined; // what was true of another tab
+    this.placeOf = s;
+    const p = await this.lookup(command, s);
+    if (this.placeOf === s) this.place = p;
+    return p;
   }
   private spot(p: Place, s: Session = this.tab) {
     if (p.place === "mac") return `This Mac · ${s.cwd}`;
@@ -219,8 +225,8 @@ export class Chat {
       return names.some((x) => x.toLowerCase() === q) || (q.length >= 3 && names.some((x) => x.toLowerCase().includes(q)));
     });
     if (hits.length === 1) return hits[0];
-    if (!hits.length) throw new Error(`No open tab matches “${raw}”. Open tabs: ${app.tabs.map((t, i) => `${i + 1}. ${this.nameOf(t)}`).join(", ")}.`);
-    throw new Error(`“${raw}” matches more than one tab: ${hits.map((t) => `tab ${app.tabs.indexOf(t) + 1} (${this.nameOf(t)})`).join(", ")}. Use its number.`);
+    if (!hits.length) throw new Error(`No open tab matches “${raw}”. Open tabs: ${app.tabs.map((t, i) => (this.shares.host ? `${i + 1}. ${this.nameOf(t)}` : i + 1)).join(", ")}.`);
+    throw new Error(`“${raw}” matches more than one tab: ${hits.map((t) => `tab ${app.tabs.indexOf(t) + 1}${this.shares.host ? ` (${this.nameOf(t)})` : ""}`).join(", ")}. Use its number.`);
   }
 
   // --- what it may do --------------------------------------------------------------------------------------
@@ -312,7 +318,7 @@ export class Chat {
     if (!r) { s.send("\x03"); return end("The shell didn't run it. It may wait for the rest, such as a closing quote. It was cancelled.", "", false); }
     this.known.add(r);
     const go = () => s.reveal(r), over = s.over(r).then(() => end(told(this.look(r, s)), still() ? "" : ` · ${r.exitCode === 130 ? "stopped by you" : "you took over"}`, !r.exitCode, go));
-    const slow = new Promise<Result>((res) => setTimeout(() => res({ text: `${edited}It is still running${where}. Use read_session to look again later. So far:\n${told(this.look(r, s))}` }), 120_000));
+    const slow = new Promise<Result>((res) => setTimeout(() => res({ text: `${edited}It is still running. Use read_session to look again later. So far:\n${told(this.look(r, s))}` }), 120_000));
     return Promise.race([over, slow]);
   }
 
@@ -422,12 +428,13 @@ export class Chat {
       if (!cmd) return no(`Runbook ${hit.name} has an invalid value for step "${s.title}".`);
       rendered.push(cmd);
     }
-    if (this.tab.occupied) return no(this.tab.occupied);
-    const p = await this.check("");
-    const a = await this.approve({ why: "Runs a runbook", where: this.spot(p), changes: hit.steps.map((s, i) => [`Step ${i + 1}`, "", s.title ? `${s.title}: ${rendered[i]}` : rendered[i]]), action: "Run", strict: p.production, warn: p.production });
+    const s = this.tab; // the user may look at another one before answering
+    if (s.occupied) return no(s.occupied);
+    const p = await this.lookup("", s);
+    const a = await this.approve({ why: "Runs a runbook", where: this.spot(p, s), changes: hit.steps.map((s, i) => [`Step ${i + 1}`, "", s.title ? `${s.title}: ${rendered[i]}` : rendered[i]]), action: "Run", strict: p.production || p.place === "unknown", warn: p.production }, s);
     if (!a.yes) return no(REJECTED);
     if (!still()) return no("The user stopped this.");
-    const msg = await app.runRunbook(hit, values, { kind: "current" }, settings.readAsk);
+    const msg = await app.runRunbook(hit, values, { kind: "tab", s }, settings.readAsk);
     this.did(`Ran runbook ${hit.name}`, msg);
     return { text: msg };
   }

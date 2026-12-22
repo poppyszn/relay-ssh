@@ -194,9 +194,10 @@ class App {
   }
 
   /** Runs a runbook step by step in the tab in front or on another connection. */
-  async runRunbook(rb: Runbook, values: Record<string, string>, target: { kind: "current" } | { kind: "conn"; id: string }, askReadOnly = false): Promise<string> {
+  async runRunbook(rb: Runbook, values: Record<string, string>, target: { kind: "current" } | { kind: "tab"; s: Session } | { kind: "conn"; id: string }, askReadOnly = false): Promise<string> {
     if (runbooks.running) return "Another runbook is running.";
     let msg = "";
+    runbooks.running = { id: rb.id, step: 1, total: rb.steps.length, title: rb.steps[0]?.title ?? "" };
     try {
       let s: Session | undefined;
       if (target.kind === "conn") {
@@ -206,12 +207,12 @@ class App {
         const why = await waitForTab(s);
         if (why) return (msg = why);
       } else {
-        s = this.current;
-        if (!s) return (msg = "No tab is open.");
+        s = target.kind === "tab" ? target.s : this.current;
+        if (!s || !this.tabs.includes(s)) return (msg = "That tab isn't open.");
       }
       for (let i = 0; i < rb.steps.length; i++) {
         const step = rb.steps[i], command = renderRunbook(step.command, values);
-        if (!command) return (msg = `Fill in every blank for “${step.title}”.`);
+        if (!command) return (msg = `Stopped at step ${i + 1}: a blank is empty, or its value can't be passed safely (a line break, or a backslash before a quote).`);
         // A finished command's prompt is drawn a moment after its end; wait for it before the next step.
         for (let end = Date.now() + 5000; s.occupied && Date.now() < end;) await new Promise((r) => setTimeout(r, 25));
         if (s.occupied) return (msg = `Stopped at step ${i + 1}: the shell isn't ready.`);
@@ -366,11 +367,13 @@ class App {
 }
 export const app = new App();
 
+/** Waits until a tab can run steps. Signing in and the question about blocks are the user's, and take as long as they take. */
 async function waitForTab(s: Session): Promise<string> {
-  const end = Date.now() + 30_000;
+  let end = Date.now() + 30_000;
   for (;;) {
-    if (s.phase === "ended") return "The connection ended before the runbook started.";
-    if (s.offer) await s.turnOnBlocks(false);
+    if (s.phase === "ended" || !app.tabs.includes(s)) return "The connection ended before the runbook started.";
+    if (s.plain) return "Runbooks need blocks, and they are off in that tab.";
+    if (s.offer || s.phase === "connecting") end = Date.now() + 30_000;
     else if (s.phase === "live" && s.integrated && !s.running && !s.pending && !s.card) return "";
     if (Date.now() > end) return "The connection wasn't ready to run commands.";
     await new Promise((r) => setTimeout(r, 100));

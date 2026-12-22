@@ -1,6 +1,6 @@
 // Package runbook stores saved multi-step commands in Relay's own folder. A runbook is a
 // readable TOML file: a name and steps with a title and a command template, where {name}
-// marks a blank to fill in before running.
+// marks a blank to fill in before running (app/web/src/runbooks.ts reads them).
 package runbook
 
 import (
@@ -42,7 +42,6 @@ type Store struct{ Path string }
 var (
 	ident = regexp.MustCompile(`^[A-Za-z0-9_@-]+$`)
 	ctrl  = regexp.MustCompile(`[\x00-\x1f\x7f]`)
-	blank = regexp.MustCompile(`\{[a-zA-Z_][a-zA-Z0-9_]*\}`)
 )
 
 // Check cleans and validates a runbook, giving empty ids to it and its steps.
@@ -77,9 +76,6 @@ func Check(r Runbook, others []Runbook) (Runbook, error) {
 		}
 		if ctrl.MatchString(s.Command) {
 			return Runbook{}, fmt.Errorf("step %d has control characters", i+1)
-		}
-		if strings.ContainsAny(blank.ReplaceAllString(s.Command, ""), "{}") {
-			return Runbook{}, fmt.Errorf("step %d has a broken {blank}", i+1)
 		}
 		if s.Title == "" {
 			s.Title = s.Command

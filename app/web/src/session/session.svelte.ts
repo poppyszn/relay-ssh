@@ -1521,6 +1521,7 @@ export class Session {
     return `Unknown shell${p.doing ? ` · started by ${p.doing}` : ""}`;
   }
   private askAction(a: PendingAction): Promise<{ yes: boolean; command?: string }> {
+    this.actionAnswer?.(false); // one question at a time: the newer one takes its place
     return new Promise((res) => {
       this.actionAnswer = (yes, command) => { this.actionAnswer = undefined; this.pending = undefined; this.layoutSoon(); res({ yes, command }); };
       this.pending = a;

@@ -57,14 +57,13 @@ func TestCheckRejectsBadRunbooks(t *testing.T) {
 		t.Fatal(err)
 	}
 	for name, r := range map[string]Runbook{
-		"no name":      {Steps: []Step{{Command: "echo hi"}}},
-		"no steps":     {Name: "Empty"},
-		"empty step":   {Name: "Empty", Steps: []Step{{Title: "x"}}},
-		"control":      {Name: "Bad", Steps: []Step{{Command: "echo a\nb"}}},
-		"broken blank": {Name: "Bad", Steps: []Step{{Command: "echo {name"}}},
-		"bad id":       {ID: "bad id", Name: "Bad", Steps: []Step{{Command: "echo hi"}}},
-		"duplicate":    {Name: "ok", Steps: []Step{{Command: "echo hi"}}},
-		"repeat step":  {Name: "Two", Steps: []Step{{ID: "a", Command: "echo 1"}, {ID: "a", Command: "echo 2"}}},
+		"no name":     {Steps: []Step{{Command: "echo hi"}}},
+		"no steps":    {Name: "Empty"},
+		"empty step":  {Name: "Empty", Steps: []Step{{Title: "x"}}},
+		"control":     {Name: "Bad", Steps: []Step{{Command: "echo a\nb"}}},
+		"bad id":      {ID: "bad id", Name: "Bad", Steps: []Step{{Command: "echo hi"}}},
+		"duplicate":   {Name: "ok", Steps: []Step{{Command: "echo hi"}}},
+		"repeat step": {Name: "Two", Steps: []Step{{ID: "a", Command: "echo 1"}, {ID: "a", Command: "echo 2"}}},
 	} {
 		if _, err := Check(r, []Runbook{base}); err == nil {
 			t.Errorf("%s: accepted", name)
@@ -78,6 +77,14 @@ func TestCheckRejectsBadRunbooks(t *testing.T) {
 	up.Steps = []Step{{Command: "echo again"}}
 	if _, err := Check(up, []Runbook{base}); err != nil {
 		t.Errorf("update of itself: %v", err)
+	}
+}
+
+func TestBracesOfOtherToolsAreKept(t *testing.T) {
+	for _, command := range []string{`awk '{print $1}' x`, `docker ps --format '{{.Names}}'`, "echo ${HOME}", "cp a.{txt,md} /tmp"} {
+		if r, err := Check(Runbook{Name: "Ok", Steps: []Step{{Command: command}}}, nil); err != nil || r.Steps[0].Command != command {
+			t.Errorf("%s: %v", command, err)
+		}
 	}
 }
 
