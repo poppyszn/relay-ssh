@@ -111,16 +111,17 @@ func Check(command string, at Where) Verdict {
 		return ask(unknown)
 	}
 	if r.files {
+		walks := name == "find" || name == "ls" && slices.ContainsFunc(args, func(a string) bool { return a[0] == '-' && strings.Contains(a, "R") })
 		for _, path := range rest[r.skip:] {
 			if why := at.check(path, r.open); why != "" {
 				return ask(why)
 			}
-			// find walks recursively, so starting at / or $HOME would enumerate ~/.ssh, ~/Library, etc.
-			if name == "find" && at.walksPrivate(path) {
+			// From / or the home folder, a walk through every folder lists ~/.ssh, ~/Library and the rest.
+			if walks && at.walksPrivate(path) {
 				return ask(secret)
 			}
 		}
-		if name == "find" && len(rest) == 0 && at.walksPrivate(".") {
+		if walks && len(rest) == 0 && at.walksPrivate(".") {
 			return ask(secret)
 		}
 	}
@@ -192,10 +193,10 @@ func split(command string) (words []string, ok bool) {
 		switch {
 		case c < ' ' || c == 0x7f:
 			return nil, false
-		case quoted != 0:
+		case quoted != 0: // fish reads \' and \\ even between single quotes
 			if c == quoted {
 				quoted = 0
-			} else if c == '!' || c == '\\' || quoted == '"' && strings.IndexByte("$`", c) >= 0 {
+			} else if c == '!' || quoted == '"' && strings.IndexByte("$`\\", c) >= 0 || c == '\\' && i+1 < len(command) && (command[i+1] == '\'' || command[i+1] == '\\') {
 				return nil, false
 			} else {
 				word.WriteByte(c)

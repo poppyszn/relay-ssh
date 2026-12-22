@@ -42,6 +42,8 @@ func TestReadOnlyCommandsRun(t *testing.T) {
 		"head -n 20 README.md":             "command head -n 20 README.md",
 		"tail -50 README.md":               "command tail -50 README.md",
 		`grep -n "two words" README.md`:    "command grep -n 'two words' README.md",
+		`grep 'a\.b' README.md`:            `command grep 'a\.b' README.md`,
+		"ls -R src":                        "command ls -R src",
 		"grep -c password README.md":       "command grep -c password README.md", // the pattern isn't a path
 		"lsof -nP -iTCP:8080 -sTCP:LISTEN": "command lsof -nP -iTCP:8080 -sTCP:LISTEN",
 		"lsof -i :8080":                    "command lsof -i :8080",
@@ -68,7 +70,7 @@ func TestEverythingElseAsks(t *testing.T) {
 		"", " ", "rm README.md", "make", "./ls", "/bin/ls", "sudo ls", "command ls", "env", "printenv", "history", "node x.js",
 		// more than one program, or words the shell would change
 		"ls; rm x", "ls && rm x", "ls | sh", "ls > x", "cat < x", "ls &", "ls\nrm x", "ls $(rm x)", "ls `rm x`", "cat $HOME/x", `cat "$HOME/x"`,
-		`cat "a\"b"`, "cat *", "cat ?", "cat [a]", "cat {a,b}", "ls (a)", "cat #x", "cat ~root/x", "cat =ls", "X=1 ls", "cat 'a", `cat "a`, "ls \\\nrm", "ls !$", "cat \"!x\"", "ls \x1b[A", "ls\u00a0x", "cat x\ty\x00",
+		`cat "a\"b"`, "grep 'a\\' README.md", `grep 'a\\b' README.md`, "find ~ -name x", "find /", "ls -R ~", "ls -laR /", "ls -R ..", "cat *", "cat ?", "cat [a]", "cat {a,b}", "ls (a)", "cat #x", "cat ~root/x", "cat =ls", "X=1 ls", "cat 'a", `cat "a`, "ls \\\nrm", "ls !$", "cat \"!x\"", "ls \x1b[A", "ls\u00a0x", "cat x\ty\x00",
 		// flags that write, follow or run something
 		"tail -f README.md", "tail -F README.md", "tail --follow README.md", "find . -delete", "find . -exec rm {} +", "find . -fprint x", "date 010100", "date -s x", "hostname evil",
 		"sort -o x y", "uniq a b", "grep -r key .", "grep -R key .", "grep --recursive key .", "grep -rn key .", "grep -d recurse key .", "grep -f .env README.md", "ps -E", "ps eww", "ps auxe",
