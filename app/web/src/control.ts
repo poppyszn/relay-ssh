@@ -3,11 +3,7 @@ const q = new URLSearchParams(location.search);
 export const socketBase = q.get("socket") ?? "";
 export const token = q.get("token") ?? "";
 export const checks = q.get("checks");
-if (q.has("token")) {
-  q.delete("token");
-  const next = q.toString();
-  try { history.replaceState(null, "", location.pathname + (next ? `?${next}` : "") + location.hash); } catch { /* ignore */ }
-}
+// The token stays in the address: when macOS ends the page's process, Wails reloads it from there.
 
 let ws: WebSocket;
 let id = 0;

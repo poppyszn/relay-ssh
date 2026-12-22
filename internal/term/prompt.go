@@ -83,6 +83,7 @@ func (s *session) mode() (hidden, raw bool, group int) {
 // look notices a prompt opening or closing. It runs after output, because every prompt prints something.
 func (s *session) look(ctx context.Context, c *websocket.Conn) {
 	s.ask.Lock()
+	defer s.ask.Unlock()
 	a := &s.asking
 	var tell []message
 	hidden, raw, front := s.mode()
@@ -115,12 +116,11 @@ func (s *session) look(ctx context.Context, c *websocket.Conn) {
 			tell = append(tell, message{T: "held"})
 		}
 	}
-	if !a.entered.IsZero() || a.held.ready && !a.held.told {
-		s.lookIn(ctx, c, watching)
-	}
-	s.ask.Unlock()
 	for _, m := range tell {
 		_ = write(ctx, c, m)
+	}
+	if !a.entered.IsZero() || a.held.ready && !a.held.told {
+		s.lookIn(ctx, c, watching)
 	}
 }
 
@@ -160,18 +160,11 @@ func (s *session) typing(ctx context.Context, c *websocket.Conn, data []byte) {
 	for _, b := range data {
 		if b == '\r' || b == '\n' {
 			a.entered = time.Now()
-			var tell *message
 			if holding && h.prompt != 0 && len(h.secret) > 0 {
 				h.ready, h.until = true, time.Now().Add(heldFor)
-				m := message{T: "held", N: h.prompt}
-				tell = &m
+				_ = write(ctx, c, message{T: "held", N: h.prompt})
 			}
 			s.lookIn(ctx, c, watching)
-			if tell != nil {
-				s.ask.Unlock()
-				_ = write(ctx, c, *tell)
-				s.ask.Lock()
-			}
 			return
 		}
 		if !holding || h.prompt == 0 {
