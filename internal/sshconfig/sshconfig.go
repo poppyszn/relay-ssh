@@ -23,20 +23,25 @@ const (
 )
 
 // Alias is the Host name `ssh <alias>` uses for a profile: its name while no other ssh
-// profile shares it, otherwise "Folder/name" (whitespace becomes '_'). A shared name
-// at the top level keeps the bare name.
+// profile shares it, otherwise "Folder/name". A folder may have any name, so whatever ssh
+// could read as a pattern, a comment, an option or a user becomes '_'. A shared name at the
+// top level keeps the bare name.
 func Alias(s config.Store, p config.Profile) string {
 	if p.Folder == "" {
 		return p.Name
 	}
 	for _, o := range s.Profiles {
 		if o.ID != p.ID && o.Name == p.Name && o.IsSSH() {
-			return strings.Map(func(r rune) rune {
-				if unicode.IsSpace(r) {
-					return '_'
+			alias := strings.Map(func(r rune) rune {
+				if unicode.IsLetter(r) || unicode.IsMark(r) || unicode.IsDigit(r) || strings.ContainsRune("._-/", r) {
+					return r
 				}
-				return r
+				return '_'
 			}, p.Address())
+			if alias[0] == '-' {
+				alias = "_" + alias[1:]
+			}
+			return alias
 		}
 	}
 	return p.Name

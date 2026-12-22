@@ -13,8 +13,9 @@ func TestAliasUsesTheFolderOnlyWhenANameIsShared(t *testing.T) {
 	s := config.Store{Profiles: []config.Profile{
 		{ID: "@1", Name: "db", Folder: "Prod env"}, {ID: "@2", Name: "db", Folder: "Stage"},
 		{ID: "@3", Name: "web", Folder: "Prod env"}, {ID: "@4", Name: "web", Folder: "Win", Protocol: config.ProtocolRDP},
+		{ID: "@5", Name: "db", Folder: "C#"}, {ID: "@6", Name: "db", Folder: "-web*,!a@b:%h\""}, {ID: "@7", Name: "db", Folder: "Zürich/ẹ"},
 	}}
-	for i, want := range []string{"Prod_env/db", "Stage/db", "web"} {
+	for i, want := range []string{"Prod_env/db", "Stage/db", "web", "Win/web", "C_/db", "_web___a_b__h_/db", "Zürich/ẹ/db"} {
 		if got := Alias(s, s.Profiles[i]); got != want {
 			t.Errorf("Alias(%s) = %q, want %q", s.Profiles[i].Address(), got, want)
 		}
