@@ -50,7 +50,7 @@ One sidebar holds the rest: an assistant, your connections and a password vault.
 - Passwords and secrets in one file, encrypted with [age](https://age-encryption.org) and opened by your master password.
   Relay offers the right one at a password prompt, or hands it to a single command as a variable. Nothing is filled without a
   key press.
-- One encrypted backup file holds connections, managed keys, the vault, runbooks and settings, made by hand or on a schedule.
+- One encrypted backup file holds connections, managed keys, the vault and settings, made by hand or on a schedule.
 
 ## Build and run
 

@@ -189,7 +189,6 @@
       {#if s.menu.kind === "more"}
         <button role="menuitem" {@attach (b) => b.focus()} onclick={() => pick(() => s.copyCommand(r))}>Copy command <kbd>{keysOf("copy-command")}</kbd></button>
         <button role="menuitem" onclick={() => pick(() => s.runAgain(r))}>Run again</button>
-        {#if s.saveRunbook && r.kind === "command" && r.command}<button role="menuitem" onclick={() => pick(() => s.saveRunbook!(r.command))}>Save as runbook</button>{/if}
         {#if s.askAbout}<button role="menuitem" onclick={() => pick(() => s.askAbout!(r))}>Ask</button>{/if}
       {:else}
         <button role="menuitem" {@attach (b) => b.focus()} onclick={() => pick(() => s.original(r))}>Show original this time <kbd>{keysOf("view")}</kbd></button>

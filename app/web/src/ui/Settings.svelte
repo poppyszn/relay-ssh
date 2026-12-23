@@ -198,7 +198,6 @@
             {@render tick(!p.skip.includes("connections"), "Connections, with their settings and port forwards", part("connections"))}
             {@render tick(!p.skip.includes("keys"), "SSH keys Relay manages", part("keys"))}
             {@render tick(!p.skip.includes("vault"), "The vault, still locked with its master password", part("vault"))}
-            {@render tick(!p.skip.includes("runbooks"), "Runbooks", part("runbooks"))}
             {@render tick(!p.skip.includes("settings"), "Settings and shortcuts", part("settings"))}
             <small>{p.skip.includes("keys") && !p.skip.includes("connections") ? "Without the keys, connections that use them won't sign in on another Mac until you copy the keys yourself." : "Keys that stay in their own files are never included. A backup made by hand starts with the same choice."}</small></div></div>
           <div class="row"><h3>Schedule</h3><div>

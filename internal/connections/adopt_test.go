@@ -23,7 +23,6 @@ func TestASecondRelayStartsWithACopy(t *testing.T) {
 	}
 	put(filepath.Join(old.Paths.KeysDir, "deploy"), "KEY")
 	put(filepath.Join(old.Paths.ConfigDir, "vault.age"), "LOCKED")
-	put(filepath.Join(old.Paths.Sandbox, "runbooks.toml"), "# books\n")
 	mine, _ := os.ReadFile(filepath.Join(old.Paths.SSHDir, "config"))
 
 	defer func(was string) { paths.Name = was }(paths.Name)
@@ -32,7 +31,7 @@ func TestASecondRelayStartsWithACopy(t *testing.T) {
 	if did, err := b.Adopt(old.Paths); !did || err != nil {
 		t.Fatalf("%v, %v", did, err)
 	}
-	for path, want := range map[string]string{b.Paths.KeysDir + "/deploy": "KEY", b.Paths.ConfigDir + "/vault.age": "LOCKED", b.Paths.Sandbox + "/runbooks.toml": "# books\n"} {
+	for path, want := range map[string]string{b.Paths.KeysDir + "/deploy": "KEY", b.Paths.ConfigDir + "/vault.age": "LOCKED"} {
 		if got, _ := os.ReadFile(path); string(got) != want {
 			t.Errorf("%s: %q", path, got)
 		}

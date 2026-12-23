@@ -21,7 +21,6 @@ export const usual: Record<string, string> = {
   "assistant": "⌥⌘1",
   "connections": "⌥⌘2",
   "vault": "⌥⌘3",
-  "runbooks": "⌥⌘4",
   "missions": "⌥⌘M",
   "new-connection": "⌘N",
   "palette": "⌘⇧P",

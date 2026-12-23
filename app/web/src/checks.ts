@@ -345,7 +345,7 @@ const all: Record<string, () => Promise<unknown>> = {
     const first = await fresh();
     app.do("connections");
     await until("the list", () => side(".item"));
-    same([...document.querySelectorAll(".side .rail button")].map((b) => b.getAttribute("aria-label")!), ["Assistant ⌥⌘1", "Connections ⌥⌘2", "Vault ⌥⌘3", "Runbooks ⌥⌘4", "Hide the sidebar"], "sidebar rail");
+    same([...document.querySelectorAll(".side .rail button")].map((b) => b.getAttribute("aria-label")!), ["Assistant ⌥⌘1", "Connections ⌥⌘2", "Vault ⌥⌘3", "Hide the sidebar"], "sidebar rail");
     must(document.activeElement === side("input"), "the search isn't focused");
     must(!app.missing.length, "something is missing already");
 
@@ -602,10 +602,10 @@ const all: Record<string, () => Promise<unknown>> = {
     await vault.run("vault-save", { entry: { name: "kept", uses: [{ program: "ssh", targets: ["me@b1"] }] }, secret: "one" });
 
     // A backup needs a passphrase typed twice, and says where it went.
-    await ask("runbook-save", { name: "b-book", steps: [{ command: "true" }] }); const look = settings.line; change("line", 1.7); await sleep(500);
+    const look = settings.line; change("line", 1.7); await sleep(500);
     app.do("backup");
     await until("the contents", () => /SSH key Relay manages/.test(says()));
-    must(/deploy/.test(says()) && /Vault, 1 entry/.test(says()) && /1 runbook/.test(says()) && /Settings and shortcuts/.test(says()), says());
+    must(/deploy/.test(says()) && /Vault, 1 entry/.test(says()) && /Settings and shortcuts/.test(says()), says());
     await until("the keyboard in the passphrase", () => document.activeElement?.matches(".dialog input[type=password]"));
     passwords("short", "short"); press("Enter", { metaKey: true }); await sleep(50);
     must(/at least 12/.test(says()), "a short passphrase was accepted");
@@ -623,7 +623,6 @@ const all: Record<string, () => Promise<unknown>> = {
     await ask("remove", tool);
     await app.load();
     change("line", look);
-    for (const r of await ask<{ id: string }[]>("runbooks")) await ask("runbook-remove", r.id);
     await vault.run("vault-delete", { id: vault.state.entries[0].id });
     await vault.run("vault-change", { old: master, master: "another master password" });
     await vault.run("vault-lock");
@@ -641,7 +640,7 @@ const all: Record<string, () => Promise<unknown>> = {
     must(!/Restore complete/.test(says()), "⌘↵ alone restored");
     press("Enter", { metaKey: true, shiftKey: true });
     await until("the result", () => /Restore complete/.test(says()));
-    must(/b-web-restored/.test(says()) && /1 replaced: b-gate/.test(says()) && /commands? need a check/.test(says()) && /1 runbook/.test(says()), says());
+    must(/b-web-restored/.test(says()) && /1 replaced: b-gate/.test(says()) && /commands? need a check/.test(says()), says());
     same(settings.line, 1.7, "the settings in the backup"); change("line", look);
     const now = (name: string) => app.connections.find((c) => c.name === name)!;
     same([now("b-web").host, now("b-web-restored").host, now("b-gate").host, now("b-tool").restored.slice(0, 6)], ["changed", "b1", "b2", "chosen"], "the connections");
@@ -729,7 +728,7 @@ const all: Record<string, () => Promise<unknown>> = {
       tick("SSH keys").click(); await until("the note on keys", () => /won't sign in/.test(here(".sheet").textContent!));
       tick("Back up automatically").click();
       await until("the passphrase", () => document.activeElement?.matches(".dialog input[type=password]"));
-      must(/your connections, vault, runbooks and settings/.test(document.querySelector(".dialog")!.textContent!), "it doesn't say what goes in");
+      must(/your connections, vault and settings/.test(document.querySelector(".dialog")!.textContent!), "it doesn't say what goes in");
       document.querySelectorAll<HTMLInputElement>(".dialog input[type=password]").forEach((i) => { i.value = "a long backup passphrase"; i.dispatchEvent(new Event("input", { bubbles: true })); });
       press("Enter", { metaKey: true });
       await until("the first backup", () => !app.planning && /last one/.test(here(".sheet").textContent!));
@@ -1591,93 +1590,6 @@ EOF`);
       if (app.sidebar) app.do("sidebar");
     }
     return "explain";
-  },
-
-  async runbooks() {
-    const until = async (what: string, ok: () => unknown, ms = 10000) => { for (const end = Date.now() + ms; !ok(); await sleep(25)) must(Date.now() < end, `never: ${what} (${document.querySelector(".side .runbooks")?.textContent?.slice(-500) ?? "no runbooks"})`); };
-    const s = await fresh();
-    const panel = () => document.querySelector<HTMLElement>(".side .runbooks")!;
-    const put = (el: HTMLInputElement | HTMLTextAreaElement, v: string) => { el.value = v; el.dispatchEvent(new Event("input", { bubbles: true })); };
-    const btn = (text: string) => [...panel().querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent!.trim() === text)!;
-    const orig = await exec(s, "echo saved");
-    el(s, orig).el.dispatchEvent(new MouseEvent("mouseenter"));
-    await sleep(30);
-    const dots = [...el(s, orig).cap.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.getAttribute("aria-label") === "More actions")!;
-    must(dots, "no more-actions button on the caption");
-    dots.click();
-    await sleep(30);
-    const save = [...document.querySelectorAll<HTMLButtonElement>(".views.float [role=menuitem]")].find((b) => /Save as runbook/.test(b.textContent!))!;
-    must(save, "no Save as runbook action");
-    save.click();
-    await until("runbook editor", () => !!panel()?.querySelector("textarea"));
-    const inputs = () => [...panel().querySelectorAll<HTMLInputElement>("input")];
-    put(inputs()[0], "Listing");
-    put(inputs()[1], "List a folder");
-    put(panel().querySelector<HTMLTextAreaElement>("textarea")!, "ls -d {path}");
-    await sleep(30);
-    btn("Save runbook").click();
-    await until("saved runbook", () => !!panel().querySelector('[aria-label="Value for path"]'));
-    put(panel().querySelector<HTMLInputElement>('[aria-label="Value for path"]')!, "/tmp");
-    await sleep(30);
-    panel().querySelector<HTMLButtonElement>("button.b.primary")!.click();
-    await until("runbook ran", () => s.recs.some((r) => r.command.includes("ls -d /tmp")));
-    same(text(s.recs.findLast((r) => r.command.includes("ls -d /tmp"))!), "/tmp", "runbook output");
-    await until("runbook finished", () => /Finished all 1 step/.test(panel().textContent ?? ""));
-    // The same runbook on another connection opens a tab there, stops to ask (every remote command asks), then runs.
-    const web = app.connections.find((c) => c.name === "web");
-    if (web) {
-      const pick = panel().querySelector<HTMLSelectElement>('select[aria-label="Where to run this runbook"]')!;
-      pick.value = web.id; pick.dispatchEvent(new Event("change", { bubbles: true }));
-      await sleep(50);
-      panel().querySelector<HTMLButtonElement>("button.b.primary")!.click();
-      const other = () => app.tabs.find((t) => t !== s && t.conn?.name === "web");
-      // Blocks on a server are the user's to turn on: the runbook waits for the answer.
-      await until("the question about blocks", () => other()?.offer, 25000);
-      await sleep(400);
-      must(other()!.offer && !other()!.integrated, "the runbook answered the question about blocks by itself");
-      await other()!.turnOnBlocks(false);
-      await until("remote tab asks", () => !!other()?.pending, 25000);
-      await sleep(650);
-      const remoteCard = $(".panel .card");
-      must(document.activeElement === remoteCard && /ls -d/.test(remoteCard.textContent ?? "") && /\/tmp/.test(remoteCard.textContent ?? ""), `remote step didn't ask in focus: ${remoteCard.textContent?.slice(0, 120)}`);
-      remoteCard.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", metaKey: true, bubbles: true, cancelable: true }));
-      await until("runbook ran on web", () => !!other()?.recs.some((r) => /ls -d .*\/tmp/.test(r.command) && r.exitCode === 0), 15000);
-      app.select(s);
-      app.close(other()!, true);
-      await sleep(100);
-    }
-    // Adding a risky step stops there and asks, and cancelling stops the runbook.
-    btn("Edit").click();
-    await until("editing", () => panel().querySelectorAll("textarea").length === 1);
-    btn("Add step").click();
-    await sleep(30);
-    put(inputs()[2], "Break");
-    put(panel().querySelectorAll<HTMLTextAreaElement>("textarea")[1], "sh -c 'exit 2'");
-    await sleep(30);
-    btn("Save runbook").click();
-    await until("saved two steps", () => panel().querySelectorAll("ol.steps li").length === 2);
-    put(panel().querySelector<HTMLInputElement>('[aria-label="Value for path"]')!, "/tmp");
-    const back = panel().querySelector<HTMLSelectElement>('select[aria-label="Where to run this runbook"]')!;
-    back.value = ""; back.dispatchEvent(new Event("change", { bubbles: true }));
-    await sleep(30);
-    panel().querySelector<HTMLButtonElement>("button.b.primary")!.click();
-    await until("second step asks", () => !!s.pending);
-    await sleep(650);
-    const card = $(".panel .card");
-    must(document.activeElement === card && /exit 2/.test(card.textContent ?? ""), "risky step didn't ask in focus");
-    card.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
-    await until("runbook stopped", () => /Stopped at step 2/.test(panel().textContent ?? ""));
-    const before = s.recs.length;
-    await sleep(150);
-    must(s.recs.length === before, "the refused step ran");
-    // Clean up the saved runbook.
-    btn("Delete").click();
-    await sleep(30);
-    btn("Delete").click();
-    await until("deleted", () => !panel()?.querySelector('[aria-label="Value for path"]'));
-    app.close(s, true);
-    if (app.sidebar) app.do("sidebar");
-    return "runbooks";
   },
 
   async missions() {

@@ -68,12 +68,10 @@
       {#if result.keys.length}<div class="it"><span>✓</span><div><b>{plural(result.keys.length, "SSH key")}</b><small>{result.keys.join(", ")}</small></div></div>{/if}
       {#if result.vault === "placed"}<div class="it"><span>✓</span><div><b>{vaultName(result.entries)}</b><small>Unlock it with the master password it had when backed up.</small></div></div>{/if}
       {#if merged}<div class="it"><span>✓</span><div><b>Vault</b><small>{merged}</small></div></div>{/if}
-      {#if result.runbooks}<div class="it"><span>✓</span><div><b>{plural(result.runbooks, "runbook")}</b></div></div>{/if}
       {#if result.settings}<div class="it"><span>✓</span><div><b>Settings and shortcuts</b></div></div>{/if}
       {#if result.commands}<div class="it"><span class="warn">!</span><div><b>Saved commands need a check</b><small>{result.commands === 1 ? "1 restored connection runs a command" : `${result.commands} restored connections run commands`}. Relay shows you the exact command and asks before it runs the first time.</small></div></div>{/if}
-      {#if result.trouble || result.skipped.length || result.vault === "skipped" || result.vault === "failed" || (result.vault === "waiting" && !merged)}
+      {#if result.skipped.length || result.vault === "skipped" || result.vault === "failed" || (result.vault === "waiting" && !merged)}
         <div class="ui">Not restored</div>
-        {#if result.trouble}<div class="it"><span>–</span><div><b>Runbooks</b><small>{result.trouble}</small></div></div>{/if}
         {#each result.skipped as s (s)}<div class="it"><span>–</span><div><b>{s}</b><small>You chose Skip</small></div></div>{/each}
         {#if result.vault && result.vault !== "placed" && !merged}<div class="it"><span>–</span><div><b>{vaultName(result.entries)}</b><small>{result.vault === "skipped" ? "You left it out" : result.vault === "failed" ? result.problem : later ? "It waits in the Vault tab until you merge it" : "Waiting for the master password it had when backed up"}</small></div></div>{/if}
       {/if}
@@ -97,7 +95,6 @@
         {#if !inside.without.includes("connections")}<div class="it"><span>✓</span><div><b>{howMany(inside)}</b>{#if inside.same}<small>{inside.same === inside.connections ? "All of them are" : `${inside.same} ${inside.same === 1 ? "is" : "are"}`} already here, exactly the same.</small>{/if}</div></div>{/if}
         {#if inside.keys.length}<div class="it"><span>✓</span><div><b>{plural(inside.keys.length, "SSH key")} Relay manages</b><small>{inside.keys.join(", ")}</small></div></div>{/if}
         {#if inside.vault}<label class="it"><input type="checkbox" bind:checked={withVault} /><div><b>{vaultName(inside.entries)}</b><small>{vault.state.exists ? "Locked with the master password it had when backed up. You enter it after restoring to merge the entries." : "Becomes the vault on this Mac, with the master password it had when backed up."}</small></div></label>{/if}
-        {#if inside.runbooks}<div class="it"><span>✓</span><div><b>{plural(inside.runbooks, "runbook")}</b><small>They come in beside yours.</small></div></div>{/if}
         {#if inside.settings}<label class="it"><input type="checkbox" bind:checked={withSettings} /><div><b>Settings and shortcuts</b><small>They take the place of the ones here. What protects this Mac stays as it is.</small></div></label>{/if}
         {#if inside.clashes.length}
           <div class="ui">{inside.clashes.length === 1 ? "1 connection is" : `${inside.clashes.length} connections are`} here already, but not the same</div>

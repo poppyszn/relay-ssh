@@ -113,7 +113,7 @@ type schedule struct {
 	Last  time.Time `json:"last"`
 }
 
-var parts = []string{"connections", "keys", "vault", "runbooks", "settings"}
+var parts = []string{"connections", "keys", "vault", "settings"}
 
 func (s *schedule) on() bool { return s.Recipient != "" }
 

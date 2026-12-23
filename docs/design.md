@@ -20,7 +20,7 @@ A tab is a page of finished commands with one live xterm.js terminal at the bott
 - **Full-screen program** (`vim`, `htop`, `less`): when the alternate screen is active, the live
   terminal fills the tab. On exit the page returns as it was.
 - **No shell integration:** the tab is one plain xterm, exactly like an ordinary terminal.
-- **Sidebar:** a slim vertical rail on its left holds the sections (Assistant, Connections, Vault, Runbooks) as icons,
+- **Sidebar:** a slim vertical rail on its left holds the sections (Assistant, Connections, Vault) as icons,
   scrolling if more are added, rather than crowding a row of labelled tabs across its top.
 
 ### Command record
@@ -123,15 +123,6 @@ mute the sound.
 before that key. The reply appears in the assistant sidebar; its last fenced shell block is offered as **Run fix** and
 runs under the same approval rules as any assistant command. A new command clears the old fix.
 
-### Runbooks
-
-A runbook is a named list of steps in `~/.ssh/relay-ssh.d/runbooks.toml`, readable and editable by hand. Each step is a
-title and a command template where `{name}` is a blank. A finished block can be saved as a step from its caption; the
-Runbooks sidebar tab (`⌥⌘4`) edits runbooks, fills blanks and runs them on the tab in front or on another saved
-connection. Values fill single quoted shell arguments. Steps run in order and each goes through `runAction`'s approval
-rules, so a risky step stops and asks first; cancelling or a failed step stops the runbook. The assistant has tools to
-list, save, delete and run runbooks, with approval before anything is saved or run.
-
 ### Mission control
 
 `⌥⌘M` opens Mission control: every conversation agent and sidebar assistant across tabs in one place, grouped by
@@ -168,8 +159,8 @@ A connection is a saved command with named fields. An adapter turns it into an a
 
 ### Backup and restore
 
-One file encrypted with a **backup passphrase**: connections, SSH keys Relay manages, the vault,
-runbooks and settings, each of which can be left out. Settings that protect a Mac or say yes to something aren't in it. The vault inside stays encrypted with the master password as well.
+One file encrypted with a **backup passphrase**: connections, SSH keys Relay manages, the vault
+and settings, each of which can be left out. Settings that protect a Mac or say yes to something aren't in it. The vault inside stays encrypted with the master password as well.
 
 - Keys that are only linked are not included. The screen lists them by name.
 - Restore shows the contents first, then offers Keep both, Replace mine, or Skip for name clashes.

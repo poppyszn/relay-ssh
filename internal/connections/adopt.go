@@ -11,7 +11,7 @@ import (
 	"github.com/poppyszn/relay-ssh/internal/paths"
 )
 
-// Adopt fills an empty book with a copy of another Relay's connections, keys, vault, runbooks and settings, and says
+// Adopt fills an empty book with a copy of another Relay's connections, keys, vault and settings, and says
 // whether it did. The other one is only read. The vault is copied as it is, locked.
 func (b Book) Adopt(from paths.Paths) (bool, error) {
 	if _, err := os.Stat(b.Paths.ConfigDir); !errors.Is(err, fs.ErrNotExist) {
@@ -27,7 +27,6 @@ func (b Book) Adopt(from paths.Paths) (bool, error) {
 	files := map[string]string{
 		filepath.Join(from.ConfigDir, "vault.age"):     filepath.Join(b.Paths.ConfigDir, "vault.age"),
 		filepath.Join(from.ConfigDir, "settings.json"): filepath.Join(b.Paths.ConfigDir, "settings.json"),
-		filepath.Join(from.Sandbox, "runbooks.toml"):   filepath.Join(b.Paths.Sandbox, "runbooks.toml"),
 	}
 	keys, err := os.ReadDir(from.KeysDir)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {

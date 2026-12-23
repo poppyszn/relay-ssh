@@ -205,7 +205,6 @@ func menu(app *application.App, do func(id string), changed map[string]string) *
 	add(view, "Assistant", "assistant", "Cmd+Alt+1")
 	add(view, "Connections", "connections", "Cmd+Alt+2")
 	add(view, "Vault", "vault", "Cmd+Alt+3")
-	add(view, "Runbooks", "runbooks", "Cmd+Alt+4")
 	add(view, "Mission Control", "missions", "Cmd+Alt+M")
 	add(view, "Lock Vault", "vault-lock", "Cmd+L")
 	view.AddSeparator()

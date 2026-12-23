@@ -272,7 +272,6 @@ export class Session {
   by = new Map<Rec, AgentId>(); // who ran a command, if not the user
   askAbout?: (r: Rec) => void;
   explain?: (r: Rec) => void;
-  saveRunbook?: (command: string) => void;
   clearExplain?: () => void;
   evictChat?: () => void;
   notify?: (r: Rec) => void;
@@ -292,7 +291,7 @@ export class Session {
     return this.command ? `This is still running in the tab: ${this.command}` : "The shell isn't at a prompt.";
   }
 
-  /** Runs a command for the assistant or a runbook as if it had been typed, and gives its record once it has started. */
+  /** Runs a command for the assistant as if it had been typed, and gives its record once it has started. */
   runFor(line: string, who?: AgentId): Promise<Rec | undefined> {
     return new Promise((res) => {
       const done = (r?: Rec) => { clearTimeout(wait); this.expecting = undefined; res(r); };
@@ -1495,7 +1494,6 @@ export class Session {
       ["Copy command", keysOf("copy-command"), () => this.copyCommand(r)],
       ["Run again", "", () => this.runAgain(r)],
     ];
-    if (this.saveRunbook && r.kind === "command" && r.command) extra.push(["Save as runbook", "", () => this.saveRunbook!(r.command)]);
     if (this.askAbout) extra.push(["Ask", "", () => this.askAbout!(r)]);
     if (extra.length) {
       const more = add("⋯", "", (b) => open(b, "more"));
@@ -1572,17 +1570,17 @@ export class Session {
   private actionAnswer?: (yes: boolean, command?: string) => void;
 
   /** Runs a row's action as if typed at the prompt, asking first wherever the approval rules do. */
-  async runAction(a: ReadyAction, wait = false, askReadOnly = false): Promise<Rec | undefined> {
-    if (this.occupied) { this.say(this.occupied); return undefined; }
-    if (/[\x00-\x08\x0b-\x1f\x7f]/.test(a.command)) { this.say("That command has control characters in it."); return undefined; }
+  async runAction(a: ReadyAction) {
+    if (this.occupied) { this.say(this.occupied); return; }
+    if (/[\x00-\x08\x0b-\x1f\x7f]/.test(a.command)) { this.say("That command has control characters in it."); return; }
     let command = a.command;
     let p = await this.checkAction(command), line = p.line;
-    if (!(p.reads && p.loose && !p.production && !askReadOnly)) {
+    if (!(p.reads && p.loose && !p.production)) {
       for (;;) {
         const asked = p;
         const reason = p.production ? "Production" : p.reads ? "Only reads, but asks here" : p.why;
         const yes = await this.askAction({ ...a, command, where: this.actionSpot(p), reason, strict: p.production || p.place === "unknown", warn: p.production });
-        if (!yes.yes) { this.focus(); return undefined; }
+        if (!yes.yes) { this.focus(); return; }
         if (yes.command && yes.command !== command) command = yes.command;
         const next = await this.checkAction(command);
         // The tab went elsewhere while the question was open: the answer was about another place.
@@ -1591,14 +1589,10 @@ export class Session {
       }
       line = command; // what the user approved, as shown
     }
-    if (this.occupied) { this.focus(); this.say(this.occupied); return undefined; }
-    if (/\n/.test(line) && !this.term.modes.bracketedPasteMode) { this.focus(); this.say("This shell takes one line at a time."); return undefined; }
-    if (!wait) { this.put(line); this.focus(); return undefined; }
-    const r = await this.runFor(line);
-    if (!r) { this.send("\x03"); return undefined; }
-    await this.over(r);
+    if (this.occupied) { this.focus(); this.say(this.occupied); return; }
+    if (/\n/.test(line) && !this.term.modes.bracketedPasteMode) { this.focus(); this.say("This shell takes one line at a time."); return; }
+    this.put(line);
     this.focus();
-    return r;
   }
   private checkAction(command: string): Promise<Place> {
     return ask<Place>("assist-check", { tab: this.tab, remote: this.remote || !!this.away || !!this.dialled, conn: this.conn?.id ?? "", command });

@@ -37,11 +37,10 @@ func TestABackupMovesEverythingToAnotherMac(t *testing.T) {
 	ask[any](t, c, "vault-create", map[string]string{"master": master})
 	ask[any](t, c, "vault-save", map[string]any{"entry": vault.Entry{Name: "e", Uses: []vault.Use{{Program: "ssh", Targets: []string{"me@web"}}}}, "secret": "hunter2"})
 
-	ask[any](t, c, "runbook-save", map[string]any{"name": "Deploy", "steps": []any{map[string]string{"command": "git pull"}}})
 	ask[any](t, c, "settings-keep", map[string]any{"theme": "dark"})
 
 	has := ask[map[string]any](t, c, "backup", nil)
-	if has["runbooks"] != 1.0 || has["settings"] != true {
+	if has["settings"] != true {
 		t.Errorf("contents %v", has)
 	}
 	if has["connections"] != 6.0 || has["folders"] != 2.0 || has["entries"] != 1.0 || len(has["keys"].([]any)) != 1 {
@@ -83,11 +82,8 @@ func TestABackupMovesEverythingToAnotherMac(t *testing.T) {
 		t.Error("looking at a backup wrote something")
 	}
 	got := ask[map[string]any](t, d, "restore-do", map[string]any{"vault": true, "settings": true})
-	if s, _ := got["settings"].(map[string]any); got["runbooks"] != 1.0 || s["theme"] != "dark" {
-		t.Errorf("runbooks and settings: %v", got)
-	}
-	if list := ask[[]map[string]any](t, d, "runbooks", nil); len(list) != 1 || list[0]["name"] != "Deploy" {
-		t.Errorf("runbooks %v", list)
+	if s, _ := got["settings"].(map[string]any); s["theme"] != "dark" {
+		t.Errorf("settings: %v", got)
 	}
 	if len(got["added"].([]any)) != 6 || got["vault"] != "placed" || got["commands"] != 1.0 {
 		t.Errorf("restored %v", got)

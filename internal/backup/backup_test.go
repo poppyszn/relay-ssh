@@ -83,7 +83,7 @@ func seal(t *testing.T, data []byte) []byte {
 }
 
 func TestWhatIsPackedComesBack(t *testing.T) {
-	in := Set{Created: time.Date(2026, 12, 17, 9, 0, 0, 0, time.UTC), Store: store(t), Keys: map[string][]byte{"deploy": []byte("PRIVATE KEY"), "deploy.pub": []byte("ssh-ed25519 A")}, Vault: []byte(ageMark + "\nsealed"), VaultEntries: 4, Runbooks: []byte("version = 1"), Settings: []byte(`{"theme":"dark"}`)}
+	in := Set{Created: time.Date(2026, 12, 17, 9, 0, 0, 0, time.UTC), Store: store(t), Keys: map[string][]byte{"deploy": []byte("PRIVATE KEY"), "deploy.pub": []byte("ssh-ed25519 A")}, Vault: []byte(ageMark + "\nsealed"), VaultEntries: 4, Settings: []byte(`{"theme":"dark"}`)}
 	data, err := Pack(in, pass, 8)
 	if err != nil {
 		t.Fatal(err)
@@ -98,7 +98,7 @@ func TestWhatIsPackedComesBack(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !out.Created.Equal(in.Created) || out.Store.Names()[0] != "web" || !maps.EqualFunc(out.Keys, in.Keys, bytes.Equal) || !bytes.Equal(out.Vault, in.Vault) || out.VaultEntries != 4 || !bytes.Equal(out.Runbooks, in.Runbooks) || !bytes.Equal(out.Settings, in.Settings) {
+	if !out.Created.Equal(in.Created) || out.Store.Names()[0] != "web" || !maps.EqualFunc(out.Keys, in.Keys, bytes.Equal) || !bytes.Equal(out.Vault, in.Vault) || out.VaultEntries != 4 || !bytes.Equal(out.Settings, in.Settings) {
 		t.Errorf("got %+v", out)
 	}
 }

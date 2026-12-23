@@ -14,7 +14,7 @@ agents beside them. It answers three questions for them, and everything in it se
 2. **What is about to happen?** What a command or an agent will change, and where, before it does.
 3. **Who is in charge?** The person. Agents ask, secrets stay in the vault, and nothing is hidden.
 
-It is one app with one voice. A connection, a password, a runbook and Reid are all ways to answer those questions, not products
+It is one app with one voice. A connection, a password and Reid are all ways to answer those questions, not products
 of their own.
 
 ## Do we need to make this app?
@@ -96,9 +96,9 @@ Also:
   `sshconfig`: saved connections and the ssh config generated from them. `internal/connections`: changing and
   importing them. `internal/vault`: the encrypted file and what each entry may be used for.
   `internal/backup`: the backup file, and which keys to write when restoring one. `internal/fsutil`: atomic file writes.
-  `internal/ext`: declarative TOML tool extensions for actionable table rows. `internal/runbook`: saved multi-step runbooks.
+  `internal/ext`: declarative TOML tool extensions for actionable table rows.
 - `app/`: the window, the menu, and what the page may ask Go for (`core.go`, `connections.go`,
-  `vault.go`, `backup.go`, `runbooks.go`, `settings.go`; `prompt.go` works out which program is asking for a password). `app/web/src/session`: one tab;
+  `vault.go`, `backup.go`, `settings.go`; `prompt.go` works out which program is asking for a password). `app/web/src/session`: one tab;
   `recorder.ts` and `harvest.ts` turn finished output into page records. `app/web/src/views`: tables, logs, JSON,
   YAML, Markdown, Terraform, and the deterministic reading engine (`read/`, `blocks/`, `detect.ts`, `show.svelte.ts`). `app/web/src/actions`: row actions from extensions. `app/web/src/agent`: Claude Code as a
   conversation, from its hooks (`internal/term/agent.go`), and Antigravity, over its protocol (`acp.ts`, `internal/term/line.go`). `internal/assist` and `app/web/src/assist`: the sidebar's

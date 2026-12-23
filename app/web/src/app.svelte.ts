@@ -13,8 +13,6 @@ import { base, duration, elapsed } from "./format";
 import type { Rec } from "./session/recorder";
 import { tabsFrom } from "./session/past";
 import { Session, type Connection, type Target } from "./session/session.svelte";
-import { renderRunbook, type Runbook } from "./runbooks";
-import { runbooks } from "./runbooks.svelte";
 import { change, go, helpers, save, settings, zoom, type Helper } from "./settings.svelte";
 import { chime } from "./sound";
 import { blankEntry, type Entry } from "./vault";
@@ -34,7 +32,7 @@ class App {
   quitting = $state(false);
   connections: Connection[] = $state.raw([]);
   sidebar = $state(false);
-  side: "assistant" | "connections" | "vault" | "runbooks" = $state("connections");
+  side: "assistant" | "connections" | "vault" = $state("connections");
   called = $state(0); // how often a part of the sidebar was asked for, even one already showing: it takes the keyboard
   editing: Connection | undefined = $state.raw(); // in the sidebar's form; without an id it is new
   deleting: Connection | undefined = $state.raw();
@@ -88,7 +86,6 @@ class App {
     s.saved = () => void vault.load();
     s.askAbout = (r) => { const c = this.chat(s); c.about = r; c.aboutTab = s; this.do("assistant"); };
     s.explain = (r) => this.explain(s, r);
-    s.saveRunbook = (command) => this.saveRunbook(command);
     s.clearExplain = () => { if (this.sideChat?.explainTab === s) { this.sideChat.explainFor = undefined; this.sideChat.explainTab = undefined; } };
     s.evictChat = () => { if (this.sideChat?.askTab === s || this.sideChat?.runningTab === s) { /* keep the chat; a closed tab ends what was there */ this.sideChat?.tabClosed(s); } };
     s.notify = (r) => this.notify(s, r);
@@ -225,49 +222,6 @@ class App {
     void c.explain(r, s);
   }
 
-  /** Opens the runbook editor with a finished block's command as its first step. */
-  saveRunbook(command: string) {
-    this.do("runbooks");
-    void runbooks.load();
-    runbooks.newRunbook(command);
-  }
-
-  /** Runs a runbook step by step in the tab in front or on another connection. */
-  async runRunbook(rb: Runbook, values: Record<string, string>, target: { kind: "current" } | { kind: "tab"; s: Session } | { kind: "conn"; id: string }, askReadOnly = false): Promise<string> {
-    if (runbooks.running) return "Another runbook is running.";
-    let msg = "";
-    runbooks.running = { id: rb.id, step: 1, total: rb.steps.length, title: rb.steps[0]?.title ?? "" };
-    try {
-      let s: Session | undefined;
-      if (target.kind === "conn") {
-        const conn = this.connections.find((c) => c.id === target.id);
-        if (!conn) return (msg = "That connection isn't saved any more.");
-        s = this.tabs.find((t) => t.conn?.id === conn.id) ?? this.open({ kind: "saved", conn });
-        const why = await waitForTab(s);
-        if (why) return (msg = why);
-      } else {
-        s = target.kind === "tab" ? target.s : this.current;
-        if (!s || !this.tabs.includes(s)) return (msg = "That tab isn't open.");
-      }
-      for (let i = 0; i < rb.steps.length; i++) {
-        const step = rb.steps[i], command = renderRunbook(step.command, values);
-        if (!command) return (msg = `Stopped at step ${i + 1}: a blank is empty, or its value can't be passed safely (a line break, or a backslash before a quote).`);
-        // A finished command's prompt is drawn a moment after its end; wait for it before the next step.
-        for (let end = Date.now() + 5000; s.occupied && Date.now() < end;) await new Promise((r) => setTimeout(r, 25));
-        if (s.occupied) return (msg = `Stopped at step ${i + 1}: the shell isn't ready.`);
-        runbooks.running = { id: rb.id, step: i + 1, total: rb.steps.length, title: step.title };
-        const r = await s.runAction({ name: step.title, why: `Runs step ${i + 1} of “${rb.name}”`, command }, true, askReadOnly);
-        if (!r) return (msg = `Stopped at step ${i + 1}: ${step.title}.`);
-        if (r.exitCode) return (msg = `Stopped: step ${i + 1} exited with code ${r.exitCode}.`);
-      }
-      s.say(`Runbook “${rb.name}” finished`);
-      return (msg = `Finished all ${rb.steps.length} ${rb.steps.length === 1 ? "step" : "steps"}.`);
-    } finally {
-      runbooks.running = undefined;
-      runbooks.message = msg;
-    }
-  }
-
   /** Offers a secret to the next command of the tab in front. */
   async give(e: Entry) {
     const s = this.current;
@@ -391,7 +345,6 @@ class App {
       case "copy-output": s?.copyOutput(); break;
       case "run-again": s?.runAgain(); break;
       case "explain": s?.explainFailed(); break;
-      case "runbooks": leave(); this.overlay = ""; this.sidebar = true; this.side = "runbooks"; this.called++; void runbooks.load(); break;
       case "missions": this.show("missions"); break;
       case "view": s?.toggleView(); break;
       case "settings": this.overlay = ""; if (!this.settings) { (document.activeElement as HTMLElement | null)?.blur(); this.settings = "Appearance"; } break;
@@ -407,19 +360,6 @@ class App {
   }
 }
 export const app = new App();
-
-/** Waits until a tab can run steps. Signing in and the question about blocks are the user's, and take as long as they take. */
-async function waitForTab(s: Session): Promise<string> {
-  let end = Date.now() + 30_000;
-  for (;;) {
-    if (s.phase === "ended" || !app.tabs.includes(s)) return "The connection ended before the runbook started.";
-    if (s.plain) return "Runbooks need blocks, and they are off in that tab.";
-    if (s.offer || s.phase === "connecting") end = Date.now() + 30_000;
-    else if (s.phase === "live" && s.integrated && !s.running && !s.pending && !s.card) return "";
-    if (Date.now() > end) return "The connection wasn't ready to run commands.";
-    await new Promise((r) => setTimeout(r, 100));
-  }
-}
 
 /** The agent that is running in a tab, or undefined. */
 export const agentIn = (s: Session) => (s.talk ? s.talk.agent : s.running && s.phase === "live" ? agentOf(s.command) : undefined);
@@ -472,7 +412,6 @@ export const actions: { id: string; title: string; group: string; note?: () => s
   { group: "Window", id: "assist-over", title: "Take over from the assistant" },
   { group: "Window", id: "connections", title: "Connections" },
   { group: "Window", id: "vault", title: "Vault" },
-  { group: "Window", id: "runbooks", title: "Runbooks" },
   { group: "Window", id: "missions", title: "Mission control" },
   { group: "Window", id: "new-connection", title: "New connection, or vault entry" },
   { group: "Window", id: "import", title: "Import from ~/.ssh/config" },

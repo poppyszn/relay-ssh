@@ -48,8 +48,7 @@ type Set struct {
 	Vault   []byte            // the vault's own file, still locked; nil without one
 	// VaultEntries is how many entries the vault had, or 0 if it was locked at the time.
 	VaultEntries int
-	Without      []string // what was left out by choice: connections, keys, vault, runbooks or settings
-	Runbooks     []byte   // runbooks.toml as it was; nil without one
+	Without      []string // what was left out by choice: connections, keys, vault or settings
 	Settings     []byte   // the settings that can move to another Mac, as JSON; nil without any
 }
 
@@ -119,14 +118,14 @@ func pack(s Set, to age.Recipient, head string) ([]byte, error) {
 		return nil, err
 	}
 	version := 1
-	if s.Runbooks != nil || s.Settings != nil {
+	if s.Settings != nil {
 		version = 2 // a Relay that doesn't know these says that the backup is newer
 	}
 	note, err := json.Marshal(about{version, s.Created, s.VaultEntries, s.Without})
 	if err != nil {
 		return nil, err
 	}
-	size := conns.Len() + len(s.Vault) + len(s.Runbooks) + len(s.Settings)
+	size := conns.Len() + len(s.Vault) + len(s.Settings)
 	for _, data := range s.Keys {
 		size += len(data)
 	}
@@ -154,9 +153,6 @@ func pack(s Set, to age.Recipient, head string) ([]byte, error) {
 	}
 	if s.Vault != nil {
 		add("vault.age", s.Vault)
-	}
-	if s.Runbooks != nil {
-		add("runbooks.toml", s.Runbooks)
 	}
 	if s.Settings != nil {
 		add("settings.json", s.Settings)
@@ -289,7 +285,7 @@ func read(tr *tar.Reader) (Set, error) {
 			}
 			s.Vault = data
 		case h.Name == "runbooks.toml":
-			s.Runbooks = data
+			// Relay had these once.
 		case h.Name == "settings.json":
 			if !json.Valid(data) {
 				return Set{}, ErrDamaged

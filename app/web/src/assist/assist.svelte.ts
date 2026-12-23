@@ -7,8 +7,6 @@ import { ask } from "../control";
 import { base } from "../format";
 import type { Rec } from "../session/recorder";
 import type { Connection, Session } from "../session/session.svelte";
-import { renderRunbook, runbookBlanks, type Runbook } from "../runbooks";
-import { runbooks } from "../runbooks.svelte";
 import { agents } from "../agent/agents";
 import { settings, type Helper } from "../settings.svelte";
 import { begins, clip, context, foreign, key, next, told, trouble, type Did, type Event, type Item, type Seen, type Shares } from "./chat";
@@ -251,13 +249,6 @@ export class Chat {
       case "get_settings": return { text: JSON.stringify(controls(actions).map((c) => ({ name: c.name, about: c.title, value: c.get(), possible: c.values }))) };
       case "change_setting": return this.change(String(input.name ?? ""), input.value);
       case "show": return this.show(String(input.what ?? ""));
-      case "list_runbooks": {
-        const list = await ask<Runbook[]>("runbooks");
-        return { text: JSON.stringify(list.map((r) => ({ id: r.id, name: r.name, steps: r.steps.map((s) => ({ title: s.title, command: s.command })) }))) };
-      }
-      case "save_runbook": return this.saveRunbookTool(input);
-      case "delete_runbook": return this.deleteRunbookTool(String(input.name ?? ""));
-      case "run_runbook": return this.runRunbookTool(String(input.name ?? ""), (input.values ?? {}) as Record<string, string>, still);
     }
     return no("Relay has no such tool.");
   }
@@ -388,55 +379,6 @@ export class Chat {
     c.set(v);
     const k: number = this.did(`Changed ${c.title}: ${say(v)}`, c.asks ? `approved by you at ${clock()}` : "", { undo: () => { c.set(was); this.update(k, { note: "undone", undo: undefined }); } });
     return { text: `Changed from ${JSON.stringify(was)} to ${JSON.stringify(v)}.` };
-  }
-
-  private async saveRunbookTool(input: Record<string, any>): Promise<Result> {
-    const steps = Array.isArray(input.steps) ? input.steps.map((s: any) => ({ id: String(s.id ?? ""), title: String(s.title ?? ""), command: String(s.command ?? "") })) : [];
-    const draft: Runbook = { id: String(input.id ?? ""), name: String(input.name ?? "").trim(), steps };
-    if (!draft.name || !steps.length) return no("A runbook needs a name and at least one step.");
-    const changes: [string, string, string][] = [["Runbook", "", draft.name], ...steps.map((s, i): [string, string, string] => [`Step ${i + 1}`, "", s.title ? `${s.title}: ${s.command}` : s.command])];
-    const a = await this.approve({ why: draft.id ? `Changes runbook ${draft.name}` : "Adds a runbook", where: "Relay", changes, action: "Save", strict: false, warn: false });
-    if (!a.yes) return no(REJECTED);
-    try {
-      const saved = await ask<Runbook>("runbook-save", draft);
-      void runbooks.load();
-      this.did(`Saved runbook ${saved.name}`, `approved by you at ${clock()}`);
-      return { text: `Saved runbook ${saved.name} (${saved.id}) with ${saved.steps.length} steps.` };
-    } catch (e) { return no((e as Error).message); }
-  }
-
-  private async deleteRunbookTool(name: string): Promise<Result> {
-    const all = await ask<Runbook[]>("runbooks");
-    const hit = all.find((r) => r.id === name) ?? all.find((r) => r.name.toLowerCase() === name.trim().toLowerCase());
-    if (!hit) return no(`No runbook is called ${name}.`);
-    const a = await this.approve({ why: `Deletes runbook ${hit.name}`, where: "Relay", changes: hit.steps.map((s, i): [string, string, string] => [`Step ${i + 1}`, "", s.command]), action: "Delete", strict: false, warn: true });
-    if (!a.yes) return no(REJECTED);
-    await ask("runbook-remove", hit.id);
-    void runbooks.load();
-    this.did(`Deleted runbook ${hit.name}`, `approved by you at ${clock()}`);
-    return { text: "Deleted." };
-  }
-
-  private async runRunbookTool(name: string, values: Record<string, string>, still: () => boolean): Promise<Result> {
-    const all = await ask<Runbook[]>("runbooks");
-    const hit = all.find((r) => r.id === name) ?? all.find((r) => r.name.toLowerCase() === name.trim().toLowerCase());
-    if (!hit) return no(`No runbook is called ${name}.`);
-    for (const b of runbookBlanks(hit.steps)) if (!values[b]?.trim()) return no(`Runbook ${hit.name} needs a value for {${b}}.`);
-    const rendered: string[] = [];
-    for (const s of hit.steps) {
-      const cmd = renderRunbook(s.command, values);
-      if (!cmd) return no(`Runbook ${hit.name} has an invalid value for step "${s.title}".`);
-      rendered.push(cmd);
-    }
-    const s = this.tab; // the user may look at another one before answering
-    if (s.occupied) return no(s.occupied);
-    const p = await this.lookup("", s);
-    const a = await this.approve({ why: "Runs a runbook", where: this.spot(p, s), changes: hit.steps.map((s, i) => [`Step ${i + 1}`, "", s.title ? `${s.title}: ${rendered[i]}` : rendered[i]]), action: "Run", strict: p.production || p.place === "unknown", warn: p.production }, s);
-    if (!a.yes) return no(REJECTED);
-    if (!still()) return no("The user stopped this.");
-    const msg = await app.runRunbook(hit, values, { kind: "tab", s }, settings.readAsk);
-    this.did(`Ran runbook ${hit.name}`, msg);
-    return { text: msg };
   }
 
   private show(what: string): Result {

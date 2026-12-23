@@ -10,7 +10,6 @@
   import Connect from "../assist/Connect.svelte";
   import Assistant from "../assist/Assistant.svelte";
   import Vault from "./Vault.svelte";
-  import Runbooks from "./Runbooks.svelte";
   import ConnectionForm from "./ConnectionForm.svelte";
 
   let aside: HTMLElement;
@@ -58,7 +57,7 @@
 </script>
 
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-<aside class="side" bind:this={aside} aria-label={{ assistant: "Assistant", vault: "Vault", connections: "Connections", runbooks: "Runbooks" }[app.side]} {onkeydown} {@attach fromRight}>
+<aside class="side" bind:this={aside} aria-label={{ assistant: "Assistant", vault: "Vault", connections: "Connections" }[app.side]} {onkeydown} {@attach fromRight}>
   <nav class="rail" aria-label="Sidebar sections">
     <button class:on={app.side === "assistant"} aria-pressed={app.side === "assistant"} aria-label={`Assistant ${keysOf("assistant")}`} title={`Assistant ${keysOf("assistant")}`} onclick={() => app.do("assistant")}>
       <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 3.5h11v7.2h-5.4L4.6 13.5v-2.8H2.5z" /></svg>
@@ -70,9 +69,6 @@
       <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="3" y="7.2" width="10" height="6.3" rx="1.2" /><path d="M5.2 7.2V5.2a2.8 2.8 0 0 1 5.6 0v2" /><circle cx="8" cy="10.3" r="0.9" fill="currentColor" stroke="none" /></svg>
       {#if locked}<i class="lockdot" aria-hidden="true"></i>{/if}
     </button>
-    <button class:on={app.side === "runbooks"} aria-pressed={app.side === "runbooks"} aria-label={`Runbooks ${keysOf("runbooks")}`} title={`Runbooks ${keysOf("runbooks")}`} onclick={() => app.do("runbooks")}>
-      <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 4h6M3 7.5h4M3 11h4" /><path d="M9.5 8.5 13.1 10.7 9.5 12.9z" fill="currentColor" stroke="none" /></svg>
-    </button>
     <button class="hide" title={`Hide the sidebar ${keysOf("sidebar")}`} aria-label="Hide the sidebar" onclick={() => app.do("sidebar")}>
       <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 2.5v11M8 5l3 3-3 3" /></svg>
     </button>
@@ -80,7 +76,6 @@
   <div class="pane">
     {#if app.side === "vault"}<div class="part" {@attach forward}><Vault /></div>
     {:else if app.side === "assistant"}{#if app.current}{#key app.current.id}<div class="part" {@attach fade}>{#if settings.connected[app.sideChat?.agent ?? settings.agent]}<Assistant session={app.current} />{:else}<Connect session={app.current} />{/if}</div>{/key}{/if}
-    {:else if app.side === "runbooks"}<div class="part" {@attach forward}><Runbooks /></div>
     {:else if app.editing}
       {#key app.editing}<div class="part" {@attach forward}><ConnectionForm start={app.editing} /></div>{/key}
     {:else}<div class="part" {@attach back}>
