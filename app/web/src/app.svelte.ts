@@ -132,19 +132,26 @@ class App {
       command: r.command.trim() || "command",
       detail: [duration(r.duration), r.exitCode ? `exit ${r.exitCode}` : ""].filter(Boolean).join(" · "),
     };
-    this.notices = [n, ...this.notices].slice(0, 4);
-    const timer = setTimeout(() => this.dismissNotice(id), bad ? 12_000 : 9000);
-    this.noticeTimers.set(id, timer);
-    if (settings.notifySound) chime(bad);
+    this.announce(n);
   }
   /** The same for a background agent that finishes or needs an answer. */
   notifyAgent(s: Session, title: string, command: string, detail: string, bad = false) {
     if (!settings.notify) return;
     const id = ++this.noticeId;
     const n: Notice = { id, tab: s.id, title, where: label(s, false).name, command, detail, bad };
-    this.notices = [n, ...this.notices].slice(0, 4);
-    this.noticeTimers.set(id, setTimeout(() => this.dismissNotice(id), bad ? 12_000 : 9000));
-    if (settings.notifySound) chime(bad);
+    this.announce(n);
+  }
+  lately: (Notice & { at: number })[] = $state.raw([]); // the newest first, for Mission control
+  private announce(n: Notice) {
+    this.lately = [{ ...n, at: Date.now() }, ...this.lately].slice(0, 30);
+    const card = () => {
+      this.notices = [n, ...this.notices].slice(0, 4);
+      this.noticeTimers.set(n.id, setTimeout(() => this.dismissNotice(n.id), n.bad ? 12_000 : 9000));
+      if (settings.notifySound) chime(n.bad);
+    };
+    if (document.hasFocus() && !document.hidden) return card();
+    // In another app a card here wouldn't be seen.
+    ask("notify", { title: n.title, where: n.where, body: [n.command.split("\n")[0].slice(0, 200), n.detail].filter(Boolean).join(" · "), tab: String(n.tab), sound: settings.notifySound }).catch(card);
   }
   dismissNotice(id: number) {
     clearTimeout(this.noticeTimers.get(id));

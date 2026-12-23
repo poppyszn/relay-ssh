@@ -3,6 +3,7 @@
 import { app } from "./app.svelte";
 import { blank } from "./connections";
 import { ask } from "./control";
+import { status } from "./reid/menubar";
 import { change, isLight, save, settings } from "./settings.svelte";
 import { reid } from "./reid/reid.svelte";
 import { vault } from "./vault.svelte";
@@ -27,8 +28,10 @@ function exec(s: Session, cmd: string): Promise<Rec> {
     s.onFinish = (r) => { if (r.kind === "command") rec = r; };
     s.onReady = () => { if (rec) { s.onFinish = s.onReady = undefined; res(rec); } };
     s.send(cmd + "\r");
+    doing = cmd; at = s;
   });
 }
+let doing = "", at: Session | undefined; // for a check that never ends
 async function fresh(): Promise<Session> {
   const s = app.open();
   await new Promise<void>((r) => { s.onReady = r; });
@@ -1549,6 +1552,12 @@ EOF`);
     b.hear({ tab: b.tab, event: { hook_event_name: "Stop" } });
     await until("agent finished notice", () => document.querySelector(".notices .notice:not([data-leaving])")?.textContent?.includes("Agent finished"));
     document.querySelector<HTMLButtonElement>(".notices .notice:not([data-leaving]) .x")!.click();
+    const now = status();
+    must(now.mood === "busy" || now.mood === "rest", `Reid in the menu bar: ${JSON.stringify(now)}`);
+    app.do("missions"); await sleep(250);
+    const past = document.querySelector(".lately")?.textContent ?? "";
+    must(/Agent finished/.test(past) && /Command failed/.test(past) && /sleep 5\.5/.test(past), `what happened lately: ${past}`);
+    app.dismiss(); await sleep(200);
     b.send("\x03");
     await sleep(150);
     app.close(b, true);
@@ -1816,9 +1825,14 @@ EOF`);
     const t1 = performance.now(), stop = lag();
     const d = (app as any).add({ kind: "local" }, { attach: long }) as Session;
     app.tabs = [...app.tabs.filter((t) => t !== l), d]; app.select(d);
-    await until("a long past", () => d.integrated && !d.running && d.recs.at(-1)?.command.endsWith("part 11"));
+    await until("the past being drawn", () => d.recs.length > 0);
+    must((d as any).past, "too late to type into the past");
+    d.typeThrough("echo early\r"); // it waits for its turn
+    await until("a long past", () => d.integrated && !d.running && d.recs.at(-1)?.command === "echo early");
     const longer = Math.round(performance.now() - t1), held = stop();
-    must(d.recs.length > 4 && d.recs.length < 12 && d.recs.every((r) => /^head/.test(r.command) && text(r).split("\n").length === 10_001), `it begins in the middle: ${d.recs.map((r) => `${r.kind} ${r.command.slice(0, 12)} ${r.lines}`)}`);
+    const early = d.recs.at(-1)!, past = d.recs.slice(0, -1);
+    same(text(early), "early", "typed while the past was drawn");
+    must(past.length > 4 && past.length < 12 && past.every((r) => /^head/.test(r.command) && text(r).split("\n").length === 10_001), `it begins in the middle: ${d.recs.map((r) => `${r.kind} ${r.command.slice(0, 12)} ${r.lines}`)}`);
     same(text(await exec(d, "echo fine")), "fine", "after a long past");
     // A new tab opens where the one in front is.
     app.select(b);
@@ -1870,6 +1884,53 @@ EOF`);
   },
 };
 
+/** Relay quits and is opened again: make check-return runs these one after the other, in two launches. */
+const launches: Record<string, () => Promise<unknown>> = {
+  async leave() {
+    const a = await fresh();
+    await exec(a, "cd /tmp"); await exec(a, "echo before");
+    a.send("sleep 4; echo later\r");
+    const b = app.open({ kind: "host", host: "web-01" });
+    await sleep(1500);
+    must(a.running && b.phase === "live", "nothing to leave running");
+    app.settled = true; // what the page does by itself, without checks
+    app.select(a);
+    await ask("layout-keep", app.layout);
+    app.quit();
+    await sleep(100);
+    must(app.canStay && /keep running/.test(document.querySelector(".dialog")?.textContent ?? ""), "quitting doesn't offer to keep them running");
+    await report("DONE left");
+    app.stay();
+    await sleep(5000);
+  },
+  async return() {
+    app.tabs[0].dispose(); // the one the checks opened, not one of last time
+    await sleep(300);
+    await app.back();
+    for (const end = Date.now() + 8000; app.tabs.length < 3 || app.tabs.some((t) => t.opening) || !app.current?.recs.some((r) => r.command.startsWith("sleep 4")); await sleep(50)) must(Date.now() < end, `the tabs didn't come back: ${app.tabs.map((t) => `${t.target.kind} ${t.phase} ${t.recs.map((r) => r.command)}`)}`);
+    same(app.tabs.map((t) => t.target.kind), ["local", "local", "host"], "the tabs");
+    const a = app.current!;
+    same(a.recs.filter((r) => r.kind === "command").map((r) => [r.command, text(r)]), [["cd /tmp", ""], ["echo before", "before"], ["sleep 4; echo later", "later"]], "what was printed");
+    same([app.tabs[2].phase, app.tabs[2].name], ["live", "web-01"], "the server's tab");
+    same(text(await exec(a, "pwd")), "/tmp", "it doesn't go on");
+    // The next time nothing is running any more: the folder comes back, and a server waits.
+    const layout = app.layout;
+    for (const t of app.tabs) t.dispose();
+    await sleep(400);
+    await ask("layout-keep", layout);
+    await app.back();
+    for (const end = Date.now() + 8000; !app.current?.integrated; await sleep(50)) must(Date.now() < end, "no tab after a restart of the Mac");
+    same([app.current!.cwd, app.tabs[2].ending?.why], ["/tmp", "rest"], "after a restart of the Mac");
+    must(/was open here last time/.test(document.body.textContent!), "a server's tab doesn't say that it waits");
+  },
+};
+
+/** What the tab that was given a command is at, for a check that never ends. */
+const state = () => {
+  const s = at as any, b = s?.term?.buffer.active;
+  return s && JSON.stringify({ kept: !!s.kept, phase: s.phase, running: s.running, blocks: s.integrated, past: s.past, ending: s.ending, ws: s.ws?.readyState, front: s === app.current, hidden: document.hidden, screen: b && Array.from({ length: 6 }, (_, i) => b.getLine(b.baseY + b.cursorY - i)?.translateToString(true).slice(0, 80)) });
+};
+
 export async function run(which: string) {
   let bad = 0;
   addEventListener("error", (e) => { bad++; void report(`error ${e.message} ${e.error?.stack ?? ""}`); });
@@ -1877,13 +1938,14 @@ export async function run(which: string) {
   await sleep(1500);
   for (const name of which === "all" ? Object.keys(all) : which.split(",")) {
     try {
-      const note = await Promise.race([all[name](), sleep(90_000).then(() => { throw new Error("timed out"); })]);
+      const note = await Promise.race([(all[name] ?? launches[name])(), sleep(90_000).then(() => { throw new Error(`timed out, after: ${doing.slice(0, 80)} ${state()}`); })]);
       await report(`ok    ${name} ${note ? JSON.stringify(note) : ""}`);
     } catch (e) { bad++; await report(`FAIL  ${name}: ${(e as Error).message}`); }
     await width("");
     app.dismiss();
     for (const t of app.tabs.slice(1)) app.close(t, true);
   }
+  if (which === "leave") return;
   await report(`DONE ${bad ? `${bad} failed` : "all passed"}`);
   app.tabs[0].send("sleep 1000\r");
   await sleep(300);

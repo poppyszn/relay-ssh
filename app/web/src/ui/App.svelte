@@ -1,6 +1,7 @@
 <script lang="ts">
   import { app, label } from "../app.svelte";
   import { checks } from "../control";
+  import { follow } from "../reid/menubar";
   import { elapsed, plural } from "../format";
   import { fontFamily, isLight, settings } from "../settings.svelte";
   import Backup from "./Backup.svelte";
@@ -36,8 +37,9 @@
     e.preventDefault();
     e.stopPropagation();
   }
-  if (checks) { app.open(); app.settled = true; } else void app.back();
+  if (checks) app.open(); else void app.back();
   void app.load();
+  $effect(follow);
   $effect(() => { if (app.settled) app.write(app.layout); });
   void vault.load();
   app.tellGo();

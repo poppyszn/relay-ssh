@@ -39,6 +39,7 @@ export interface Settings {
   connected: Partial<Record<Helper, boolean>>; // the agents the user said yes to
   model: Record<Helper, string>; // "" is what the agent itself would take
   lastBackup: number; // when one was last made here; 0 is never
+  menuBar: boolean; // Reid in the Mac's menu bar, with what is running
   reid: boolean; // the bar at the bottom, with Reid in it
   reidSay: boolean; // he shows a line now and then
   reidQuote: boolean; // a quote, once in the morning
@@ -54,7 +55,7 @@ export const helpers: Helper[] = ["claude", "antigravity"];
 const KEY = "relay.settings";
 const defaults: Settings = { theme: "system", scale: 1, motion: "system", keepPrompt: false, welcomed: false, font: "", line: 1.5, contrast: false, tabsBack: true, shell: "", lines: 200_000, suggest: true, optionIsMeta: false, askPaste: true, bell: "flash", notify: true, notifySound: true,
   views: "auto", hidden: {}, viewMax: 20, remote: "ask", retries: 5, lockAfter: 15, stayOpen: false, keys: {}, original: {}, blocks: {}, folded: {}, offerFill: true, offerSave: true, neverSave: {}, share: { host: true, last: true, earlier: false }, readAsk: false, agy: "", agent: "claude", connected: {}, model: { claude: "", antigravity: "" }, lastBackup: 0,
-  reid: true, reidSay: true, reidQuote: true, reidIdle: true, reidStatus: true, quoteDay: "" };
+  menuBar: true, reid: true, reidSay: true, reidQuote: true, reidIdle: true, reidStatus: true, quoteDay: "" };
 function load(): Settings {
   try {
     const s = { ...defaults, ...JSON.parse(localStorage.getItem(KEY) ?? "{}") };

@@ -6,12 +6,15 @@ import (
 	"io/fs"
 	"log"
 	"net/url"
+	"os"
 	"runtime"
+	"strings"
 	"sync/atomic"
 	"time"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
+	"github.com/wailsapp/wails/v3/pkg/services/notifications"
 
 	"github.com/poppyszn/relay-ssh/internal/term"
 )
@@ -68,14 +71,23 @@ func main() {
 		return false
 	}
 
+	bar := &menubar{tell: c.tell}
+	var services []application.Service
+	if self, err := os.Executable(); err == nil && strings.Contains(self, ".app/Contents/") {
+		bar.notes = notifications.New()
+		bar.notes.OnNotificationResponse(bar.heard)
+		services = append(services, application.NewService(bar.notes))
+	}
 	app = application.New(application.Options{
-		Name:        "Relay",
+		Services:    services,
+		Name:        name,
 		Description: "A readable terminal",
 		Assets:      application.AssetOptions{Handler: application.AssetFileServerFS(dist)},
 		Mac:         application.MacOptions{ApplicationShouldTerminateAfterLastWindowClosed: false},
 		ShouldQuit:  ask,
 		OnShutdown:  func() { c.assistant.Close(); server.Close() },
 	})
+	bar.app = app
 	c.copy = func(text string) { app.Clipboard.SetText(text) }
 	c.open = app.Browser.OpenURL
 	c.pickKey = func(dir string) (string, error) {
@@ -108,6 +120,8 @@ func main() {
 			front()
 		}
 	}
+	bar.front = front
+	c.menubar = bar
 	do := func(id string) { front(); server.Tell("menu", id) }
 	app.Menu.Set(menu(app, do, nil))
 	c.setKeys = func(keys map[string]string) {
@@ -115,7 +129,7 @@ func main() {
 	}
 	go c.keepBackingUp()
 	w = app.Window.NewWithOptions(application.WebviewWindowOptions{
-		Title: "Relay", URL: page,
+		Title: name, URL: page,
 		Width: 1200, Height: 800, MinWidth: 560, MinHeight: 360,
 		BackgroundColour: application.NewRGB(0x18, 0x18, 0x18),
 		Mac:              application.MacWindow{TitleBar: application.MacTitleBarHiddenInset},

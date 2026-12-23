@@ -16,7 +16,7 @@ const checks: Partial<Record<keyof Settings, Check>> = {
   bell: one("flash", "sound", "off"), notify: yes, notifySound: yes, views: one("auto", "offer", "never"), viewMax: num(1, 100),
   hidden: each((k, v) => k in names && typeof v === "boolean"), original: each((_, v) => typeof v === "boolean"), folded: each((_, v) => typeof v === "boolean"),
   keys: each((k, v) => k in usual && typeof v === "string" && /^(⌥?⌘⇧?[A-Z0-9,./;'\\[\]`+−↑↓←→=-])?$/.test(v)),
-  retries: num(0, 50), reid: yes, reidSay: yes, reidQuote: yes, reidIdle: yes, reidStatus: yes,
+  retries: num(0, 50), menuBar: yes, reid: yes, reidSay: yes, reidQuote: yes, reidIdle: yes, reidStatus: yes,
 };
 
 export const portable = (): Partial<Settings> => Object.fromEntries(Object.keys(checks).map((k) => [k, settings[k as keyof Settings]]));

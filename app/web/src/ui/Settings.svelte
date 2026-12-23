@@ -122,6 +122,7 @@
           <svg class="me" viewBox="2 6 22 22" width="64" height="64" aria-hidden="true" onmouseenter={() => (previewHover = true)} onmouseleave={() => (previewHover = false)}>{@html previewHover ? frames.hover[previewFrame] ?? frames.hover[0] : frames.rest[previewFrame] ?? frames.rest[0]}</svg>
           <div>{@render tick(settings.reid, "A little companion in a bar at the bottom of the window", (on) => set("reid", on))}
           {#if settings.reid}<div class="pick">{@render tick(settings.reidSay, "Show messages", (on) => set("reidSay", on))}{@render tick(settings.reidQuote, "Show a quote in the morning", (on) => set("reidQuote", on))}{@render tick(settings.reidIdle, "Idle scenes", (on) => set("reidIdle", on))}{@render tick(settings.reidStatus, "Show connections on the right", (on) => set("reidStatus", on))}</div>{/if}
+          {@render tick(settings.menuBar, "Show him in the Mac's menu bar, with what is running", (on) => set("menuBar", on))}
           <small>He reacts to what happens in your tabs. Click him to open the assistant.</small></div></div></div>
       {:else if app.settings === "Terminal"}
         <div class="row"><h3>Shell</h3><div>
@@ -137,7 +138,7 @@
         <div class="row"><h3>Notifications</h3><div>
           {@render tick(settings.notify, "Tell me when a long command finishes or fails in another tab", (on) => set("notify", on))}
           {#if settings.notify}{@render tick(settings.notifySound, "Play a sound", (on) => set("notifySound", on))}{/if}
-          <small>Shows a card in the corner without taking the keyboard. Click it to open the tab.</small>
+          <small>Shows a card in the corner without taking the keyboard, or a macOS notification while you are in another app. Click it to open the tab.</small>
         </div></div>
       {:else if app.settings === "Views"}
         <div class="row"><h3>Show a view</h3><div>{@render choice("views", [["auto", "Automatically when Relay is sure, otherwise offer it"], ["offer", "Only offer it"], ["never", "Never; always show original text"]])}<small>For output from now on. {keysOf("view")} always switches between a view and the original.</small></div></div>

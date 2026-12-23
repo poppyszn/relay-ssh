@@ -154,12 +154,26 @@
         {/each}
       </div>
     {/if}
+    {#if app.lately.length}
+      <div class="lately">
+        <h3 class="ui">Lately</h3>
+        {#each app.lately as n (n.id)}{@const there = app.tabs.some((t) => t.id === n.tab)}
+          <button disabled={!there} title={there ? "Open its tab" : "Its tab is closed"} onclick={() => { app.dismiss(); app.openNotice(n); }}>
+            <span class="ui">{new Date(n.at).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}</span><span class:bad={n.bad}>{n.title}</span><code>{n.command}</code><span class="ui">{n.where}{n.detail ? ` · ${n.detail}` : ""}</span>
+          </button>
+        {/each}
+      </div>
+    {/if}
   </div>
 </div>
 
 <style>
   .veil { position: fixed; inset: 0; z-index: 12; display: grid; place-items: center; padding: 24px; }
   .box { width: 860px; max-width: 100%; max-height: 100%; overflow-y: auto; background: var(--l2); border-radius: 8px; box-shadow: 0 16px 48px var(--shadow); padding: 22px 24px; outline: none; display: flex; flex-direction: column; gap: 16px; }
+  .lately { display: flex; flex-direction: column; } .lately h3 { margin: 0 0 4px; font-weight: 500; }
+  .lately button { display: grid; grid-template-columns: 40px 140px minmax(0, 1fr) auto; gap: 12px; align-items: baseline; padding: 4px 8px; margin: 0 -8px; border-radius: 4px; color: var(--text); }
+  .lately button:not(:disabled):hover { background: var(--l1); } .lately button:disabled { color: var(--muted); } .lately .bad { color: var(--err); }
+  .lately code { font: 400 calc(12px * var(--k)) / calc(16px * var(--k)) var(--mono); color: inherit; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .top { display: flex; align-items: baseline; gap: 12px; }
   .top h2 { margin: 0; font: 500 calc(14px * var(--k)) / calc(20px * var(--k)) var(--ui); color: var(--text); }
   .top .close { margin-left: auto; color: var(--text); }

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"net/url"
 	"os"
 	"os/user"
@@ -73,6 +74,7 @@ type core struct {
 		env    []string
 	}
 
+	menubar  *menubar        // nil until the app runs
 	hide     func(bool)      // puts the window away, or brings it back
 	quitting func()          // the page is alive and deciding
 	quit     func(keep bool) // keep leaves the programs running
@@ -177,6 +179,14 @@ func (c *core) handle(kind string, body json.RawMessage) (any, error) {
 			return nil, errors.New("only web and mail links can be opened")
 		}
 		return nil, c.open(u.String())
+	case "menubar", "notify":
+		if c.menubar == nil {
+			return nil, errors.New("there is no menu bar here")
+		}
+		if kind == "notify" {
+			return nil, c.menubar.notify(body)
+		}
+		return nil, c.menubar.set(body)
 	case "quitting":
 		c.quitting()
 	case "quit":
@@ -285,7 +295,13 @@ func newCore() (*core, error) {
 	if root := os.Getenv("RELAY_SSH_HOME"); root != "" { // somewhere else, for the checks
 		c.user = root
 	}
-	c.book = connections.Book{Paths: paths.New(c.user), Include: c.user == home}
+	c.book = connections.Book{Paths: paths.New(c.user), Include: c.user == home && paths.Name == paths.Usual}
+	if paths.Name != paths.Usual {
+		c.shellDir = filepath.Join(cache, paths.Name, "shell-2")
+		if _, err := c.book.Adopt(paths.Of(c.user, paths.Usual)); err != nil {
+			log.Print("Relay's own connections couldn't be copied: ", err)
+		}
+	}
 	c.sshSettings = askSSH(home)
 	c.shellEnv = c.askShell
 	c.later = func(f func()) { go f() }
