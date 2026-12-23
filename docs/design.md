@@ -1,6 +1,6 @@
 # Relay: design
 
-How Relay works and why. The rules it keeps are in [CLAUDE.md](../CLAUDE.md); what comes next is in [roadmap.md](roadmap.md).
+How Relay works and why. The rules it keeps are in [AGENTS.md](../AGENTS.md); what comes next is in [roadmap.md](roadmap.md).
 The screens follow the "Overline" design: Geist and Geist Mono, 12 px minimum, one accent used only for focus and selection.
 
 Relay is a terminal that shows command output in a readable form. You type ordinary commands into your ordinary shell. One

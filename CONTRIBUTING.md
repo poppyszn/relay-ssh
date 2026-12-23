@@ -5,7 +5,7 @@ than a fix.
 
 ## Rules
 
-The rules are in [CLAUDE.md](CLAUDE.md). Breaking one is a defect, not a trade-off. Most decisions follow from them.
+The rules are in [AGENTS.md](AGENTS.md). Breaking one is a defect, not a trade-off. Most decisions follow from them.
 
 ## Setup
 

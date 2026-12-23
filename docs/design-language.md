@@ -27,7 +27,7 @@ table, log and JSON views already do (`app/web/src/views`).
 
 ## A view
 
-- It starts from the original output and never changes it. Copy and ⌘R follow the rules in [CLAUDE.md](../CLAUDE.md).
+- It starts from the original output and never changes it. Copy and ⌘R follow the rules in [AGENTS.md](../AGENTS.md).
 - Actions live in the block's caption (Filter, Original, Copy…), not in a toolbar of the view's own. Filtering uses `Bar.svelte`
   and is opened through the view's `search()`. Keep only the main actions in the caption — view menu, Original,
   Filter/Search, Copy output and Explain on a failure — and put the rest (Copy command, Run again, Save as runbook, Ask)

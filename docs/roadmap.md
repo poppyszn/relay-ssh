@@ -4,7 +4,7 @@ Where Relay is going: **the terminal that understands what's happening, and keep
 systems.** Relay already knows each command, where it ran, whether it failed and what its output means. These build on that.
 
 Nothing here is promised or dated. Each item gets its own design before it is built, and keeps the rules in
-[CLAUDE.md](../CLAUDE.md).
+[AGENTS.md](../AGENTS.md).
 
 ## Next
 
@@ -95,5 +95,4 @@ Next is opening the format to others.
 
 ## Not planned
 
-A code editor, team accounts, one command run on many servers at once, and an assistant of our own: the sidebar and conversations keep using the agents you already have,
-such as Claude Code and Antigravity. The small reading model above is the one exception, and it only labels output.
+What Relay will not become, and what a new idea has to answer first, is in [AGENTS.md](../AGENTS.md).

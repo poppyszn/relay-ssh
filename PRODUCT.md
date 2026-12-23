@@ -15,16 +15,11 @@ Developers and people who run servers, who live in a terminal all day and read a
 `kubectl`, logs, JSON. Many of them also work with a coding agent. Power users set the bar. A first session should still make
 sense to someone who only knows a plain terminal.
 
-## Product Purpose
+## Product Purpose and Positioning
 
-A terminal that shows command output in a readable form, with an assistant, connections and a vault in one sidebar. Success is
-reading an answer at a glance instead of piping it through another tool, and never doubting what was really printed.
-
-## Positioning
-
-Relay starts, remembers and signs in to the tools people already use. It does not replace them. The system's `ssh` and `aws` make
-the connections, and the user's own Claude Code or Antigravity does the thinking. The original text is always one key
-away.
+The point of view, who it is for, what Relay doesn't build and what a new idea has to answer are in [AGENTS.md](AGENTS.md).
+Success is reading an answer at a glance, never doubting what was really printed, and letting an agent near a real system
+without worry.
 
 ## Operating Context
 
@@ -33,7 +28,7 @@ or whatever the system uses.
 
 ## Capabilities and Constraints
 
-What Relay does is in the README, its rules are in CLAUDE.md, and its look in docs/design-language.md. Words to use: "connection" (not "host" or "server
+What Relay does is in the README, its rules are in AGENTS.md, and its look in docs/design-language.md. Words to use: "connection" (not "host" or "server
 profile"), "block", "view", "original", "vault", "jump host", "port forward", "assistant".
 
 ## Brand Commitments
