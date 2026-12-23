@@ -72,7 +72,7 @@ func main() {
 		Name:        "Relay",
 		Description: "A readable terminal",
 		Assets:      application.AssetOptions{Handler: application.AssetFileServerFS(dist)},
-		Mac:         application.MacOptions{ApplicationShouldTerminateAfterLastWindowClosed: true},
+		Mac:         application.MacOptions{ApplicationShouldTerminateAfterLastWindowClosed: false},
 		ShouldQuit:  ask,
 		OnShutdown:  func() { c.assistant.Close(); server.Close() },
 	})
@@ -101,6 +101,13 @@ func main() {
 	}
 	var w *application.WebviewWindow
 	front := func() { w.Show(); w.Focus() }
+	c.hide = func(away bool) {
+		if away {
+			w.Hide()
+		} else {
+			front()
+		}
+	}
 	do := func(id string) { front(); server.Tell("menu", id) }
 	app.Menu.Set(menu(app, do, nil))
 	c.setKeys = func(keys map[string]string) {
@@ -117,10 +124,11 @@ func main() {
 		// Closing the window puts it away. What runs in it goes on, and quitting is what ends things.
 		if !sure.Load() {
 			e.Cancel()
-			w.Hide()
+			c.hide(true)
 		}
 	})
 	app.Event.OnApplicationEvent(events.Mac.ApplicationShouldHandleReopen, func(*application.ApplicationEvent) { front() })
+	app.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(*application.ApplicationEvent) { stayAwake(w.NativeWindow()) })
 	if err := app.Run(); err != nil {
 		log.Fatal(err)
 	}

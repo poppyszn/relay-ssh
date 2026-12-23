@@ -1827,6 +1827,23 @@ EOF`);
     return { back, longer, ...held };
   },
 
+  // With the window closed, commands go on and finish, and the page still hears of it.
+  async hidden() {
+    const s = await fresh();
+    await ask("window", "hide");
+    try {
+      await sleep(40_000);
+      const t = performance.now();
+      const p = exec(s, "for i in {1..20}; do seq 1 20000; sleep .2; done"); let ticks = 0;
+      const on = setInterval(() => ticks++, 100);
+      await Promise.race([p, sleep(30_000)]);
+      clearInterval(on);
+      const ms = Math.round(performance.now() - t);
+      must(s.recs.at(-1)?.command.startsWith("for"), `still not done after ${ms} ms`);
+      return { ms, ticks, state: document.visibilityState };
+    } finally { await ask("window", "show"); await sleep(300); }
+  },
+
   async typing() {
     const s = await fresh(), stop = lag(), p = exec(s, "yes 'some heavy output that keeps going'");
     await sleep(1500);

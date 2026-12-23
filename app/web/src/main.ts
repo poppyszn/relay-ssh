@@ -3,6 +3,7 @@ import "@fontsource/geist-mono/500.css";
 import "@fontsource/geist-mono/700.css";
 import "@fontsource/geist-sans/400.css";
 import "@fontsource/geist-sans/500.css";
+import "./awake"; // before anything that takes the timers
 import "@wailsio/runtime"; // lets the title bar drag the window
 import "@xterm/xterm/css/xterm.css";
 import { mount } from "svelte";

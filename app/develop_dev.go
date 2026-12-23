@@ -21,6 +21,10 @@ func develop(s *term.Server, c *core, dist fs.FS, page string) string {
 	done := make(chan struct{})
 	handle := s.Handle
 	s.Handle = func(kind string, body json.RawMessage) (any, error) {
+		if kind == "window" { // the checks put it away and bring it back
+			c.hide(string(body) == `"hide"`)
+			return nil, nil
+		}
 		if kind != "report" {
 			return handle(kind, body)
 		}

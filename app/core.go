@@ -73,6 +73,7 @@ type core struct {
 		env    []string
 	}
 
+	hide     func(bool)      // puts the window away, or brings it back
 	quitting func()          // the page is alive and deciding
 	quit     func(keep bool) // keep leaves the programs running
 }
