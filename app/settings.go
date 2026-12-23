@@ -22,6 +22,9 @@ import (
 // What this build is. A release sets both; see the Makefile.
 var version, commit = "dev", ""
 
+// name is what the app calls itself; Relay Next is linked with its own.
+var name = "Relay"
+
 var shortcut = regexp.MustCompile(`^(Ctrl\+)?(Alt\+)?(Shift\+)?Cmd\+([A-Z0-9,./;'\\\[\]=` + "`" + `-]|Plus|Up|Down|Left|Right)$`)
 
 // prefs takes over the settings that Go has to act on. The page keeps them, and sends them all when it

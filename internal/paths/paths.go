@@ -26,16 +26,25 @@ type Paths struct {
 	KnownHosts string // <root>/.ssh/known_hosts  -- shared; merged, never overwritten
 }
 
+// Name is what Relay's folders are called. Relay Next, the app that is built beside Relay until it takes its place, is
+// linked with another one, so neither touches what the other keeps.
+var Name = Usual
+
+const Usual = "relay-ssh"
+
 // New builds the path set for a given home directory.
 //
 // The config directory is $HOME/.config/relay-ssh on every platform. This
 // deliberately does not use os.UserConfigDir, which on macOS returns
 // ~/Library/Application Support -- a location that is awkward to back up by
 // hand and surprising to anyone who expects dotfile conventions.
-func New(root string) Paths {
-	cfg := filepath.Join(root, ".config", "relay-ssh")
+func New(root string) Paths { return Of(root, Name) }
+
+// Of is New for the Relay of a given name.
+func Of(root, name string) Paths {
+	cfg := filepath.Join(root, ".config", name)
 	ssh := filepath.Join(root, ".ssh")
-	sandbox := filepath.Join(ssh, "relay-ssh.d")
+	sandbox := filepath.Join(ssh, name+".d")
 	return Paths{
 		Root:       root,
 		ConfigDir:  cfg,

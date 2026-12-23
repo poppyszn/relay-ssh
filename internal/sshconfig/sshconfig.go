@@ -97,7 +97,7 @@ func EnsureInclude(p paths.Paths) error {
 // includes Relay's (so their settings apply too); otherwise Relay's generated file by name. home
 // is the folder ssh itself will read ~/.ssh/config from.
 func ConfigArgs(p paths.Paths, home string) []string {
-	if p.Root == home {
+	if p.Root == home && paths.Name == paths.Usual {
 		if data, err := os.ReadFile(p.SSHConfig); err == nil && blockActive(string(data)) {
 			return nil
 		}

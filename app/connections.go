@@ -273,7 +273,7 @@ func (c *core) keys() []string {
 	return out
 }
 
-func (c *core) managed() string { return filepath.Join(c.user, ".ssh", "relay-ssh.d", "keys") }
+func (c *core) managed() string { return c.book.Paths.KeysDir }
 
 func isPrivateKey(path string) bool {
 	if info, err := os.Stat(path); err != nil || !info.Mode().IsRegular() {

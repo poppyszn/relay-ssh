@@ -25,7 +25,7 @@ func KeyRef(key string) string {
 	if strings.HasPrefix(key, "/") || strings.HasPrefix(key, "~") {
 		return key
 	}
-	return "~/.ssh/relay-ssh.d/keys/" + key
+	return "~/.ssh/" + paths.Name + ".d/keys/" + key
 }
 
 // quoted keeps a path with a space in it one word. Values never contain quotes that matter: a path with
