@@ -7,6 +7,7 @@ import { ask } from "./control";
 import { usual } from "./shortcuts.svelte";
 import { accelerator } from "./keys";
 import { blank } from "./connections";
+import { portable } from "./portable";
 import { day, type Chosen, type Plan } from "./backup";
 import { base, duration, elapsed } from "./format";
 import type { Rec } from "./session/recorder";
@@ -176,7 +177,7 @@ class App {
     await Promise.all(all.map((p) => this.checked.get(p)));
   }
 
-  constructor() { go.hear = () => this.tellGo(); vault.changed = () => { for (const t of this.tabs) t.vaultChanged(); }; }
+  constructor() { go.hear = () => this.tellGo(); go.keep = () => { clearTimeout(this.keeping); this.keeping = window.setTimeout(() => void ask("settings-keep", portable()).catch(() => {}), 300); }; vault.changed = () => { for (const t of this.tabs) t.vaultChanged(); }; }
 
   /** Asks the connected agent why a command failed, with the cause and a fix ready to run. */
   explain(s: Session, r: Rec) {
@@ -297,10 +298,12 @@ class App {
   }
   stopFinding() { this.finding = false; this.current?.endFind(); }
 
+  private keeping = 0;
   /** Sends Go the settings it acts on. */
   tellGo() {
     const keys = Object.fromEntries(Object.keys(settings.keys).filter((id) => id in usual).map((id) => [id, settings.keys[id] && accelerator(settings.keys[id])]));
     void ask("prefs", { lock: settings.lockAfter, stayOpen: settings.stayOpen, keys });
+    go.keep();
   }
 
   do(id: string) {

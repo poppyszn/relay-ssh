@@ -10,7 +10,7 @@ test("sizes, days and counts are written to be read", () => {
 });
 
 test("the outcome names what changed under another name or over mine", () => {
-  const r: Restored = { added: ["a"], kept: [], replaced: [], skipped: ["s"], same: [], commands: 0, keys: [], vault: "", entries: 0, problem: "" };
+  const r: Restored = { added: ["a"], kept: [], replaced: [], skipped: ["s"], same: [], commands: 0, keys: [], vault: "", entries: 0, problem: "", runbooks: 0, trouble: "" };
   expect(outcome(r)).toBe("");
   expect(outcome({ ...r, kept: ["db-restored"], replaced: ["gate"], same: ["x", "y"] })).toBe("1 kept beside yours: db-restored · 1 replaced: gate · 2 already here, unchanged");
 });
@@ -20,5 +20,5 @@ test("a schedule and what it holds are said in words", () => {
   expect(when(p)).toBe("every Monday at 09:00");
   expect(when({ ...p, every: "day" })).toBe("every day at 09:00");
   expect([1, 2, 3, 4, 11, 12, 13, 21, 22, 23, 28].map(nth).join(" ")).toBe("the 1st the 2nd the 3rd the 4th the 11th the 12th the 13th the 21st the 22nd the 23rd the 28th");
-  expect([leftIn([]), leftIn(["keys"]), leftIn(["keys", "vault"])]).toEqual(["your connections, SSH keys and vault", "your connections and vault", "your connections"]);
+  expect([leftIn([]), leftIn(["keys"]), leftIn(["keys", "vault"])]).toEqual(["your connections, SSH keys, vault, runbooks and settings", "your connections, vault, runbooks and settings", "your connections, runbooks and settings"]);
 });

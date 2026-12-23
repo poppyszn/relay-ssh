@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -46,6 +47,29 @@ func (c *core) prefs(body json.RawMessage) error {
 	return nil
 }
 
+// settingsFile holds the settings that can move to another Mac. The page keeps its own copy and writes this one, so
+// that a backup can take it along.
+func (c *core) settingsFile() string { return filepath.Join(c.book.Paths.ConfigDir, "settings.json") }
+
+func (c *core) keepSettings(body json.RawMessage) error {
+	var in map[string]json.RawMessage
+	if err := json.Unmarshal(body, &in); err != nil || in == nil || len(body) > 1<<20 {
+		return errors.New("those settings can't be kept")
+	}
+	text, err := json.MarshalIndent(in, "", "  ")
+	if err != nil {
+		return err
+	}
+	text = append(text, '\n')
+	if was, err := os.ReadFile(c.settingsFile()); err == nil && bytes.Equal(was, text) {
+		return nil
+	}
+	if err := os.MkdirAll(c.book.Paths.ConfigDir, 0o700); err != nil {
+		return err
+	}
+	return fsutil.WriteFile(c.settingsFile(), text, 0o600)
+}
+
 // shells are the ones the system lists as login shells, and the user's own.
 func (c *core) shells() []string {
 	out := []string{c.shell}
@@ -69,14 +93,14 @@ type schedule struct {
 	Every string    `json:"every"` // day, week or month
 	Day   int       `json:"day"`   // of the week, from Sunday as 0, or of the month, from 1 to 28
 	At    string    `json:"at"`    // 09:00
-	Skip  []string  `json:"skip"`  // what stays out: connections, keys or vault
+	Skip  []string  `json:"skip"`  // what stays out, of parts
 	Dir   string    `json:"dir"`   // "" is the usual folder
 	Keep  int       `json:"keep"`  // how many of Made stay; 0 is all
 	Made  []string  `json:"made"`  // what the schedule made, oldest first. Nothing else is ever deleted
 	Last  time.Time `json:"last"`
 }
 
-var parts = []string{"connections", "keys", "vault"}
+var parts = []string{"connections", "keys", "vault", "runbooks", "settings"}
 
 func (s *schedule) on() bool { return s.Recipient != "" }
 

@@ -95,3 +95,36 @@ func TestWrongVersionRefused(t *testing.T) {
 		t.Fatal("wrong version accepted")
 	}
 }
+
+func TestMergeKeepsMineAndAddsTheRest(t *testing.T) {
+	s := Store{Path: filepath.Join(t.TempDir(), "runbooks.toml")}
+	mine, err := s.Put(Runbook{Name: "Deploy", Steps: []Step{{Command: "git pull"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	other := mine
+	other.Steps = []Step{{Command: "git fetch"}}
+	theirs := []Runbook{mine, {Name: "Clean", Steps: []Step{{Command: "make clean"}}}}
+	if n, err := s.Merge(theirs); err != nil || n != 1 {
+		t.Fatalf("added %d, %v", n, err)
+	}
+	for i, want := range []int{1, 0} { // the same backup again adds nothing
+		if n, err := s.Merge([]Runbook{other}); err != nil || n != want {
+			t.Fatalf("%d: added %d, %v", i, n, err)
+		}
+	}
+	list, _ := s.Load()
+	var names []string
+	for _, r := range list {
+		names = append(names, r.Name)
+	}
+	if strings.Join(names, ",") != "Deploy,Clean,Deploy (restored)" || list[0].Steps[0].Command != "git pull" || list[0].ID == list[2].ID {
+		t.Errorf("%+v", list)
+	}
+	if _, err := s.Merge([]Runbook{{Name: "ok", Steps: []Step{{Command: "ls"}}}, {Name: "bad"}}); err == nil {
+		t.Error("one without steps was taken")
+	}
+	if again, _ := s.Load(); len(again) != 3 {
+		t.Error("a refused merge changed the file")
+	}
+}

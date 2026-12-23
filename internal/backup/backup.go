@@ -48,7 +48,9 @@ type Set struct {
 	Vault   []byte            // the vault's own file, still locked; nil without one
 	// VaultEntries is how many entries the vault had, or 0 if it was locked at the time.
 	VaultEntries int
-	Without      []string // what was left out by choice: connections, keys or vault
+	Without      []string // what was left out by choice: connections, keys, vault, runbooks or settings
+	Runbooks     []byte   // runbooks.toml as it was; nil without one
+	Settings     []byte   // the settings that can move to another Mac, as JSON; nil without any
 }
 
 // about is the part of the archive that older versions didn't write.
@@ -116,11 +118,15 @@ func pack(s Set, to age.Recipient, head string) ([]byte, error) {
 	if err := toml.NewEncoder(&conns).Encode(s.Store); err != nil {
 		return nil, err
 	}
-	note, err := json.Marshal(about{1, s.Created, s.VaultEntries, s.Without})
+	version := 1
+	if s.Runbooks != nil || s.Settings != nil {
+		version = 2 // a Relay that doesn't know these says that the backup is newer
+	}
+	note, err := json.Marshal(about{version, s.Created, s.VaultEntries, s.Without})
 	if err != nil {
 		return nil, err
 	}
-	size := conns.Len() + len(s.Vault)
+	size := conns.Len() + len(s.Vault) + len(s.Runbooks) + len(s.Settings)
 	for _, data := range s.Keys {
 		size += len(data)
 	}
@@ -148,6 +154,12 @@ func pack(s Set, to age.Recipient, head string) ([]byte, error) {
 	}
 	if s.Vault != nil {
 		add("vault.age", s.Vault)
+	}
+	if s.Runbooks != nil {
+		add("runbooks.toml", s.Runbooks)
+	}
+	if s.Settings != nil {
+		add("settings.json", s.Settings)
 	}
 	if err = errors.Join(err, tw.Close(), gz.Close(), sealed.Close()); err != nil {
 		return nil, err
@@ -260,7 +272,7 @@ func read(tr *tar.Reader) (Set, error) {
 			if err := json.Unmarshal(data, &a); err != nil {
 				return Set{}, ErrDamaged
 			}
-			if a.Version != 1 {
+			if a.Version != 1 && a.Version != 2 {
 				return Set{}, errors.New("this backup was made by a newer version of Relay")
 			}
 			s.Created, s.VaultEntries, s.Without = a.Created, a.VaultEntries, a.Without
@@ -276,6 +288,13 @@ func read(tr *tar.Reader) (Set, error) {
 				return Set{}, ErrDamaged
 			}
 			s.Vault = data
+		case h.Name == "runbooks.toml":
+			s.Runbooks = data
+		case h.Name == "settings.json":
+			if !json.Valid(data) {
+				return Set{}, ErrDamaged
+			}
+			s.Settings = data
 		case isKey && keyName(key):
 			s.Keys[key] = data
 		case isKey && strings.HasPrefix(key, ".") && !strings.ContainsAny(key, `/\`):

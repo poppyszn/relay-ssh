@@ -70,10 +70,10 @@ let systemLight = $state(system.matches);
 system.addEventListener("change", (e) => { systemLight = e.matches; });
 
 export const isLight = () => (settings.theme === "system" ? systemLight : settings.theme === "light");
-export const save = () => localStorage.setItem(KEY, JSON.stringify(settings));
+export const save = () => { localStorage.setItem(KEY, JSON.stringify(settings)); go.keep(); };
 
 /** Changes one setting and keeps it. Go hears about the ones it acts on. */
-export const go = { hear: () => {} };
+export const go = { hear: () => {}, keep: () => {} };
 export function change<K extends keyof Settings>(key: K, value: Settings[K]) {
   settings[key] = value;
   save();

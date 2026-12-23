@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/BurntSushi/toml"
@@ -99,6 +100,11 @@ func (s Store) Load() ([]Runbook, error) {
 	if err != nil {
 		return nil, err
 	}
+	return Parse(data)
+}
+
+// Parse reads the text of a runbooks file.
+func Parse(data []byte) ([]Runbook, error) {
 	var f file
 	if err := toml.Unmarshal(data, &f); err != nil {
 		return nil, fmt.Errorf("reading runbooks: %w", err)
@@ -147,6 +153,47 @@ func (s Store) Put(r Runbook) (Runbook, error) {
 	}
 	return r, s.saveAll(list)
 }
+
+// Merge adds the runbooks of a backup and says how many. Mine stay as they are: another one with the same name
+// comes in beside it, and one that is here already isn't added again.
+func (s Store) Merge(theirs []Runbook) (int, error) {
+	list, err := s.Load()
+	if err != nil {
+		return 0, err
+	}
+	n := 0
+	for _, r := range theirs {
+		same := func(o Runbook) bool {
+			return (o.Name == r.Name || o.Name == r.Name+restored) && slices.EqualFunc(o.Steps, r.Steps, func(a, b Step) bool {
+				return a.Command == b.Command && (a.Title == b.Title || a.Title == "" || b.Title == "")
+			})
+		}
+		if slices.ContainsFunc(list, same) {
+			continue
+		}
+		if slices.ContainsFunc(list, func(o Runbook) bool { return o.ID == r.ID }) {
+			r.ID = ""
+		}
+		r.Steps = slices.Clone(r.Steps)
+		name := r.Name
+		for i := 0; slices.ContainsFunc(list, func(o Runbook) bool { return strings.EqualFold(o.Name, r.Name) }); i++ {
+			if r.Name = name + restored; i > 0 {
+				r.Name = fmt.Sprintf("%s (restored %d)", name, i+1)
+			}
+		}
+		if r, err = Check(r, list); err != nil {
+			return 0, err
+		}
+		list = append(list, r)
+		n++
+	}
+	if n == 0 {
+		return 0, nil
+	}
+	return n, s.saveAll(list)
+}
+
+const restored = " (restored)"
 
 // Remove deletes a runbook by id.
 func (s Store) Remove(id string) error {

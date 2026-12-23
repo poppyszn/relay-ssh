@@ -88,7 +88,7 @@ func TestAScheduledBackupNeedsNoPassphraseUntilItIsOpened(t *testing.T) {
 	}
 	for _, bad := range []map[string]any{
 		{"every": "hour", "at": "09:00"}, {"every": "week", "day": 7, "at": "09:00"}, {"every": "month", "day": 31, "at": "09:00"}, {"every": "day", "at": "9"},
-		{"every": "day", "at": "09:00", "skip": []string{"connections", "keys", "vault"}}, {"every": "day", "at": "09:00", "skip": []string{"all"}},
+		{"every": "day", "at": "09:00", "skip": parts}, {"every": "day", "at": "09:00", "skip": []string{"all"}},
 	} {
 		if _, err := try[any](t, c, "schedule-set", bad); err == nil {
 			t.Errorf("accepted %v", bad)

@@ -168,8 +168,8 @@ A connection is a saved command with named fields. An adapter turns it into an a
 
 ### Backup and restore
 
-One file encrypted with a **backup passphrase**: connections, SSH keys Relay manages, and optionally
-the vault. The vault inside stays encrypted with the master password as well.
+One file encrypted with a **backup passphrase**: connections, SSH keys Relay manages, the vault,
+runbooks and settings, each of which can be left out. Settings that protect a Mac or say yes to something aren't in it. The vault inside stays encrypted with the master password as well.
 
 - Keys that are only linked are not included. The screen lists them by name.
 - Restore shows the contents first, then offers Keep both, Replace mine, or Skip for name clashes.

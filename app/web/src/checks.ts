@@ -599,9 +599,10 @@ const all: Record<string, () => Promise<unknown>> = {
     await vault.run("vault-save", { entry: { name: "kept", uses: [{ program: "ssh", targets: ["me@b1"] }] }, secret: "one" });
 
     // A backup needs a passphrase typed twice, and says where it went.
+    await ask("runbook-save", { name: "b-book", steps: [{ command: "true" }] }); const look = settings.line; change("line", 1.7); await sleep(500);
     app.do("backup");
     await until("the contents", () => /SSH key Relay manages/.test(says()));
-    must(/deploy/.test(says()) && /Vault, 1 entry/.test(says()), says());
+    must(/deploy/.test(says()) && /Vault, 1 entry/.test(says()) && /1 runbook/.test(says()) && /Settings and shortcuts/.test(says()), says());
     await until("the keyboard in the passphrase", () => document.activeElement?.matches(".dialog input[type=password]"));
     passwords("short", "short"); press("Enter", { metaKey: true }); await sleep(50);
     must(/at least 12/.test(says()), "a short passphrase was accepted");
@@ -618,6 +619,8 @@ const all: Record<string, () => Promise<unknown>> = {
     await ask("save", { ...blank(), id: web, name: "b-web", host: "changed", user: "me" });
     await ask("remove", tool);
     await app.load();
+    change("line", look);
+    for (const r of await ask<{ id: string }[]>("runbooks")) await ask("runbook-remove", r.id);
     await vault.run("vault-delete", { id: vault.state.entries[0].id });
     await vault.run("vault-change", { old: master, master: "another master password" });
     await vault.run("vault-lock");
@@ -635,7 +638,8 @@ const all: Record<string, () => Promise<unknown>> = {
     must(!/Restore complete/.test(says()), "⌘↵ alone restored");
     press("Enter", { metaKey: true, shiftKey: true });
     await until("the result", () => /Restore complete/.test(says()));
-    must(/b-web-restored/.test(says()) && /1 replaced: b-gate/.test(says()) && /commands? need a check/.test(says()), says());
+    must(/b-web-restored/.test(says()) && /1 replaced: b-gate/.test(says()) && /commands? need a check/.test(says()) && /1 runbook/.test(says()), says());
+    same(settings.line, 1.7, "the settings in the backup"); change("line", look);
     const now = (name: string) => app.connections.find((c) => c.name === name)!;
     same([now("b-web").host, now("b-web-restored").host, now("b-gate").host, now("b-tool").restored.slice(0, 6)], ["changed", "b1", "b2", "chosen"], "the connections");
 
@@ -722,7 +726,7 @@ const all: Record<string, () => Promise<unknown>> = {
       tick("SSH keys").click(); await until("the note on keys", () => /won't sign in/.test(here(".sheet").textContent!));
       tick("Back up automatically").click();
       await until("the passphrase", () => document.activeElement?.matches(".dialog input[type=password]"));
-      must(/your connections and vault/.test(document.querySelector(".dialog")!.textContent!), "it doesn't say what goes in");
+      must(/your connections, vault, runbooks and settings/.test(document.querySelector(".dialog")!.textContent!), "it doesn't say what goes in");
       document.querySelectorAll<HTMLInputElement>(".dialog input[type=password]").forEach((i) => { i.value = "a long backup passphrase"; i.dispatchEvent(new Event("input", { bubbles: true })); });
       press("Enter", { metaKey: true });
       await until("the first backup", () => !app.planning && /last one/.test(here(".sheet").textContent!));

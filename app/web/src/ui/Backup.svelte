@@ -11,6 +11,8 @@
   void ask<Contents>("backup", {}).then((c) => { has = c; path = c.path; skip = c.skip; }, (e) => { problem = words(e); });
   const long = $derived([...pass].length >= 12);
 
+  const any = $derived(!!has && Object.entries({ connections: true, keys: has.keys.length, vault: has.vault, runbooks: has.runbooks, settings: has.settings }).some(([p, there]) => there && !skip.includes(p)));
+
   async function choose() {
     try { path = await ask<string>("backup-choose", {}); problem = ""; } catch (e) { problem = words(e); }
   }
@@ -31,7 +33,7 @@
 
 {#snippet tick(part: string)}<input type="checkbox" checked={!skip.includes(part)} onchange={(e) => { skip = e.currentTarget.checked ? skip.filter((p) => p !== part) : [...skip, part]; }} />{/snippet}
 
-<Dialog title="Back up" note={settings.lastBackup ? `Last backup ${day(settings.lastBackup)}` : "No backup made here yet"} action={busy ? "Creating…" : "Create backup"} keys="⌘↵" wide off={busy || !has || skip.length > 2} confirm={go}>
+<Dialog title="Back up" note={settings.lastBackup ? `Last backup ${day(settings.lastBackup)}` : "No backup made here yet"} action={busy ? "Creating…" : "Create backup"} keys="⌘↵" wide off={busy || !has || !any} confirm={go}>
   <div class="steps">
     {#if has}
       <div class="ui">What to back up</div>
@@ -40,6 +42,8 @@
       {#if has.vault}
         <label class="it">{@render tick("vault")}<div><b>{vaultName(has.entries)}</b><small>Stays locked with its master password. The backup passphrase alone does not open it.</small></div></label>
       {/if}
+      {#if has.runbooks}<label class="it">{@render tick("runbooks")}<div><b>{plural(has.runbooks, "runbook")}</b></div></label>{/if}
+      {#if has.settings}<label class="it">{@render tick("settings")}<div><b>Settings and shortcuts</b><small>What protects this Mac, such as when the vault locks, is chosen again on another one.</small></div></label>{/if}
       {#if has.linked.length}
         <div class="ui">Not included: linked SSH keys</div>
         <p>These keys stay in their own files. Copy them yourself if you need them on another Mac.</p>

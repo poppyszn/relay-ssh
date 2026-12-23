@@ -17,6 +17,7 @@ import (
 	"github.com/poppyszn/relay-ssh/internal/config"
 	"github.com/poppyszn/relay-ssh/internal/connections"
 	"github.com/poppyszn/relay-ssh/internal/fsutil"
+	"github.com/poppyszn/relay-ssh/internal/runbook"
 	"github.com/poppyszn/relay-ssh/internal/vault"
 )
 
@@ -43,6 +44,7 @@ func (c *core) backups(kind string, body json.RawMessage) (any, error) {
 	var in struct {
 		Passphrase string                        `json:"passphrase"`
 		Vault      bool                          `json:"vault"`
+		Settings   bool                          `json:"settings"`
 		Skip       []string                      `json:"skip"`
 		Choices    map[string]connections.Choice `json:"choices"`
 		Master     string                        `json:"master"`
@@ -80,7 +82,7 @@ func (c *core) backups(kind string, body json.RawMessage) (any, error) {
 	case "restore-open":
 		return c.restoreOpen(in.Passphrase)
 	case "restore-do":
-		return c.restoreDo(in.Choices, in.Vault)
+		return c.restoreDo(in.Choices, in.Vault, in.Settings)
 	case "restore-close":
 		c.mu.Lock()
 		defer c.mu.Unlock()
@@ -173,9 +175,12 @@ func (c *core) backupContents() (any, error) {
 	c.backupTo = freeName(dir, "relay-backup-", time.Now())
 	names := privateNames(keys)
 	slices.Sort(names)
+	books, _ := c.runbookStore().Load()
+	_, noSettings := os.Stat(c.settingsFile())
 	return map[string]any{
 		"connections": len(s.Profiles), "folders": folders(s), "keys": names, "linked": linked,
 		"vault": v.Exists, "locked": !v.Unlocked, "entries": len(entries), "path": c.short(c.backupTo), "skip": skip,
+		"runbooks": len(books), "settings": noSettings == nil,
 	}, nil
 }
 
@@ -190,6 +195,20 @@ func (c *core) gather(skip []string) (set backup.Set, err error) {
 			return set, err
 		}
 		set.VaultEntries = len(entries)
+	}
+	for part, to := range map[string]*[]byte{"runbooks": &set.Runbooks, "settings": &set.Settings} {
+		if slices.Contains(skip, part) {
+			continue
+		}
+		path := map[string]string{"runbooks": c.runbookStore().Path, "settings": c.settingsFile()}[part]
+		if *to, err = os.ReadFile(path); errors.Is(err, fs.ErrNotExist) {
+			*to, err = nil, nil
+		} else if err != nil {
+			return set, err
+		}
+		if part == "settings" && !json.Valid(*to) {
+			*to = nil // changed by hand and broken; the page writes it again
+		}
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -297,7 +316,9 @@ func (c *core) restoreOpen(passphrase string) (any, error) {
 	}
 	keys := privateNames(set.Keys)
 	slices.Sort(keys)
+	books, _ := runbook.Parse(set.Runbooks)
 	return map[string]any{
+		"runbooks": len(books), "settings": set.Settings != nil,
 		"created": set.Created, "connections": len(set.Store.Profiles), "folders": folders(set.Store), "keys": keys,
 		"vault": set.Vault != nil, "entries": set.VaultEntries, "same": len(plan.Same), "clashes": clashes,
 		"without": append([]string{}, set.Without...),
@@ -315,7 +336,7 @@ func (c *core) placeKeys(set backup.Set) (names map[string]string, files map[str
 
 // restoreDo writes it all, or nothing: the connections are checked first and written last, in one step,
 // and keys are only ever added.
-func (c *core) restoreDo(choices map[string]connections.Choice, withVault bool) (any, error) {
+func (c *core) restoreDo(choices map[string]connections.Choice, withVault, withSettings bool) (any, error) {
 	c.mu.Lock()
 	if c.restoring == nil || c.restoring.set == nil {
 		c.mu.Unlock()
@@ -336,7 +357,23 @@ func (c *core) restoreDo(choices map[string]connections.Choice, withVault bool) 
 		Vault   string   `json:"vault"` // "", skipped, placed (there was none), waiting (to be merged), or failed
 		Entries int      `json:"entries"`
 		Problem string   `json:"problem"`
+
+		Runbooks int             `json:"runbooks"`           // how many were added
+		Trouble  string          `json:"trouble"`            // why the runbooks weren't
+		Settings json.RawMessage `json:"settings,omitempty"` // for the page, which checks and takes them
 	}{Result: res, Keys: keys, Entries: set.VaultEntries}
+	if set.Runbooks != nil {
+		books, err := runbook.Parse(set.Runbooks)
+		if err == nil {
+			out.Runbooks, err = c.runbookStore().Merge(books)
+		}
+		if err != nil {
+			out.Trouble = err.Error()
+		}
+	}
+	if withSettings {
+		out.Settings = set.Settings
+	}
 	if set.Vault == nil {
 		return out, nil
 	}
