@@ -39,6 +39,9 @@ export interface Hooks {
   busy(on: boolean): void;
 }
 
+/** Where a shell is: enough to carry on without what it printed before. */
+export interface Place { who: string; host: string; user: string; cwd: string; branch: string; command?: string; login?: boolean; startedAt?: number }
+
 let ids = 0;
 
 export class Recorder {
@@ -52,6 +55,8 @@ export class Recorder {
   private dialled = ""; // where the shell that is about to answer runs
   /** Rows of the running command that the terminal has already let go of. */
   trimmed = 0;
+  /** The time, which is an earlier one while what was printed then is drawn again. */
+  now: () => number = () => Date.now();
   private first = true;
   private reading = false;
   /** A prompt is being drawn: only the shell prints now. */
@@ -97,7 +102,7 @@ export class Recorder {
   private row(y: number) { return this.buf.getLine(y)?.translateToString(true) ?? ""; }
 
   private make(kind: Rec["kind"], command = ""): Rec {
-    return { id: ++ids, command, cwd: "", branch: "", host: this.host, user: "", startedAt: Date.now(), duration: 0, exitCode: null, pieces: [], lines: 0, dropped: 0, kind };
+    return { id: ++ids, command, cwd: "", branch: "", host: this.host, user: "", startedAt: this.now(), duration: 0, exitCode: null, pieces: [], lines: 0, dropped: 0, kind };
   }
 
   /** Starts a record for something Relay itself ran, such as `ssh name`. */
@@ -113,6 +118,25 @@ export class Recorder {
 
   /** Output from the cursor's row on is Relay's own typing and stays out of the record. */
   cutHere(host = "") { this.cut = this.term.registerMarker(0); this.dialled = host; }
+
+  get place(): Place | undefined {
+    const r = this.cur;
+    if (!r || !this.running && !this.blank) return;
+    return { who: this.who, host: r.host, user: r.user, cwd: r.cwd, branch: r.branch, ...(this.running ? { command: r.command, login: r.kind === "login", startedAt: r.startedAt } : {}) };
+  }
+  /** Carries on at such a place. */
+  resume(p: Place) {
+    this.first = false;
+    if (p.login) this.begin(p.command ?? "");
+    else {
+      this.marked = true;
+      this.shells.set(p.who, { host: p.host, user: p.user });
+      this.prompt(p.branch, p.cwd, p.who);
+      this.ready();
+      if (p.command !== undefined) this.start(p.command.replace(/%/g, "%25").replace(/\n/g, "%0A"));
+    }
+    if (this.cur && p.startedAt) this.cur.startedAt = p.startedAt;
+  }
 
   /** The program behind the terminal has ended. */
   end(code: number): Promise<void> | undefined {
@@ -194,7 +218,7 @@ export class Recorder {
       : typed.map((l, i) => (i ? l.text.replace(/^> /, "") : l.text)).join("\n").trimEnd();
     // What a background job printed while the prompt was waiting sits above the command.
     this.keep(at > 0 ? typed[at].y : from);
-    r.startedAt = Date.now();
+    r.startedAt = this.now();
     r.rewrites = 0;
     this.reset();
     this.on.started(r);
@@ -240,7 +264,7 @@ export class Recorder {
     const r = this.cur!;
     if (exit !== null && this.cut) exit = null; // the first marker from the server, not ssh's end
     r.exitCode = exit;
-    r.duration = Date.now() - r.startedAt;
+    r.duration = this.now() - r.startedAt;
     const cut = this.cut?.line ?? -1;
     const end = cut >= 0 ? Math.min(cut, this.used(true)) : this.used(true);
     this.cut = undefined;

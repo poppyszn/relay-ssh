@@ -64,7 +64,7 @@ func develop(s *term.Server, c *core, dist fs.FS, page string) string {
 	if os.Getenv("RELAY_SERVE") == "" {
 		return page
 	}
-	c.copy, c.quitting, c.quit = func(string) {}, func() {}, func() {}
+	c.copy, c.quitting, c.quit = func(string) {}, func() {}, func(bool) {}
 	c.pickKey = func(string) (string, error) { return "", nil }
 	s.AllowOrigin("http://" + s.Addr())
 	mux := http.NewServeMux()

@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/poppyszn/relay-ssh/internal/backup"
+	"github.com/poppyszn/relay-ssh/internal/engine"
 	"github.com/poppyszn/relay-ssh/internal/fsutil"
 )
 
@@ -51,23 +52,32 @@ func (c *core) prefs(body json.RawMessage) error {
 // that a backup can take it along.
 func (c *core) settingsFile() string { return filepath.Join(c.book.Paths.ConfigDir, "settings.json") }
 
-func (c *core) keepSettings(body json.RawMessage) error {
+func (c *core) keepSettings(body json.RawMessage) error { return c.writeDown(c.settingsFile(), body) }
+
+// writeDown writes something of the page's own to a file, if it changed.
+func (c *core) writeDown(path string, body json.RawMessage) error {
 	var in map[string]json.RawMessage
 	if err := json.Unmarshal(body, &in); err != nil || in == nil || len(body) > 1<<20 {
-		return errors.New("those settings can't be kept")
+		return errors.New("that can't be kept")
 	}
 	text, err := json.MarshalIndent(in, "", "  ")
 	if err != nil {
 		return err
 	}
 	text = append(text, '\n')
-	if was, err := os.ReadFile(c.settingsFile()); err == nil && bytes.Equal(was, text) {
+	if was, err := os.ReadFile(path); err == nil && bytes.Equal(was, text) {
 		return nil
 	}
 	if err := os.MkdirAll(c.book.Paths.ConfigDir, 0o700); err != nil {
 		return err
 	}
-	return fsutil.WriteFile(c.settingsFile(), text, 0o600)
+	return fsutil.WriteFile(path, text, 0o600)
+}
+
+// engine is the program that keeps terminals running. It is beside Relay's own.
+func (c *core) engine() *engine.Client {
+	self, _ := os.Executable()
+	return &engine.Client{Dir: filepath.Join(c.book.Paths.ConfigDir, "engine"), Program: filepath.Join(filepath.Dir(self), "relay-engine"), Build: commit}
 }
 
 // shells are the ones the system lists as login shells, and the user's own.

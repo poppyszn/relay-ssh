@@ -1,5 +1,6 @@
 <script lang="ts">
   import { app, label } from "../app.svelte";
+  import { checks } from "../control";
   import { elapsed, plural } from "../format";
   import { fontFamily, isLight, settings } from "../settings.svelte";
   import Backup from "./Backup.svelte";
@@ -35,8 +36,9 @@
     e.preventDefault();
     e.stopPropagation();
   }
-  app.open();
+  if (checks) { app.open(); app.settled = true; } else void app.back();
   void app.load();
+  $effect(() => { if (app.settled) app.write(app.layout); });
   void vault.load();
   app.tellGo();
   let reset = $state(""), merge: MergeVault | undefined = $state();
@@ -121,9 +123,11 @@
   </Dialog>
 {:else if app.quitting}
   <Dialog title="Quit Relay?" action="Quit and stop all" keys="⌘Q" confirm={() => app.quit(true)}>
+    {#snippet more()}{#if app.canStay}<button class="b" onclick={() => app.stay()}>Quit and keep running</button>{/if}{/snippet}
     <p>
       {#if app.busy.length}{plural(app.busy.length, "tab is", "tabs are")} still running something. Quitting stops {app.busy.length === 1 ? "it" : "them"}{app.remote.length ? ` and closes ${plural(app.remote.length, "SSH session")}` : ""}.
       {:else}Quitting closes {plural(app.remote.length, "SSH session")}.{/if}
+      {#if app.canStay}Relay can also leave {app.busy.length + app.remote.length === 1 ? "it" : "them"} running, and show {app.busy.length + app.remote.length === 1 ? "it" : "them"} again when you open it.{/if}
     </p>
     {#each app.busy as s (s.id)}
       <div class="busy"><span class="name">{label(s, true).name}</span><code>{s.command}</code><span class="ui">{elapsed(s.now - s.since)}</span></div>

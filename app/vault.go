@@ -25,6 +25,7 @@ type terminals interface {
 	OpenLine(tab, id string) error
 	SendLine(tab string, text json.RawMessage) error
 	CloseLine(tab string)
+	Kept() ([]term.KeptTab, error)
 }
 
 // seen is the prompt a tab's card is about. Filling goes by this, not by what the page says.

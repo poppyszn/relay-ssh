@@ -45,6 +45,7 @@ func (f *fakeTerms) TakeBack(string)                              { f.given = ni
 func (f *fakeTerms) Answer(string, string, json.RawMessage) error { return nil }
 func (f *fakeTerms) OpenLine(string, string) error                { return nil }
 func (f *fakeTerms) SendLine(string, json.RawMessage) error       { return nil }
+func (f *fakeTerms) Kept() ([]term.KeptTab, error)                { return nil, nil }
 func (f *fakeTerms) CloseLine(string)                             {}
 
 func proc(pid, parent int, args ...string) term.Proc {

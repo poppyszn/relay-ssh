@@ -12,7 +12,7 @@ const each = (ok: (k: string, v: unknown) => boolean): Check => (v) => (v && typ
 
 const checks: Partial<Record<keyof Settings, Check>> = {
   theme: one("system", "dark", "light"), scale: num(0.8, 2), motion: one("system", "reduced"), line: num(1.2, 2), contrast: yes,
-  font: (v) => (typeof v === "string" && /^[\w .-]{0,60}$/.test(v) ? v : undefined), keepPrompt: yes, welcomed: yes, lines: num(5000, 1_000_000), suggest: yes, optionIsMeta: yes,
+  font: (v) => (typeof v === "string" && /^[\w .-]{0,60}$/.test(v) ? v : undefined), keepPrompt: yes, welcomed: yes, lines: num(5000, 1_000_000), suggest: yes, tabsBack: yes, optionIsMeta: yes,
   bell: one("flash", "sound", "off"), notify: yes, notifySound: yes, views: one("auto", "offer", "never"), viewMax: num(1, 100),
   hidden: each((k, v) => k in names && typeof v === "boolean"), original: each((_, v) => typeof v === "boolean"), folded: each((_, v) => typeof v === "boolean"),
   keys: each((k, v) => k in usual && typeof v === "string" && /^(⌥?⌘⇧?[A-Z0-9,./;'\\[\]`+−↑↓←→=-])?$/.test(v)),

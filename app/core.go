@@ -73,8 +73,8 @@ type core struct {
 		env    []string
 	}
 
-	quitting func() // the page is alive and deciding
-	quit     func()
+	quitting func()          // the page is alive and deciding
+	quit     func(keep bool) // keep leaves the programs running
 }
 
 func (c *core) handle(kind string, body json.RawMessage) (any, error) {
@@ -93,6 +93,18 @@ func (c *core) handle(kind string, body json.RawMessage) (any, error) {
 		return ext.Builtins()
 	case "runbooks", "runbook-save", "runbook-remove":
 		return c.runbooks(kind, body)
+	case "kept":
+		tabs, err := c.terms.Kept()
+		if err != nil {
+			tabs = nil
+		}
+		layout, _ := os.ReadFile(c.layoutFile())
+		if !json.Valid(layout) {
+			layout = nil
+		}
+		return map[string]any{"tabs": tabs, "layout": json.RawMessage(layout)}, nil
+	case "layout-keep":
+		return nil, c.writeDown(c.layoutFile(), body)
 	case "settings-keep":
 		return nil, c.keepSettings(body)
 	case "prefs":
@@ -167,7 +179,11 @@ func (c *core) handle(kind string, body json.RawMessage) (any, error) {
 	case "quitting":
 		c.quitting()
 	case "quit":
-		c.quit()
+		var in struct {
+			Keep bool `json:"keep"`
+		}
+		_ = json.Unmarshal(body, &in)
+		c.quit(in.Keep)
 	default:
 		return nil, fmt.Errorf("unknown request %q", kind)
 	}
@@ -189,7 +205,7 @@ func (c *core) resolve(q url.Values) (term.Command, error) {
 			shell = want
 		}
 		cmd := term.Shell(shell, c.shellDir, q.Get("keep") == "1")
-		cmd.Dir, cmd.Hooks = c.home, q.Get("agent") == "1"
+		cmd.Dir, cmd.Hooks = c.folder(q.Get("cwd")), q.Get("agent") == "1"
 		return cmd, nil
 	case "host":
 		host := q.Get("host")
@@ -226,6 +242,20 @@ func (c *core) resolve(q url.Values) (term.Command, error) {
 	}
 	return term.Command{}, fmt.Errorf("unknown kind of terminal %q", q.Get("kind"))
 }
+
+// folder is where a new shell starts: the folder the page asks for if it is there, or else the home folder.
+func (c *core) folder(at string) string {
+	if rest, ok := strings.CutPrefix(at, "~"); ok && (rest == "" || rest[0] == '/') {
+		at = c.home + rest
+	}
+	if info, err := os.Stat(at); err != nil || !info.IsDir() || !filepath.IsAbs(at) {
+		return c.home
+	}
+	return at
+}
+
+// layoutFile says which tabs were open. It holds folders and connections, never a command or its output.
+func (c *core) layoutFile() string { return filepath.Join(c.book.Paths.ConfigDir, "tabs.json") }
 
 // inShell runs a program the way the login shell would find it. An app opened from the Finder has almost
 // no PATH, so aws and its plugin would be missing. The arguments travel beside the script, never in it.

@@ -203,16 +203,25 @@ func (s *Server) launch(q url.Values, hello *message) (*session, error) {
 	return start(cmd, size(q.Get("cols"), 80, 20), size(q.Get("rows"), 24, 5), s.Engine, id)
 }
 
-// Kept lists the terminals that are running without a page, as the page described them.
+// Kept lists the terminals that are running, as the page described them. A page asks when it opens, so those that this
+// Relay is attached to belong to a page that is gone; those another one is attached to are left out.
 func (s *Server) Kept() ([]KeptTab, error) {
 	out := []KeptTab{}
 	if s.Engine == nil {
 		return out, nil
 	}
 	all, err := s.Engine.List()
+	mine := map[string]bool{}
+	s.mu.Lock()
+	for _, sess := range s.tabs {
+		if sess.far != nil {
+			mine[sess.far.Info.ID] = true
+		}
+	}
+	s.mu.Unlock()
 	for _, i := range all {
 		var m meta
-		if !i.Attached && json.Unmarshal(i.Meta, &m) == nil {
+		if (!i.Attached || mine[i.ID]) && json.Unmarshal(i.Meta, &m) == nil {
 			out = append(out, KeptTab{i.ID, m.Tab})
 		}
 	}

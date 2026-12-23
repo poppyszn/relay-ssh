@@ -89,19 +89,25 @@ func TestATabGoesOnWithoutItsPage(t *testing.T) {
 	if err := write(t.Context(), p.c, message{T: "note", At: 4, Note: json.RawMessage(`{"cut":1}`)}); err != nil {
 		t.Fatal(err)
 	}
-	if kept, err := s.Kept(); err != nil || len(kept) != 0 {
-		t.Errorf("a tab that is open is listed: %v, %v", kept, err)
+	other, _ := serve(t, nil)
+	if err := other.UseEngine(far); err != nil {
+		t.Fatal(err)
 	}
+	if kept, err := other.Kept(); err != nil || len(kept) != 0 {
+		t.Errorf("another Relay would take an open tab: %v, %v", kept, err)
+	}
+	other.Keep.Store(true)
 	p.send("one\n")
 	p.until("a is one")
 	p.c.CloseNow() // the page is gone without a word, as when it crashes
 	var kept []KeptTab
 	for range 200 {
-		if kept, _ = s.Kept(); len(kept) == 1 {
+		if all, _ := far.List(); len(all) == 1 && !all[0].Attached {
 			break
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
+	kept, _ = s.Kept()
 	if len(kept) != 1 || kept[0].ID != id || string(kept[0].Tab) != `{"kind":"local"}` {
 		t.Fatalf("kept %+v", kept)
 	}

@@ -21,7 +21,7 @@
   let always = $state(false), script = $state("");
 
   onMount(() => { void s.open(page); });
-  $effect(() => { const on = active; untrack(() => s.setVisible(on)); });
+  $effect(() => { const on = active || s.opening; untrack(() => s.setVisible(on)); });
   $effect(() => { void [isLight(), settings.scale, settings.line, settings.font, settings.contrast, settings.optionIsMeta]; untrack(() => s.look()); });
 
   const e = $derived(s.ending), q = $derived(s.asking);
@@ -51,7 +51,7 @@
 
 <svelte:window onkeydowncapture={keys} onpointerdowncapture={(ev) => { if (s.menu && !(ev.target as Element).closest(".views, .acts")) s.menu = undefined; }} />
 
-<div class="session" hidden={!active}>
+<div class="session" class:behind={!active} hidden={!active && !s.opening}>
   {#if s.plain && !s.full}
     <div class="ui plain">
       <b>Plain terminal</b><span>· blocks are off in this session, so tables and logs stay as they are printed</span>
@@ -158,6 +158,9 @@
         {:else if e.why === "closed"}
           <h2>The session on {s.name} ended{e.code ? ` (code ${e.code})` : ""}</h2>
           <p>Everything above is kept until you close the tab.</p>
+        {:else if e.why === "rest"}
+          <h2>{s.name} was open here last time</h2>
+          <p>Relay doesn't connect again by itself, because signing in may need you.</p>
         {:else}
           <h2>Connection to {s.name} dropped at {at(e.at)}</h2>
           <p>{e.left ? `Reconnecting in ${e.left} s · attempt ${e.attempt} of 5. ` : ""}Everything above stays in this tab. Commands that were running on the server may have stopped.</p>
@@ -168,7 +171,7 @@
             {#if e.refused.print}{@const print = e.refused.print}<button class="b" onclick={() => copyText(print)}>Copy fingerprint</button>{/if}
             {#if e.refused.host}{@const host = e.refused.host}<button class="b" onclick={() => copyText(forget(host))}>Copy the command</button>{/if}
           {/if}
-          <button class="b" class:primary={!(e.why === "failed" && (e.refused?.why === "signin" || e.refused?.why === "changed"))} onclick={() => s.retry()}>{!s.remote ? "Restart shell" : e.why === "failed" ? "Try again" : e.why === "dropped" && e.left ? "Reconnect now" : "Reconnect"} <kbd>↵</kbd></button>
+          <button class="b" class:primary={!(e.why === "failed" && (e.refused?.why === "signin" || e.refused?.why === "changed"))} onclick={() => s.retry()}>{!s.remote ? "Restart shell" : e.why === "failed" ? "Try again" : e.why === "dropped" && e.left ? "Reconnect now" : e.why === "rest" ? "Connect" : "Reconnect"} <kbd>↵</kbd></button>
           {#if e.why === "dropped" && e.left}<button class="b" onclick={() => s.stopRetrying()}>Stop reconnecting <kbd>Esc</kbd></button>
           {:else}<button class="b" onclick={() => app.close(s)}>Close tab <kbd>{keysOf("close-tab")}</kbd></button>{/if}
         </div>
@@ -216,6 +219,7 @@
 </div>
 
 <style>
+  .behind { position: absolute; inset: 0; visibility: hidden; } /* laid out, so that a terminal in it can be drawn */
   .welcome { max-width: 640px; margin-bottom: 30px; display: flex; flex-direction: column; gap: 10px; font: 400 calc(13px * var(--k)) / calc(20px * var(--k)) var(--ui); letter-spacing: 0; color: var(--text); cursor: default; user-select: none; -webkit-user-select: none; }
   .welcome p { margin: 0; }
   .welcome > :first-child { display: flex; justify-content: space-between; }

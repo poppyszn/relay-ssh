@@ -8,6 +8,7 @@ export interface Settings {
   font: string; // for commands and output; "" is Geist Mono
   line: number; // line height of commands and output
   contrast: boolean; // more of it
+  tabsBack: boolean; // the tabs of last time open again
   shell: string; // for local tabs; "" is the login shell
   lines: number; // kept by one tab
   suggest: boolean; // show the rest of an earlier command while typing
@@ -51,7 +52,7 @@ export type Helper = "claude" | "antigravity";
 export const helpers: Helper[] = ["claude", "antigravity"];
 
 const KEY = "relay.settings";
-const defaults: Settings = { theme: "system", scale: 1, motion: "system", keepPrompt: false, welcomed: false, font: "", line: 1.5, contrast: false, shell: "", lines: 200_000, suggest: true, optionIsMeta: false, askPaste: true, bell: "flash", notify: true, notifySound: true,
+const defaults: Settings = { theme: "system", scale: 1, motion: "system", keepPrompt: false, welcomed: false, font: "", line: 1.5, contrast: false, tabsBack: true, shell: "", lines: 200_000, suggest: true, optionIsMeta: false, askPaste: true, bell: "flash", notify: true, notifySound: true,
   views: "auto", hidden: {}, viewMax: 20, remote: "ask", retries: 5, lockAfter: 15, stayOpen: false, keys: {}, original: {}, blocks: {}, folded: {}, offerFill: true, offerSave: true, neverSave: {}, share: { host: true, last: true, earlier: false }, readAsk: false, agy: "", agent: "claude", connected: {}, model: { claude: "", antigravity: "" }, lastBackup: 0,
   reid: true, reidSay: true, reidQuote: true, reidIdle: true, reidStatus: true, quoteDay: "" };
 function load(): Settings {

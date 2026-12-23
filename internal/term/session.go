@@ -119,6 +119,9 @@ func start(c Command, cols, rows uint16, far *engine.Client, id string) (*sessio
 		return nil, errors.New("nothing to run")
 	}
 	env := append(append(os.Environ(), "TERM=xterm-256color", "COLORTERM=truecolor", "TERM_PROGRAM=Relay"), c.Env...)
+	if c.Dir != "" {
+		env = append(env, "PWD="+c.Dir) // so that a folder reached through a link keeps its name
+	}
 	s := newSession()
 	if c.Gifts && s.gifts.open() == nil {
 		env = append(env, "RELAY_PIPE="+s.gifts.path)

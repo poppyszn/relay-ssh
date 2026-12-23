@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/url"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -109,5 +110,19 @@ func TestOnlyWebAndMailLinksAreOpened(t *testing.T) {
 	}
 	if want := []string{"https://example.com/a?b=1", "mailto:a@example.com"}; !slices.Equal(opened, want) {
 		t.Errorf("opened %q, want %q", opened, want)
+	}
+}
+
+func TestANewTabStartsWhereItIsAskedTo(t *testing.T) {
+	c := &core{home: t.TempDir(), shell: "/bin/sh"}
+	if err := os.Mkdir(filepath.Join(c.home, "code"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for at, want := range map[string]string{"": c.home, "~": c.home, "~/code": c.home + "/code", c.home + "/code": c.home + "/code", "/": "/",
+		"~/gone": c.home, "code": c.home, "~root": c.home, "/etc/hosts": c.home} {
+		cmd, err := c.resolve(url.Values{"kind": {"local"}, "cwd": {at}})
+		if err != nil || cmd.Dir != want {
+			t.Errorf("%q: %q, %v", at, cmd.Dir, err)
+		}
 	}
 }

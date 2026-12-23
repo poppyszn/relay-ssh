@@ -37,6 +37,9 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
+	if err := server.UseEngine(c.engine()); err != nil {
+		log.Print("terminals will end with the window: ", err)
+	}
 	page := "/?" + url.Values{"socket": {"ws://" + server.Addr()}, "token": {server.Token()}}.Encode()
 	if page = develop(server, c, dist, page); page == "" {
 		return
@@ -48,7 +51,7 @@ func main() {
 	var app *application.App
 	var sure, answered atomic.Bool
 	c.quitting = func() { answered.Store(true) }
-	c.quit = func() { sure.Store(true); go app.Quit() } // not from the page's own request, which shutting down ends
+	c.quit = func(keep bool) { server.Keep.Store(keep); sure.Store(true); go app.Quit() } // not from the page's own request, which shutting down ends
 	ask := func() bool {
 		if sure.Load() {
 			return true
@@ -59,7 +62,7 @@ func main() {
 		}
 		time.AfterFunc(2*time.Second, func() {
 			if !answered.Load() {
-				c.quit()
+				c.quit(true) // nobody said that anything should stop
 			}
 		})
 		return false
@@ -96,23 +99,28 @@ func main() {
 			}
 		})
 	}
-	do := func(id string) { server.Tell("menu", id) }
+	var w *application.WebviewWindow
+	front := func() { w.Show(); w.Focus() }
+	do := func(id string) { front(); server.Tell("menu", id) }
 	app.Menu.Set(menu(app, do, nil))
 	c.setKeys = func(keys map[string]string) {
 		application.InvokeSync(func() { app.Menu.Set(menu(app, do, keys)) })
 	}
 	go c.keepBackingUp()
-	w := app.Window.NewWithOptions(application.WebviewWindowOptions{
+	w = app.Window.NewWithOptions(application.WebviewWindowOptions{
 		Title: "Relay", URL: page,
 		Width: 1200, Height: 800, MinWidth: 560, MinHeight: 360,
 		BackgroundColour: application.NewRGB(0x18, 0x18, 0x18),
 		Mac:              application.MacWindow{TitleBar: application.MacTitleBarHiddenInset},
 	})
 	w.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
-		if !ask() {
+		// Closing the window puts it away. What runs in it goes on, and quitting is what ends things.
+		if !sure.Load() {
 			e.Cancel()
+			w.Hide()
 		}
 	})
+	app.Event.OnApplicationEvent(events.Mac.ApplicationShouldHandleReopen, func(*application.ApplicationEvent) { front() })
 	if err := app.Run(); err != nil {
 		log.Fatal(err)
 	}

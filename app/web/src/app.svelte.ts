@@ -11,6 +11,7 @@ import { portable } from "./portable";
 import { day, type Chosen, type Plan } from "./backup";
 import { base, duration, elapsed } from "./format";
 import type { Rec } from "./session/recorder";
+import { tabsFrom } from "./session/past";
 import { Session, type Connection, type Target } from "./session/session.svelte";
 import { renderRunbook, type Runbook } from "./runbooks";
 import { runbooks } from "./runbooks.svelte";
@@ -52,8 +53,37 @@ class App {
 
   get current() { return this.tabs.find((t) => t.id === this.active); }
 
+  /** Opens the tabs of last time: those whose programs still run as they are now, and the rest at the same place. */
+  async back() {
+    const got = await ask<{ tabs: { id: string; tab: unknown }[]; layout: unknown }>("kept").catch(() => ({ tabs: [], layout: null }));
+    const { tabs, active } = tabsFrom(got.tabs, settings.tabsBack ? got.layout : null), open: Session[] = [];
+    if (tabs.length) await this.load();
+    tabs.forEach((t, i) => {
+      const conn = t.conn ? this.connections.find((c) => c.id === t.conn) : undefined, behind = i !== active;
+      const target: Target | undefined = t.kind === "host" && t.host ? { kind: "host", host: t.host } : (t.kind === "saved" || t.kind === "signin") && conn ? { kind: t.kind, conn } : t.kind === "local" || t.live ? { kind: "local" } : undefined;
+      if (target) open.push(this.add(target, t.live ? { attach: t.id, behind } : { cwd: target.kind === "local" ? t.cwd : undefined, rest: target.kind !== "local", behind }));
+    });
+    if (!open.length) this.open();
+    else { this.tabs = open; this.select(open.find((s) => !s.opening) ?? open[0]); }
+    this.settled = true;
+  }
+  settled = $state(false); // the tabs of last time are open, so what is open now may be written down
+  /** What is open, for the next time. No command and no output is in it. */
+  get layout() { return { tabs: this.tabs.map((s) => ({ ...s.tabbed, id: s.kept || undefined, cwd: s.remote || s.away ? undefined : s.cwd })), active: this.tabs.findIndex((s) => s.id === this.active) }; }
+  private writing = 0;
+  write(layout: App["layout"]) { clearTimeout(this.writing); this.writing = window.setTimeout(() => void ask("layout-keep", layout).catch(() => {}), 300); }
+
   open(target: Target = { kind: "local" }) {
-    const s = new Session(target);
+    const from = this.current, here = target.kind === "local" && from && !from.remote && !from.away && !from.dialled ? from.cwd : undefined;
+    const s = this.add(target, { cwd: here });
+    const at = this.tabs.findIndex((t) => t.id === this.active);
+    this.tabs = [...this.tabs.slice(0, at + 1), s, ...this.tabs.slice(at + 1)];
+    this.select(s);
+    return s;
+  }
+
+  private add(target: Target, start: ConstructorParameters<typeof Session>[1]) {
+    const s = new Session(target, start);
     s.needVault = () => this.do("vault");
     s.saved = () => void vault.load();
     s.askAbout = (r) => { const c = this.chat(s); c.about = r; c.aboutTab = s; this.do("assistant"); };
@@ -63,9 +93,6 @@ class App {
     s.evictChat = () => { if (this.sideChat?.askTab === s || this.sideChat?.runningTab === s) { /* keep the chat; a closed tab ends what was there */ this.sideChat?.tabClosed(s); } };
     s.notify = (r) => this.notify(s, r);
     s.notifyAgent = (title, command, detail, bad = false) => this.notifyAgent(s, title, command, detail, bad);
-    const at = this.tabs.findIndex((t) => t.id === this.active);
-    this.tabs = [...this.tabs.slice(0, at + 1), s, ...this.tabs.slice(at + 1)];
-    this.select(s);
     return s;
   }
 
@@ -161,6 +188,10 @@ class App {
     if (sure || this.quitting || (!this.busy.length && !this.remote.length)) void ask("quit");
     else { this.overlay = ""; this.closing = undefined; this.quitting = true; }
   }
+
+  /** Whether quitting can leave everything running. */
+  get canStay() { return [...this.busy, ...this.remote].some((s) => s.kept); }
+  stay() { void ask("quit", { keep: true }); }
 
   async load() {
     try { this.connections = (await ask<Connection[] | null>("connections")) ?? []; this.problem = ""; }
@@ -392,6 +423,7 @@ export function label(s: Session, active: boolean): { name: string; state: strin
   if (s.phase === "connecting") return out("connecting");
   if (s.phase === "ended") {
     const e = s.ending;
+    if (e?.why === "rest") return out("not connected");
     return e?.why === "dropped" ? out(e.left ? "reconnecting" : "disconnected", !e.left) : e?.why === "failed" ? out(s.remote ? "not connected" : "didn't start", true) : out(s.remote ? "closed" : "exited");
   }
   if (app.sideChat?.ask && app.sideChat.askTab === s) return out("needs your OK");

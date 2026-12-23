@@ -11,6 +11,7 @@ import { question, refusal, type Question, type Refusal } from "./login";
 import type { TalkFind } from "../agent/find.svelte";
 import { pattern, rangeIn, search, type Match, type Query } from "./find";
 import { draw, rowsAt, type Piece } from "./harvest";
+import { meant, type Note, type Tab } from "./past";
 import { Recorder, type Rec } from "./recorder";
 import type { Place } from "../assist/assist.svelte";
 import type { PendingAction, ReadyAction } from "../actions/extension";
@@ -46,6 +47,7 @@ export type End =
   | { why: "exited"; code: number }
   | { why: "failed"; code: number; message: string; refused?: Refusal }
   | { why: "closed"; code: number }
+  | { why: "rest" } // from last time, and not connected again yet
   | { why: "dropped"; at: number; attempt: number; left: number };
 
 /** A password prompt, as Go sees it, with the vault entries for it. */
@@ -142,7 +144,9 @@ export class Session {
   private agreed = false; // blocks were turned on in this tab, so a reconnect doesn't ask again
   private gone = false;
 
-  constructor(public target: Target) {
+  constructor(public target: Target, private start: { attach?: string; cwd?: string; rest?: boolean; behind?: boolean } = {}) {
+    if (start.cwd) this.cwd = start.cwd;
+    this.opening = !!start.behind;
     if (this.through) this.phase = "connecting";
   }
 
@@ -293,7 +297,7 @@ export class Session {
     return new Promise((res) => {
       const done = (r?: Rec) => { clearTimeout(wait); this.expecting = undefined; res(r); };
       const wait = setTimeout(() => done(), 5000);
-      this.expecting = (r) => { if (who) this.by.set(r, who); done(r); };
+      this.expecting = (r) => { if (who) { this.by.set(r, who); this.noteThen({ by: who, command: r.command }); } done(r); };
       this.put(line);
     });
   }
@@ -405,7 +409,7 @@ export class Session {
     if (!this.talk) {
       if (h.gone || h.event?.hook_event_name === "SessionEnd") return;
       this.talk = empty;
-      this.own = settings.views !== "auto" || !!settings.hidden.agent || !!settings.original[program(this.command)];
+      this.own = this.wasAway || settings.views !== "auto" || !!settings.hidden.agent || !!settings.original[program(this.command)];
       if (this.visible) queueMicrotask(() => { if (!document.activeElement?.closest(".side, .dialog")) this.focus(); });
     }
     const was = this.talk;
@@ -542,7 +546,7 @@ export class Session {
     this.recorder = new Recorder(term, {
       prompt: (r) => this.addRecord(r),
       ready: () => {
-        this.integrated = true;
+        this.integrated = this.due = true;
         this.plain = false;
         this.onReady?.();
       },
@@ -554,6 +558,7 @@ export class Session {
       busy: (on) => { this.busy = on; if (!on) queueMicrotask(() => this.fit()); },
     });
     this.recorder.host = this.name;
+    this.recorder.now = () => this.clock || Date.now();
     // ssh prints this once it has logged in (see ssh's LocalCommand in Go); the terminal swallows it.
     term.parser.registerOscHandler(7771, (d) => { if (d === "auth") this.loggedIn(); else if (d === "suggests") this.ownHints = true; else if (d.startsWith("past;")) { const r = this.recorder.cur, place = r && this.recorder.prompting ? this.placeOf(r) : ""; if (place) learn(place, past(d.slice(5))); } return true; });
     term.onData((d) => this.typed(d));
@@ -564,7 +569,7 @@ export class Session {
     term.onBell(() => this.rang());
     page.addEventListener("paste", (e) => this.pasting(e), true);
     term.onBinary((d) => this.raw(Uint8Array.from(d, (c) => c.charCodeAt(0))));
-    term.onResize(({ cols, rows }) => this.tell({ t: "resize", c: cols, r: rows }));
+    term.onResize(({ cols, rows }) => this.past || this.tell({ t: "resize", c: cols, r: rows }));
     term.onWriteParsed(() => this.queue());
     term.buffer.onBufferChange((b) => {
       this.full = b.type === "alternate";
@@ -576,11 +581,78 @@ export class Session {
     this.resizer = new ResizeObserver(() => this.fit());
     this.resizer.observe(page);
     this.tick = window.setInterval(() => this.everySecond(), 1000);
-    this.connect();
-    this.focus();
+    if (this.start.rest) { this.phase = "ended"; this.ending = { why: "rest" }; this.opening = false; }
+    else this.connect(this.start.attach);
+    if (!this.start.behind) this.focus();
   }
 
-  connect() {
+  // --- a terminal that keeps running without the page ------------------------------------------------------
+
+  kept = $state(""); // what the engine calls it; empty where it ends with the window
+  opening = $state(false); // in the background, and not drawn yet: it has to be laid out until it is
+  private past = false; // what it printed before is being drawn: nothing may answer, ring or run
+  private clock = 0;
+  private pos = 0; // how much of what it ever printed has been drawn
+  private missed: "" | "done" | "failed" = ""; // finished while no page was there
+  private wasAway = false;
+  private declined = false;
+  private due = false; // a place to begin again at has been reached
+  private noted = 0;
+
+  get tabbed(): Tab { const t = this.target; return { kind: t.kind, conn: "conn" in t ? t.conn.id : undefined, host: t.kind === "host" ? t.host : undefined }; }
+
+  /** Leaves something to be told again when this is drawn from what was printed. */
+  private note(note: Note, mark = false) { if (this.kept && !this.past) this.tell({ t: "note", at: this.pos, mark, note }); }
+  private noteThen(note: Note) { this.term.write("", () => this.note(note)); } // after what is being drawn now
+  private drew(n: number) {
+    this.pos += n;
+    if (this.past || !this.kept || !(this.due && this.recorder.blank) && this.pos - this.noted < 1 << 20) return;
+    const p = this.recorder.place;
+    if (!p) return;
+    this.due = false;
+    this.noted = this.pos;
+    this.note({ at: { ...p, full: this.full, authed: this.authed, agreed: this.agreed, plain: this.plain } }, true);
+  }
+
+  private told(m: { t: string; at?: number; c?: number; r?: number; mark?: boolean; note?: Note }) {
+    if (m.t === "at") {
+      const first = !this.clock;
+      this.clock = m.at!;
+      if (first && this.remote && !this.pos) this.recorder.begin(this.heading);
+    } else if (m.t === "size") { if (this.past) this.term.resize(Math.max(20, m.c!), Math.max(5, m.r!)); }
+    else if (m.t === "note") this.reread(m.note ?? {});
+    else if (m.t === "away") { this.wasAway = true; this.missed = ""; }
+    else if (m.t === "live") {
+      this.past = false;
+      this.clock = 0;
+      this.fit(true);
+      this.tell({ t: "resize", c: this.term.cols, r: this.term.rows });
+      this.follow(true);
+      if (this.start.behind) this.unseen = this.missed;
+      this.opening = false;
+    }
+  }
+  private reread(n: Note) {
+    if (n.at) {
+      if (this.recorder.cur || this.recs.length || !this.pos) return; // only where the beginning is gone
+      this.recorder.resume(n.at);
+      this.authed = !!n.at.authed; this.agreed = !!n.at.agreed; this.plain = this.declined = !!n.at.plain;
+      if (this.authed) this.phase = "live";
+      if (n.at.full) this.term.write("\x1b[?1049h");
+      return;
+    }
+    if (n.cut !== undefined) { this.recorder.cutHere(n.cut); this.agreed ||= !!n.agreed; this.offer = this.plain = false; }
+    if (n.authed) this.loggedIn();
+    if (n.plain) { this.offer = false; this.plain = this.declined = true; }
+    if (n.clear) this.clear();
+    if (n.by && n.by in agents) { const r = meant(this.recorder, this.recs, n.command ?? "") as Rec | undefined; if (r) { this.by.set(r, n.by); this.caption(r); } }
+  }
+
+  connect(attach = "") {
+    this.past = !!attach;
+    this.kept = this.missed = "";
+    this.clock = this.pos = this.noted = 0;
+    this.declined = this.wasAway = false;
     this.ending = undefined;
     this.authed = this.needed = this.offer = this.integrated = this.plain = false;
     this.recorder.marked = false;
@@ -591,13 +663,15 @@ export class Session {
     this.tab = `${this.id}.${++dialsMade}`;
     this.card = this.saving = this.gift = undefined;
     this.prompt = this.held = 0; this.lastFill = this.remoteAt = "";
-    const q = new URLSearchParams({ token, tab: this.tab, kind: this.target.kind, cols: String(this.term.cols), rows: String(this.term.rows) });
+    const q = new URLSearchParams({ token, tab: this.tab, kind: this.target.kind, cols: String(this.term.cols), rows: String(this.term.rows), about: JSON.stringify(this.tabbed) });
+    if (attach) q.set("attach", attach);
+    if (this.start.cwd) q.set("cwd", this.start.cwd);
     if (this.target.kind === "saved" || this.target.kind === "signin") q.set("id", this.target.conn.id);
     if (this.target.kind === "host") q.set("host", this.target.host);
     if (!settings.hidden.agent) q.set("agent", "1");
     if (settings.keepPrompt) q.set("keep", "1");
     if (settings.shell) q.set("shell", settings.shell);
-    if (this.remote) this.recorder.begin(this.heading);
+    if (this.remote && !attach) this.recorder.begin(this.heading);
     if (this.through === "aws") this.atPrompt(() => this.phase === "connecting", false, () => this.loggedIn()); // aws doesn't say when it is in
     if (this.conn?.protocol === "command") {
       this.quiet = performance.now();
@@ -614,18 +688,19 @@ export class Session {
     ws.onmessage = (e) => {
       if (typeof e.data === "string") {
         const m = JSON.parse(e.data);
-        if (m.t === "hello") { if (!this.remote) { this.phase = "live"; this.plain = !m.integrated; } }
+        if (m.t === "hello") { this.kept = m.id ?? ""; this.pos = this.noted = m.at ?? 0; if (!this.remote) { this.phase = "live"; this.plain = !m.integrated; } }
         else if (m.t === "prompt") void this.prompted(m.n ?? 0);
         else if (m.t === "held") this.heard(m.n ?? 0, !!m.worked);
         else if (m.t === "exit") end(m.code);
         else if (m.t === "failed") end(-1, m.error);
+        else this.term.write("", () => this.told(m)); // in its place among what was printed
         return;
       }
       const data = new Uint8Array(e.data as ArrayBuffer);
       this.printedAt = Date.now();
       for (let i = 0; i < data.length; i += WRITE_MAX) {
         const part = data.subarray(i, i + WRITE_MAX);
-        this.term.write(part, () => { unacked += part.length; if (unacked >= ACK_BATCH) ack(); else flush ||= window.setTimeout(ack, 50); });
+        this.term.write(part, () => { this.drew(part.length); unacked += part.length; if (unacked >= ACK_BATCH) ack(); else flush ||= window.setTimeout(ack, 50); });
       }
     };
     ws.onclose = () => { clearTimeout(flush); if (this.ws === ws) end(-1, "Relay lost contact with this session."); };
@@ -639,6 +714,7 @@ export class Session {
     clearInterval(this.tick);
     clearTimeout(this.noticeEnds);
     clearTimeout(this.remoteWait);
+    this.tell({ t: "close" }); // or it would run on without a tab
     const ws = this.ws;
     this.ws = undefined;
     ws?.close();
@@ -650,13 +726,14 @@ export class Session {
     this.term?.dispose();
   }
 
-  private raw(d: Uint8Array) { if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(d as Uint8Array<ArrayBuffer>); }
+  private raw(d: Uint8Array) { if (!this.past && this.ws?.readyState === WebSocket.OPEN) this.ws.send(d as Uint8Array<ArrayBuffer>); }
   private tell(m: object) { if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(m)); }
   send(d: string) { this.raw(this.enc.encode(d)); }
 
   /** Types as if at the terminal, even when a prompt card has the keyboard. */
   typeThrough(d: string) { this.focus(); this.typed(d); }
   private typed(d: string) {
+    if (this.past) return;
     // Answers the terminal gives by itself, such as its cursor position, are not typing.
     if (!/^\x1b\[[?>\d;]*[Rcn]$/.test(d) && !d.startsWith("\x1b]")) {
       if (this.pending) this.actionAnswer?.(false); // typing goes to the terminal, as with a password card
@@ -675,7 +752,7 @@ export class Session {
   bell = $state(0); // when it last rang, for the tab's flash
   private rang() {
     const t = Date.now();
-    if (settings.bell === "off" || t - this.bell < 500) return;
+    if (this.past || settings.bell === "off" || t - this.bell < 500) return;
     this.bell = t;
     setTimeout(() => { if (this.bell === t) this.bell = 0; }, 600);
     if (settings.bell === "sound") beep();
@@ -696,11 +773,12 @@ export class Session {
   private loggedIn() {
     if (this.authed) return;
     this.authed = true;
+    this.noteThen({ authed: true });
     this.asking = undefined;
     this.judged(true);
     this.attempt = 0;
     this.phase = "live";
-    if (this.recorder.cur) this.recorder.cur.startedAt = this.since = Date.now();
+    if (this.recorder.cur) this.recorder.cur.startedAt = this.since = this.recorder.now();
     this.quiet = performance.now();
     if (this.conn?.blocks === "off" && !this.agreed) { this.plain = true; return; }
     const always = this.agreed || settings.blocks[this.consent] || this.conn?.blocks === "on";
@@ -724,6 +802,7 @@ export class Session {
   /** The server's greeting is done once the cursor rests after some text and nothing more arrives. */
   private whenPrompted(always: boolean, still: () => boolean, loggedIn: boolean, first = true) {
     this.atPrompt(still, loggedIn, (line) => {
+      if (this.declined) { this.plain = true; return; }
       if (always && prompts(line)) void this.turnOnBlocks(false);
       else { this.offer = true; this.again = first ? () => this.whenPrompted(always, still, false, false) : undefined; this.layoutSoon(); }
     });
@@ -732,7 +811,7 @@ export class Session {
   private atPrompt(still: () => boolean, anyLine: boolean, then: (line: string) => void) {
     const wait = setInterval(() => {
       if (this.gone || !still()) return clearInterval(wait);
-      if (performance.now() - this.quiet < 700 || this.full) return;
+      if (this.past || performance.now() - this.quiet < 700 || this.full) return;
       const b = this.term.buffer.active, line = b.getLine(b.baseY + b.cursorY)?.translateToString(true, 0, b.cursorX) ?? "";
       if (!line.trim() || (!anyLine && !prompts(line))) return;
       clearInterval(wait);
@@ -747,6 +826,7 @@ export class Session {
     if (!dialled) this.agreed = true;
     const { line } = await ask<{ line: string }>("blocks", settings.suggest);
     if (this.recorder.cur !== r) return; // ssh ended meanwhile: this would reach another shell
+    this.note({ cut: dialled, agreed: !dialled });
     this.recorder.cutHere(dialled);
     this.send(line + "\r");
     this.focus();
@@ -782,14 +862,15 @@ export class Session {
     this.quiet = performance.now();
     again();
   }
-  declineBlocks() { this.offer = false; this.plain = true; this.focus(); }
+  declineBlocks() { this.note({ plain: true }); this.offer = false; this.plain = true; this.focus(); }
 
   private async ended(code: number, message: string) {
     if (this.gone) return;
     this.endTalk(this.recorder.cur);
     const refused = refusal(this.tail(), this.through === "aws");
     await this.recorder.end(code);
-    this.command = this.away = this.user = this.dialled = "";
+    this.command = this.away = this.user = this.dialled = this.kept = "";
+    this.past = this.opening = false; this.clock = 0;
     this.offer = this.plain = false;
     this.asking = this.card = this.saving = this.gift = undefined;
     const was = this.phase;
@@ -908,7 +989,8 @@ export class Session {
       this.limit();
     }
     this.layout();
-    if (!this.visible && r.kind === "command") {
+    if (this.past) { if (this.wasAway && r.kind === "command") this.missed = r.exitCode ? "failed" : "done"; }
+    else if (!this.visible && r.kind === "command") {
       if (shouldNotify(r)) this.notify?.(r);
       if (r.duration > 2000) this.unseen = r.exitCode ? "failed" : "done";
     }
@@ -916,7 +998,7 @@ export class Session {
     this.ends.get(r)?.();
     this.ends.delete(r);
     this.onFinish?.(r);
-    reid.finished(this, r);
+    if (!this.past) reid.finished(this, r);
   }
 
   private paintNear(v: View) {
@@ -1098,6 +1180,7 @@ export class Session {
   private forget(r: Rec) { this.shown.get(r)?.remove(); this.shown.delete(r); this.guesses.delete(r); this.talks.delete(r); this.by.delete(r); }
 
   clear() {
+    this.note({ clear: true });
     for (const r of this.recs) { this.forget(r); for (const c of this.views.get(r)!.chunks) this.near.unobserve(c); this.views.get(r)!.el.remove(); this.views.delete(r); }
     this.recs = []; this.total = 0; this.matches = []; this.match = -1;
     this.focused = undefined;
@@ -1209,7 +1292,7 @@ export class Session {
   }
 
   fit(force = false) {
-    if (this.busy || !this.visible || !this.page.clientWidth) return;
+    if (this.busy || this.past || !this.visible || !this.page.clientWidth) return;
     const css = getComputedStyle(this.full ? this.host : this.page);
     const w = this.page.clientWidth - parseFloat(css.paddingLeft) - parseFloat(css.paddingRight);
     const h = this.page.clientHeight - parseFloat(css.paddingTop) - parseFloat(css.paddingBottom);

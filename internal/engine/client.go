@@ -24,6 +24,9 @@ type Client struct {
 }
 
 func (c *Client) dial(begin bool) (*wire, error) {
+	if len(Socket(c.Dir)) > 103 { // the system's limit
+		return nil, errors.New("the path to the engine is too long")
+	}
 	try := func() (*wire, error) {
 		n, err := net.DialUnix("unix", nil, &net.UnixAddr{Name: Socket(c.Dir), Net: "unix"})
 		if err != nil {
