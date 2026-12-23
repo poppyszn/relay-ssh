@@ -595,6 +595,7 @@ export class Session {
   private pos = 0; // how much of what it ever printed has been drawn
   private missed: "" | "done" | "failed" = ""; // finished while no page was there
   private wasAway = false;
+  private early = ""; // typed while the past was still being drawn
   private declined = false;
   private due = false; // a place to begin again at has been reached
   private noted = 0;
@@ -630,6 +631,9 @@ export class Session {
       this.follow(true);
       if (this.start.behind) this.unseen = this.missed;
       this.opening = false;
+      const early = this.early;
+      this.early = "";
+      if (early) this.typed(early);
     }
   }
   private reread(n: Note) {
@@ -650,7 +654,7 @@ export class Session {
 
   connect(attach = "") {
     this.past = !!attach;
-    this.kept = this.missed = "";
+    this.kept = this.missed = this.early = "";
     this.clock = this.pos = this.noted = 0;
     this.declined = this.wasAway = false;
     this.ending = undefined;
@@ -733,9 +737,10 @@ export class Session {
   /** Types as if at the terminal, even when a prompt card has the keyboard. */
   typeThrough(d: string) { this.focus(); this.typed(d); }
   private typed(d: string) {
-    if (this.past) return;
     // Answers the terminal gives by itself, such as its cursor position, are not typing.
-    if (!/^\x1b\[[?>\d;]*[Rcn]$/.test(d) && !d.startsWith("\x1b]")) {
+    const answer = /^\x1b\[[?>\d;]*[Rcn]$/.test(d) || d.startsWith("\x1b]");
+    if (this.past) { if (!answer) this.early += d; return; }
+    if (!answer) {
       if (this.pending) this.actionAnswer?.(false); // typing goes to the terminal, as with a password card
       if (this.phase === "connecting") this.needed = true;
       if (this.offer && d.includes("\r")) this.passOver();

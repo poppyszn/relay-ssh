@@ -153,8 +153,10 @@ func TestAProgramWaitsForWhoIsAttachedAndNotForNobody(t *testing.T) {
 	if err := c.Kill("one"); err != nil || time.Since(start) > time.Second {
 		t.Errorf("ending it: %v after %s", err, time.Since(start))
 	}
-	if unix.Kill(b.Info.PID, 0) == nil {
-		t.Error("the program still runs")
+	for end := time.Now().Add(time.Second); unix.Kill(b.Info.PID, 0) == nil; time.Sleep(5 * time.Millisecond) { // it has ended, but may not be collected yet
+		if time.Now().After(end) {
+			t.Fatal("the program still runs")
+		}
 	}
 }
 
@@ -235,5 +237,57 @@ func TestAnIdleEngineGoes(t *testing.T) {
 		t.Errorf("another one doesn't start: %v", err)
 	} else {
 		b.Leave()
+	}
+}
+
+// Its folder can be cleaned up or replaced under it. The terminals are still there, so it has to be reachable again.
+func TestAnEngineWhoseSocketWasRemovedComesBack(t *testing.T) {
+	c := serve(t, Options{Idle: 200 * time.Millisecond})
+	a, err := c.Start("one", shell("sleep 5"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Leave()
+	if err := os.Remove(Socket(c.Dir)); err != nil {
+		t.Fatal(err)
+	}
+	for end := time.Now().Add(3 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		if all, _ := c.List(); len(all) == 1 {
+			return
+		}
+		if time.Now().After(end) {
+			t.Fatal("the terminal can't be reached any more")
+		}
+	}
+}
+
+// One that goes away must not take the address of the one that came after it.
+func TestAnEngineLeavesTheSocketOfAnotherAlone(t *testing.T) {
+	c := serve(t, Options{Idle: time.Minute})
+	gone := make(chan error)
+	go func() { gone <- Serve(c.Dir, Options{Idle: 400 * time.Millisecond}) }()
+	for end := time.Now().Add(3 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+		if _, err := os.Stat(Socket(c.Dir)); err == nil {
+			break
+		}
+		if time.Now().After(end) {
+			t.Fatal("it doesn't start")
+		}
+	}
+	for _, f := range []string{"engine.lock", "engine.sock"} {
+		if err := os.Remove(c.Dir + "/" + f); err != nil {
+			t.Fatal(err)
+		}
+	}
+	a, err := c.Start("one", shell("sleep 5"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Leave()
+	if err := <-gone; err != nil {
+		t.Fatal(err)
+	}
+	if all, err := c.List(); len(all) != 1 {
+		t.Fatalf("the newer engine can't be reached: %v", err)
 	}
 }

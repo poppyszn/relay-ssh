@@ -7,6 +7,7 @@ import (
 	"net"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"sync"
 	"syscall"
 	"time"
@@ -64,6 +65,18 @@ func (c *Client) begin() error {
 	cmd := exec.Command(c.Program, c.Dir)
 	cmd.Dir = "/"
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	// Only what goes wrong is in it, never anything a terminal printed. A second engine that finds the first one
+	// running adds nothing.
+	if err := os.MkdirAll(c.Dir, 0o700); err != nil {
+		return err
+	}
+	if f, err := os.OpenFile(filepath.Join(c.Dir, "engine.log"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600); err == nil {
+		defer f.Close()
+		if i, err := f.Stat(); err == nil && i.Size() > 1<<20 {
+			_ = f.Truncate(0)
+		}
+		cmd.Stderr = f
+	}
 	if err := cmd.Start(); err != nil {
 		return err
 	}

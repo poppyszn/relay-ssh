@@ -78,36 +78,74 @@ func Serve(dir string, o Options) error {
 	if unix.Flock(int(lock.Fd()), unix.LOCK_EX|unix.LOCK_NB) != nil {
 		return ErrRunning
 	}
-	_ = os.Remove(Socket(dir)) // left by one that was ended
-	ln, err := net.ListenUnix("unix", &net.UnixAddr{Name: Socket(dir), Net: "unix"})
-	if err != nil {
-		return err
-	}
-	defer ln.Close()
-	if err := os.Chmod(Socket(dir), 0o600); err != nil {
-		return err
-	}
 	e := &engine{Options: o, terms: map[string]*terminal{}, left: time.Now()}
 	if tcp, err := net.Listen("tcp", "127.0.0.1:0"); err == nil {
 		e.hooks = tcp.(*net.TCPListener)
 		defer tcp.Close()
 		go e.absent()
 	}
-	go func() {
-		for range time.Tick(o.Idle / 4) {
-			e.mu.Lock()
-			idle := len(e.terms) == 0 && e.guests == 0 && time.Since(e.left) > o.Idle
-			e.mu.Unlock()
-			if idle {
-				ln.Close()
-				return
-			}
+	_ = os.Remove(Socket(dir)) // left by one that was ended
+	d := &door{path: Socket(dir)}
+	if err := d.open(e); err != nil {
+		return err
+	}
+	defer d.close()
+	for range time.Tick(o.Idle / 4) {
+		e.mu.Lock()
+		idle := len(e.terms) == 0 && e.guests == 0 && time.Since(e.left) > o.Idle
+		e.mu.Unlock()
+		if idle {
+			break
 		}
-	}()
+		// Whoever cleaned up the folder doesn't know that terminals are still running.
+		if _, err := os.Lstat(d.path); errors.Is(err, os.ErrNotExist) {
+			_ = os.MkdirAll(dir, 0o700)
+			_ = d.open(e)
+		}
+	}
+	return nil
+}
+
+// door is the socket. Its path may by now belong to another engine, so only what this one made is removed.
+type door struct {
+	path string
+	ln   *net.UnixListener
+	file os.FileInfo
+}
+
+func (d *door) open(e *engine) error {
+	ln, err := net.ListenUnix("unix", &net.UnixAddr{Name: d.path, Net: "unix"})
+	if err != nil {
+		return err
+	}
+	ln.SetUnlinkOnClose(false)
+	d.close()
+	d.ln = ln
+	if d.file, err = os.Lstat(d.path); err == nil {
+		err = os.Chmod(d.path, 0o600)
+	}
+	if err != nil {
+		return err
+	}
+	go e.receive(ln)
+	return nil
+}
+
+func (d *door) close() {
+	if d.ln == nil {
+		return
+	}
+	if f, err := os.Lstat(d.path); err == nil && d.file != nil && os.SameFile(f, d.file) {
+		_ = os.Remove(d.path)
+	}
+	d.ln.Close()
+}
+
+func (e *engine) receive(ln *net.UnixListener) {
 	for {
 		c, err := ln.AcceptUnix()
 		if errors.Is(err, net.ErrClosed) {
-			return nil
+			return
 		}
 		if err != nil {
 			time.Sleep(50 * time.Millisecond)
