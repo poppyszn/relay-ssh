@@ -8,6 +8,7 @@
   import DiffBlock from "./blocks/DiffBlock.svelte";
   import FoldGroup from "./blocks/FoldGroup.svelte";
   import KeyValues, { type KVItem } from "./blocks/KeyValues.svelte";
+  import Part from "./blocks/Part.svelte";
   import SpanLine from "./blocks/SpanLine.svelte";
   import SummaryBar from "./blocks/SummaryBar.svelte";
   import Timeline from "./blocks/Timeline.svelte";
@@ -89,6 +90,8 @@
     return out;
   });
 
+  const shownSections = $derived(doc.sections.map((s) => ({ s, shownLines: s.lines.filter((l) => !templated.has(l.index) && !(doc.errors.length && l.tone === "err") && matches(l)) })).filter((x) => x.shownLines.length));
+
   const note = $derived.by(() => {
     const bits: string[] = [];
     if (doc.duration && !doc.headline.includes(doc.duration)) bits.push(doc.duration);
@@ -139,7 +142,7 @@
   {/if}
 
   {#if doc.shape === "diff"}
-    {#each doc.diffFiles as f (f.from)}
+    <Part items={doc.diffFiles}>{#snippet item(f)}
       {@const isOpen = openDiffs.has(f.from) || words.length > 0}
       {@render notes(f.before)}
       <FoldGroup
@@ -151,13 +154,13 @@
         <DiffBlock lines={f.lines} {rowIndex} />
       </FoldGroup>
       {@render notes(f.after)}
-    {/each}
+    {/snippet}</Part>
   {:else}
     {#if doc.errors.length}
       {@const shownErrors = doc.errors.filter(matches)}
       {#if shownErrors.length}
         <FoldGroup title={plural(shownErrors.length, "error")} count={shownErrors.length} tone="err" open={true}>
-          {#each shownErrors as e (e.index)}
+          <Part items={shownErrors}>{#snippet item(e)}
             {@const hasTrace = !!e.trace?.length}
             {@const traceOn = openTrace.has(e.index) || words.length > 0}
             <div class="item" data-i={rowIndex(e.index)}>
@@ -172,14 +175,14 @@
                 {/if}
                 {#if traceOn}
                   <div class="trace">
-                    {#each e.trace! as ti (ti)}<div class="tline">{source.lines[ti]}</div>{/each}
+                    <Part items={e.trace!}>{#snippet item(ti)}<div class="tline">{source.lines[ti]}</div>{/snippet}</Part>
                   </div>
                 {/if}
               {:else}
                 <div class="rline"><SpanLine text={e.text} tokens={e.tokens} changed={e.changed} /></div>
               {/if}
             </div>
-          {/each}
+          {/snippet}</Part>
         </FoldGroup>
       {/if}
     {/if}
@@ -207,28 +210,23 @@
             <div class="trow thead ui" style:grid-template-columns="repeat({t.headers.length}, minmax(0, max-content))">
               {#each t.headers as h, hi (hi)}<span class="th">{h}</span>{/each}
             </div>
-            {#each t.rows as r (r.line)}
+            <Part items={t.rows}>{#snippet item(r)}
               <div class="trow" data-i={rowIndex(r.line)} style:grid-template-columns="repeat({t.headers.length}, minmax(0, max-content))">
                 {#each r.cells as c, ci (ci)}<span class="td">{c}</span>{/each}
               </div>
-            {/each}
+            {/snippet}</Part>
           </div>
         </FoldGroup>
       {/each}
     {/if}
 
     {#if doc.shape !== "kv"}
-      {#each doc.sections as s (s.id)}
-        {@const shownLines = s.lines.filter((l) => !templated.has(l.index) && !(doc.errors.length && l.tone === "err") && matches(l))}
-        {#if shownLines.length}
+      <Part items={shownSections}>{#snippet item({ s, shownLines })}
           {@const isOpen = openSections.has(s.id) || words.length > 0 || changedOnly}
           <FoldGroup title={s.title} count={shownLines.length} tone={s.tone} open={isOpen} ontoggle={() => (openSections = flip(openSections, s.id))}>
-            {#each shownLines as l (l.index)}
-              <div class="rline" data-i={rowIndex(l.index)}><SpanLine text={l.text} tokens={l.tokens} changed={l.changed} /></div>
-            {/each}
+            <Part items={shownLines}>{#snippet item(l)}<div class="rline" data-i={rowIndex(l.index)}><SpanLine text={l.text} tokens={l.tokens} changed={l.changed} /></div>{/snippet}</Part>
           </FoldGroup>
-        {/if}
-      {/each}
+      {/snippet}</Part>
     {/if}
   {/if}
 </div>

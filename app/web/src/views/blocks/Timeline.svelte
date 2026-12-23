@@ -1,6 +1,7 @@
 <script lang="ts">
   // Reusable timeline of steps for builds, installs, migrations and multi-step commands.
   import { plural } from "../../format";
+  import Part from "./Part.svelte";
   import SpanLine from "./SpanLine.svelte";
   import type { LineTone, Token } from "../read/tokens";
 
@@ -22,7 +23,7 @@
 </script>
 
 <ol class="timeline">
-  {#each steps as s (s.id)}
+  <Part items={steps}>{#snippet item(s)}
     {@const hasMore = !!s.details?.length}
     {@const isOpen = open.has(s.id) || s.tone === "err"}
     <li class="step {s.tone}" data-i={rowIndex?.(s.line)}>
@@ -36,9 +37,9 @@
           </button>
           {#if isOpen}
             <div class="details">
-              {#each s.details! as d (d.line)}
-                <div class="dline" data-i={rowIndex?.(d.line)}><SpanLine text={d.text} tokens={d.tokens} /></div>
-              {/each}
+              <Part items={s.details!}>
+                {#snippet item(d)}<div class="dline" data-i={rowIndex?.(d.line)}><SpanLine text={d.text} tokens={d.tokens} /></div>{/snippet}
+              </Part>
             </div>
           {/if}
         {:else}
@@ -49,7 +50,7 @@
         {/if}
       </div>
     </li>
-  {/each}
+  {/snippet}</Part>
 </ol>
 
 <style>

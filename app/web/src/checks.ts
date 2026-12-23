@@ -1716,6 +1716,16 @@ EOF`);
     same(s.shown.get(d)?.kind, "read", "a view for a patch");
     const patches = el(s, d).el.querySelector(".read")!;
     same([patches.querySelectorAll(".group").length, /Message 1/.test(patches.textContent!), /Message 2/.test(patches.textContent!)], [2, true, true], "two patches of one file");
+    // Thousands of errors are drawn a part at a time, and the rest is a press away.
+    const stop = lag();
+    const m = await exec(s, `sh -c "seq 1 10000 | sed 's/.*/src\\/file&.ts:12:4 - error TS2307: Cannot find module/'; exit 1"`);
+    for (const t0 = performance.now(); !el(s, m)?.el.querySelector(".read .more"); await sleep(10)) must(performance.now() - t0 < 4000, "no view for many errors");
+    await sleep(200);
+    const held = Math.max(...Object.values(stop())), many = el(s, m).el.querySelector(".read")!, drawn = many.querySelectorAll("*").length;
+    must(drawn < 8000, `${drawn} elements for 10,000 errors`); must(held < 250, `10,000 errors held the page for ${held} ms`);
+    many.querySelector<HTMLElement>(".more")!.click(); await sleep(50);
+    must(many.querySelectorAll("*").length > drawn, "no more errors after asking for them");
+    return `10,000 errors: ${held} ms, ${drawn} elements`;
   },
 
   async reid() {

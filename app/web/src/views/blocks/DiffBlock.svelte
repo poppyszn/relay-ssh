@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Part from "./Part.svelte";
   // Reusable diff block for unified diffs, test assertion diffs, and run-to-run diffs.
   export interface DiffLine {
     line: number;
@@ -10,9 +11,9 @@
 </script>
 
 <div class="diffblock">
-  {#each lines as d (d.line)}
-    <div class="dl {d.kind}" data-i={rowIndex?.(d.line)}>{d.text}</div>
-  {/each}
+  <Part items={lines}>
+    {#snippet item(d)}<div class="dl {d.kind}" data-i={rowIndex?.(d.line)}>{d.text}</div>{/snippet}
+  </Part>
 </div>
 
 <style>

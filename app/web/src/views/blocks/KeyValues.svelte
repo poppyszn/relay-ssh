@@ -1,6 +1,7 @@
 <script lang="ts">
   // Reusable key-value grid for service state, headers, inspect output, and metadata.
   import { copyText } from "../../control";
+  import Part from "./Part.svelte";
   import SpanLine from "./SpanLine.svelte";
   import type { Token } from "../read/tokens";
 
@@ -22,7 +23,7 @@
 </script>
 
 <dl class="kv">
-  {#each items as item (item.line)}
+  <Part {items}>{#snippet item(item)}
     <div class="kvrow" data-i={rowIndex?.(item.line)}>
       <dt class="k">{item.key}</dt>
       <dd class="v">
@@ -32,7 +33,7 @@
         {/if}
       </dd>
     </div>
-  {/each}
+  {/snippet}</Part>
 </dl>
 
 <style>
