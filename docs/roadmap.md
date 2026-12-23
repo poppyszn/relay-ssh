@@ -1,16 +1,34 @@
 # Roadmap
 
-Where Relay is going: **you and your agents work in the same terminal, on the same real commands, and you can see and approve
-everything.** Relay already knows each command, where it ran, whether it failed and what its output means. These build on that.
+Where Relay is going: **the terminal that understands what's happening, and keeps you and your agents safe on real
+systems.** Relay already knows each command, where it ran, whether it failed and what its output means. These build on that.
 
 Nothing here is promised or dated. Each item gets its own design before it is built, and keeps the rules in
 [CLAUDE.md](../CLAUDE.md).
 
 ## Next
 
-- **Mission control, reshaped.** Every agent in every tab is in one place today: working, waiting or finished, its question
-  answerable there, and what it changed. Next it should work more like the apps people use to run several coding agents.
-- **Pick up where you left off.** Tabs, folders and connections come back after a restart. Commands aren't run again.
+In this order. It is built on the branch `next`, as an app of its own beside this one with its own copy of the data, and replaces
+this one only when it has proven better.
+
+1. **Terminals that keep running.** A small engine in the background owns the terminals, and the window attaches to them. They
+   survive a closed window, a crash and an update of Relay. After a restart of the Mac the tabs, folders and connections come back;
+   commands aren't run again. Quitting asks first. Reid sits in the menu bar with what is still running, and macOS notifications
+   say when it is done.
+2. **Live reading.** Each line is read once, as it arrives, so a view can start while the command still runs. A flood shows counts
+   and the newest lines, then catches up. Output may be held for at most 0.05 seconds to be shown already read; the command is never
+   slowed, and typing, passwords, questions and full-screen programs are never held. Web links and `file:line` can be clicked. It
+   starts with a trial of another terminal renderer, which is used only if clearly better.
+3. **A small classifier.** See below.
+4. **Agents on real systems.** Agents work through Relay on servers and databases, under its approval rules. An approval shows the
+   effect ("deletes 1,240 rows in production"), not only the command, and Relay keeps a record of what each agent ran, where, and
+   what changed. With it come tunnels (SSH, AWS SSM or a script of your own), each with its own switch and status, and Postgres
+   through the official `psql`: read-only unless you say otherwise, with production marked.
+5. **Split view, mission control reshaped and file transfer.** Agents work in Git worktrees of their own, and you keep or discard
+   what they made. Then a smarter prompt line.
+
+Alongside: renaming and reordering tabs, several windows, search across tabs, one sign-in shared by tabs on a server, a better
+import of `~/.ssh/config`, a password generator, and settings in a file you can read.
 
 ## Reading any output
 
@@ -22,10 +40,10 @@ including ones that don't exist yet, on the Mac, offline, without code for each 
    summary, anything unclear stays as printed, and every label points back to the line it came from. Relay keeps a record of
    where it reads wrong. Its parts (a summary bar, groups that fold, a diff, a timeline) are shared; the older views move onto
    them over time.
-2. **Our own small model, only if the engine falls short.** Relay's first AI of its own, separate from the agents it uses. A model of a few megabytes, made from an existing one, that runs on
-   the Mac. It labels lines and parts of lines and never writes text, so it can't invent a result. It learns from tools run twice,
-   once readable and once as JSON, so the JSON says what each line means. It ships only if it clearly beats the engine on tools it
-   never saw. The record from step 1 decides whether it is needed.
+2. **A small classifier.** It gives each line one of a few fixed labels (error, step, result, heading, noise), and the engine
+   builds the view from them. It never writes, changes or hides text; the exit code wins, and what it is unsure of stays as printed.
+   The engine's rules are the first classifier. A model of a few megabytes, made from an existing one and running on the Mac, takes
+   their place only if it clearly beats them on tools it never saw.
 
 Extensions add to this: a file for a tool where reading isn't enough, or for what can be done with a row.
 
@@ -51,8 +69,7 @@ Next is opening the format to others.
 - **Live blocks.** A pinned command refreshes in place and marks what changed. Several side by side make a dashboard. Only commands
   that read can be pinned.
 - **Compare two runs.** What is different between two runs of a command, or between two servers.
-- **Know before you run.** What a risky command will touch, before it runs: the files, the server, or the tool's own dry run. For
-  what you type and for what an agent proposes.
+- **Know before you run.** The effect of a risky command, shown for what you type as well as for what an agent proposes.
 - **Project awareness.** A folder's scripts, Make targets and containers, ready to run.
 - **Share a block.** A command and its output as an image or Markdown, with likely secrets hidden.
 - **A memory you can search.** Earlier commands and their output, on every server. Off until it is turned on, encrypted, and easy to
