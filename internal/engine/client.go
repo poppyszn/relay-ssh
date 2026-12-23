@@ -164,7 +164,9 @@ func (c *Client) Start(id string, s Start) (*Terminal, error) {
 	return c.attach(ask{Op: "start", ID: id, Start: &s}, true)
 }
 
-func (c *Client) Attach(id string) (*Terminal, error) { return c.attach(ask{Op: "attach", ID: id}, false) }
+func (c *Client) Attach(id string) (*Terminal, error) {
+	return c.attach(ask{Op: "attach", ID: id}, false)
+}
 
 func (c *Client) attach(q ask, begin bool) (*Terminal, error) {
 	w, r, err := c.ask(q, begin)

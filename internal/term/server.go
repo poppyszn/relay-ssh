@@ -14,9 +14,12 @@ import (
 	"slices"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/coder/websocket"
+
+	"github.com/poppyszn/relay-ssh/internal/engine"
 )
 
 // Server is the only way the page reaches Go: /pty carries one terminal, /control everything else.
@@ -28,6 +31,12 @@ type Server struct {
 	Handle func(kind string, body json.RawMessage) (any, error)
 	// Assist answers the sidebar's assistant. It checks a secret of its own.
 	Assist http.Handler
+	// Engine keeps terminals running without the page. Without it they end with the page.
+	Engine *engine.Client
+	// Keep says that quitting leaves the engine's terminals running.
+	Keep atomic.Bool
+
+	hooks net.Listener // where agents post, if the engine lends its address
 
 	ln      net.Listener
 	token   string
@@ -91,6 +100,18 @@ func (s *Server) Close() {
 	case <-gone:
 	case <-time.After(3 * time.Second):
 	}
+	if s.Engine == nil {
+		return
+	}
+	if !s.Keep.Load() { // those no tab was showing
+		all, _ := s.Engine.List()
+		for _, i := range all {
+			if !i.Attached {
+				_ = s.Engine.Kill(i.ID)
+			}
+		}
+	}
+	s.hooks.Close()
 }
 
 // AllowOrigin is for the developer build, whose page comes from this server.
@@ -122,22 +143,26 @@ func (s *Server) terminal(ctx context.Context, c *websocket.Conn, q url.Values) 
 		_ = write(ctx, c, message{T: "failed", Error: err.Error()})
 		_ = c.Close(websocket.StatusNormalClosure, "")
 	}
-	cmd, err := s.Resolve(q)
-	if err != nil {
-		fail(err)
-		return
-	}
-	if cmd.Agent {
-		cmd.agentURL = "http://" + s.Addr() + "/agent"
-	}
 	s.open.Add(1)
 	defer s.open.Done()
-	sess, err := start(cmd, size(q.Get("cols"), 80, 20), size(q.Get("rows"), 24, 5))
-	if err != nil {
+	var sess *session
+	var err error
+	hello := message{T: "hello"}
+	if id := q.Get("attach"); id != "" && s.Engine != nil {
+		var m meta
+		if sess, m, err = attach(s.Engine, id); err != nil {
+			fail(err)
+			return
+		}
+		hello.Integrated = m.Integrated
+	} else if sess, err = s.launch(q, &hello); err != nil {
 		fail(err)
 		return
 	}
-	_ = write(ctx, c, message{T: "hello", Integrated: cmd.Integrated})
+	if sess.far != nil {
+		hello.ID, hello.At = sess.far.Info.ID, sess.far.Info.Base
+	}
+	_ = write(ctx, c, hello)
 	tab := q.Get("tab")
 	s.mu.Lock()
 	s.tabs[tab] = sess
@@ -149,7 +174,69 @@ func (s *Server) terminal(ctx context.Context, c *websocket.Conn, q url.Values) 
 		}
 		s.mu.Unlock()
 	}()
+	sess.quit = func() bool { return s.live.Err() != nil && !s.Keep.Load() }
 	sess.run(ctx, c)
+}
+
+// launch starts what the page asked for.
+func (s *Server) launch(q url.Values, hello *message) (*session, error) {
+	cmd, err := s.Resolve(q)
+	if err != nil {
+		return nil, err
+	}
+	if cmd.Agent {
+		cmd.agentURL = "http://" + s.Addr() + "/agent"
+		if s.Engine != nil && s.hooks != nil {
+			cmd.agentURL = "http://" + s.hooks.Addr().String() + "/agent"
+		}
+	}
+	hello.Integrated = cmd.Integrated
+	if about := q.Get("about"); json.Valid([]byte(about)) {
+		cmd.Tab = json.RawMessage(about)
+	}
+	var id string
+	if s.Engine != nil {
+		if id, err = secret(); err != nil {
+			return nil, err
+		}
+	}
+	return start(cmd, size(q.Get("cols"), 80, 20), size(q.Get("rows"), 24, 5), s.Engine, id)
+}
+
+// Kept lists the terminals that are running without a page, as the page described them.
+func (s *Server) Kept() ([]KeptTab, error) {
+	out := []KeptTab{}
+	if s.Engine == nil {
+		return out, nil
+	}
+	all, err := s.Engine.List()
+	for _, i := range all {
+		var m meta
+		if !i.Attached && json.Unmarshal(i.Meta, &m) == nil {
+			out = append(out, KeptTab{i.ID, m.Tab})
+		}
+	}
+	return out, err
+}
+
+type KeptTab struct {
+	ID  string          `json:"id"`
+	Tab json.RawMessage `json:"tab"`
+}
+
+// UseEngine turns the engine on, if it can be reached.
+func (s *Server) UseEngine(e *engine.Client) error {
+	e.Renew()
+	l, err := e.Hooks()
+	if err != nil {
+		return err
+	}
+	s.Engine, s.hooks = e, l
+	mux := http.NewServeMux()
+	mux.HandleFunc("/agent", s.agent)
+	mux.HandleFunc("/agent/line", s.begin)
+	go func() { _ = http.Serve(l, mux) }()
+	return nil
 }
 
 func (s *Server) tab(name string) (*session, error) {

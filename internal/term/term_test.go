@@ -27,6 +27,11 @@ func serve(t *testing.T, resolve func(url.Values) (Command, error)) (*Server, st
 		t.Fatal(err)
 	}
 	s.Resolve = resolve
+	if os.Getenv("RELAY_TEST_ENGINE") != "" { // make test runs these a second time with the engine
+		if err := s.UseEngine(testEngine(t)); err != nil {
+			t.Fatal(err)
+		}
+	}
 	h := httptest.NewServer(s.Handler())
 	t.Cleanup(func() { s.Close(); h.CloseClientConnections(); h.Close() })
 	return s, "ws" + strings.TrimPrefix(h.URL, "http")
@@ -165,6 +170,7 @@ func TestClosingThePageHangsUpTheProgram(t *testing.T) {
 	gone := filepath.Join(t.TempDir(), "gone")
 	p := run(t, true, Command{Argv: []string{"/bin/sh", "-c", `trap 'echo > "` + gone + `"; exit' HUP; echo ready; while :; do sleep 0.05; done`}})
 	p.until("ready")
+	_ = write(t.Context(), p.c, message{T: "close"})
 	p.c.CloseNow()
 	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(20 * time.Millisecond) {
 		if _, err := os.Stat(gone); err == nil {

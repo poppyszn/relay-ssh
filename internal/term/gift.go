@@ -31,6 +31,13 @@ func (g *gifts) open() error {
 	return nil
 }
 
+// at goes back to a folder from before.
+func (g *gifts) at(dir string) {
+	if info, err := os.Lstat(dir); dir != "" && err == nil && info.IsDir() {
+		g.dir, g.path = dir, filepath.Join(dir, "next")
+	}
+}
+
 func (g *gifts) close() {
 	g.takeBack()
 	if g.dir != "" {

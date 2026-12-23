@@ -198,7 +198,7 @@ func (s *session) inFront() Front {
 		return s.asking.front
 	}
 	_, _, pgid := s.mode()
-	return Front{Group: pgid, Procs: group(pgid), Shell: s.cmd.Process != nil && pgid == s.cmd.Process.Pid, typed: s.asking.typed}
+	return Front{Group: pgid, Procs: group(pgid), Shell: pgid == s.pid, typed: s.asking.typed}
 }
 
 // hold remembers what is typed at this prompt, if nothing has been yet.

@@ -4,7 +4,15 @@ export CGO_CFLAGS := -O2 -g -mmacosx-version-min=14.0
 export CGO_LDFLAGS := -O2 -g -mmacosx-version-min=14.0
 endif
 
-.PHONY: help web run app test check checks clean
+
+test-go:
+	go test -race ./...
+
+# The terminals once more, kept by the engine.
+test-engine:
+	RELAY_TEST_ENGINE=1 go test -race ./internal/term
+
+.PHONY: test-go test-engine help web run app test check checks clean
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "}; {printf "  \033[36m%-8s\033[0m %s\n", $$1, $$2}'
@@ -26,7 +34,7 @@ run: app ## Build the app and open it
 	open -n $(APP)
 
 test: ## Run the Go and page tests
-	go test -race ./...
+	@$(MAKE) -j2 test-go test-engine
 	cd app/web && npm test
 
 check: web ## The gate before any "done": format, vet, types, rules, tests
