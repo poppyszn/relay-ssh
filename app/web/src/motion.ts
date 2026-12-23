@@ -46,6 +46,8 @@ export const list = comesAndGoes((el) => fromClick(el, 0.94, { scale: "0.985", t
 export const menu = comesAndGoes((el) => fromClick(el, 0.9, { scale: "0.96" }), 130);
 export const sheet = comesAndGoes((el) => fromClick(el, 0.94, { translate: "0 12px" }), 220);
 export const fromRight = comesAndGoes(() => ({ translate: "100% 0" }), 240, { seen: true, place: "; position: absolute; top: 0; right: 0; bottom: 0; z-index: 5" });
+/** A card at the right edge that others may stand beside. */
+export const fromSide = comesAndGoes(() => ({ translate: "24px 0" }), 200);
 export const fromTop = comesAndGoes(() => ({ translate: "0 -16px" }), 160);
 export const fromBottom = comesAndGoes(() => ({ translate: "0 16px" }), 180);
 
