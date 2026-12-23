@@ -150,17 +150,7 @@ export function* parseRead(
   const changed = diffLines(rawLines, prevLines);
   const grouped: ReadLine[] = [];
   for (let i = 0; i < rawLines.length; i += 200) {
-    const chunk = rawLines.slice(i, i + 200);
-    const local = groupLines(chunk, undefined);
-    for (const l of local) {
-      const idx = i + l.index;
-      grouped.push({
-        ...l,
-        index: idx,
-        trace: l.trace?.map((t) => i + t),
-        changed: changed.has(idx),
-      });
-    }
+    groupLines(rawLines, changed, grouped, i, i + 200);
     if (i + 200 < rawLines.length) yield;
   }
 

@@ -25,10 +25,9 @@ export interface Section {
 const RULE = /^\s*(?:[-=─━═_*]{4,})\s*$/;
 const TRACE = /^(?:\s{2,}at\s|\s+File\s+"|\t\S+\.(?:go|py|rs|ts|js|java):\d+|\s+\S+\.(?:go|py|rs|ts|js|java):\d+|\s+Caused by:|\s*\|\s|\s+\^+\s*$|\s+Expected:|\s+Received:|\s+Actual:|\s+goroutine\s+\d+)/;
 
-/** Attaches stack-trace / error-detail lines directly under their parent error line. */
-export function groupLines(raw: string[], changedLines?: Set<number>): ReadLine[] {
-  const out: ReadLine[] = [];
-  for (let i = 0; i < raw.length; i++) {
+/** Attaches stack-trace / error-detail lines directly under their parent error line. A part at a time goes on with the same `out`. */
+export function groupLines(raw: string[], changedLines?: Set<number>, out: ReadLine[] = [], from = 0, to = raw.length): ReadLine[] {
+  for (let i = from; i < Math.min(to, raw.length); i++) {
     const text = raw[i];
     const tokens = scanTokens(text);
     const tone = lineTone(text, tokens);

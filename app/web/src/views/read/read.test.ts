@@ -55,6 +55,18 @@ describe("Reading engine: stack traces", () => {
   });
 });
 
+describe("Reading engine: long output", () => {
+  const read = (lines: string[]) => { const g = parseRead(lines, "npm test", 1); for (;;) { const r = g.next(); if (r.done) return r.value!; } };
+  it("keeps an error's details with it wherever it stands", () => {
+    for (const at of [150, 198, 199, 200, 399]) {
+      const lines = Array.from({ length: at }, (_, i) => (i ? `✓ case ${i}` : "✗ first"));
+      lines.push("✗ the failing one", "    Expected: 1", "    Received: 2", "    at src/a.ts:10:2", ...Array.from({ length: 250 }, (_, i) => `✓ later ${i}`));
+      const e = read(lines).errors.find((x) => x.text === "✗ the failing one")!;
+      expect([at, e.index, e.trace, e.diff?.length]).toEqual([at, at, [at + 1, at + 2, at + 3], 2]);
+    }
+  });
+});
+
 describe("Reading engine: diffs", () => {
   const patch = (msg: string) => ["commit 1f2e", "", `    ${msg}`, "", "diff --git a/q.sql b/q.sql", "index 1a2b3c..4d5e6f 100644", "--- a/q.sql", "+++ b/q.sql", "@@ -1,3 +1,3 @@", " a", "--- old comment", "+++ new comment", " b"];
   it("counts by the hunk, keeps commit messages, and reads the same file twice", () => {
