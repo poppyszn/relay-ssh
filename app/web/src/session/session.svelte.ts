@@ -641,6 +641,7 @@ export class Session {
   }
 
   private told(m: { t: string; at?: number; c?: number; r?: number; mark?: boolean; note?: Note }) {
+    if (this.gone) return; // closed while its past was being drawn
     if (m.t === "at") {
       const first = !this.clock;
       this.clock = m.at!;
