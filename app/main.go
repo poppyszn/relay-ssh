@@ -89,7 +89,9 @@ func main() {
 	})
 	bar.app = app
 	c.copy = func(text string) { app.Clipboard.SetText(text) }
-	c.open = app.Browser.OpenURL
+	if c.open == nil { // the checks have their own
+		c.open = app.Browser.OpenURL
+	}
 	c.pickKey = func(dir string) (string, error) {
 		return app.Dialog.OpenFile().SetTitle("Choose a private key").SetDirectory(dir).CanChooseFiles(true).ShowHiddenFiles(true).PromptForSingleSelection()
 	}

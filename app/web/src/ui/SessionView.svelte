@@ -10,6 +10,7 @@
   import AgentView from "../agent/AgentView.svelte";
   import PromptCard from "./PromptCard.svelte";
   import ActionCard from "./ActionCard.svelte";
+  import Tally from "./Tally.svelte";
   import AwsVault from "./AwsVault.svelte";
   import { sameKey } from "../session/login";
   import { isLight, save, settings } from "../settings.svelte";
@@ -205,7 +206,7 @@
   {#if s.gift && !s.notice}<div {@attach fromBottom} class="note float" role="status"><span>{s.gift.name} goes to your next command, if it runs {s.gift.programs.join(" or ")}</span><button onclick={() => app.takeBack(s)}>Cancel</button></div>{/if}
 
   {#if s.above && !s.full && !s.talk}
-    <div class="above"><div class="ui"><span>{s.cwd} · running {elapsed(s.now - s.since)}</span><span>Scrolled up · still printing</span></div><div>{s.above}</div></div>
+    <div class="above"><div class="ui"><span>{s.cwd} · running {elapsed(s.now - s.since)}<Tally session={s} /></span>{#if s.scrolledUp}<span>Scrolled up · still printing</span>{/if}</div><div>{s.above}</div></div>
   {/if}
   {#if s.selection.commands > 1}
     <div {@attach fromBottom} class="note float">

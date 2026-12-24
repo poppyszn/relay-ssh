@@ -1,0 +1,3 @@
+#!/bin/sh
+# Stands in for an editor in `make checks`: says what it was given.
+echo "$@" >> "$RELAY_SSH_HOME/opened"

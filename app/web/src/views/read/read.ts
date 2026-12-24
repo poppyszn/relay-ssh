@@ -50,7 +50,7 @@ export interface ReadDoc {
 
 const TEST_SUMMARY = /\b(\d+)\s+(passed|failed|skipped|pending|failures?|passing|failing|ignored)\b/gi;
 const STEP_LINE = /^\s*(?:\[\d+\/\d+\]|Step\s+\d+(?:\/\d+)?|\d+\/\d+\s|=>|▸|▶|✓|✔|✗|✘|✖|Building|Compiling|Downloading|Installing|Linking|Bundling|Finished|Built|Transformed|Fetching|Resolving|Updating|Applying|Migrating)/i;
-const LISTEN_LINE = /\b(?:listening(?:\s+on)?|running(?:\s+at|\s+on)?|ready\s+in|started\s+server|serving\s+at|local:|network:|available\s+on|uvicorn\s+running)\b/i;
+export const LISTEN_LINE = /\b(?:listening(?:\s+on)?|running(?:\s+at|\s+on)?|ready\s+in|started\s+server|serving\s+at|available\s+on|uvicorn\s+running)\b|\b(?:local|network):/i;
 
 /** Computes which line indices are new/changed compared to a previous run of the same command. */
 function diffLines(current: string[], previous?: string[]): Set<number> {

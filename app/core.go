@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/user"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -44,7 +45,8 @@ type core struct {
 	tools    string // the same one, for programs it has to find; the checks put a stand-in here
 	shellDir string // receives the shell startup files
 	copy     func(string)
-	open     func(string) error // a web page or mail address, in its own program
+	open     func(string) error                                    // a web page or mail address, in its own program
+	edit     func(env []string, path string, args ...string) error // a file, in the user's editor
 	pickKey  func(dir string) (string, error)
 
 	pickSave   func(dir, name string) (string, error) // where to put a backup
@@ -80,6 +82,9 @@ type core struct {
 	quitting func()          // the page is alive and deciding
 	quit     func(keep bool) // keep leaves the programs running
 }
+
+// bareLocal is this Mac's own address as servers print it, without the http.
+var bareLocal = regexp.MustCompile(`^(localhost|127\.0\.0\.1|0\.0\.0\.0):\d+(/|$)`)
 
 func (c *core) handle(kind string, body json.RawMessage) (any, error) {
 	switch kind {
@@ -173,12 +178,21 @@ func (c *core) handle(kind string, body json.RawMessage) (any, error) {
 			return nil, err
 		}
 		c.copy(text)
+	case "open-file":
+		var p spot
+		if err := json.Unmarshal(body, &p); err != nil {
+			return nil, err
+		}
+		return nil, c.openFile(p)
 	case "open":
 		var link string
 		if err := json.Unmarshal(body, &link); err != nil {
 			return nil, err
 		}
 		// Links come from whatever was printed, so nothing that could start a program or open a file.
+		if bareLocal.MatchString(link) {
+			link = "http://" + link
+		}
 		u, err := url.Parse(link)
 		if err != nil || !((u.Scheme == "https" || u.Scheme == "http") && u.Host != "" || u.Scheme == "mailto") {
 			return nil, errors.New("only web and mail links can be opened")
@@ -327,6 +341,7 @@ func newCore() (*core, error) {
 	}
 	c.sshSettings = askSSH(home)
 	c.shellEnv = c.askShell
+	c.edit = runEditor
 	c.later = func(f func()) { go f() }
 	if u, err := user.Current(); err == nil {
 		c.me = u.Username

@@ -104,11 +104,11 @@ func TestOnlyWebAndMailLinksAreOpened(t *testing.T) {
 	c := testCore(t)
 	var opened []string
 	c.open = func(u string) error { opened = append(opened, u); return nil }
-	for _, link := range []string{"https://example.com/a?b=1", "mailto:a@example.com", "file:///etc/passwd", "javascript:alert(1)", "ssh://host", "https:", "-a Calculator", "/Applications", ""} {
+	for _, link := range []string{"https://example.com/a?b=1", "mailto:a@example.com", "localhost:5173/a", "localhost:1.evil.com", "file:///etc/passwd", "javascript:alert(1)", "ssh://host", "https:", "-a Calculator", "/Applications", ""} {
 		body, _ := json.Marshal(link)
 		_, _ = c.handle("open", body)
 	}
-	if want := []string{"https://example.com/a?b=1", "mailto:a@example.com"}; !slices.Equal(opened, want) {
+	if want := []string{"https://example.com/a?b=1", "mailto:a@example.com", "http://localhost:5173/a"}; !slices.Equal(opened, want) {
 		t.Errorf("opened %q, want %q", opened, want)
 	}
 }

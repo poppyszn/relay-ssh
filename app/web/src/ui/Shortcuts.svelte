@@ -4,7 +4,7 @@
   import { keysOf } from "../shortcuts.svelte";
   let box: HTMLElement;
   $effect(() => box.focus());
-  const rows = [...actions.map((a) => ({ ...a, keys: keysOf(a.id) })).filter((a) => a.keys), { group: "Tabs", id: "", title: "Go to tab 1 to 8, or the last", keys: "⌘1 to ⌘9" }];
+  const rows = [...actions.map((a) => ({ ...a, keys: keysOf(a.id) })).filter((a) => a.keys), { group: "Tabs", id: "", title: "Go to tab 1 to 8, or the last", keys: "⌘1 to ⌘9" }, { group: "Session", id: "", title: "Open a link, or a file at its line", keys: "⌘-click" }];
   const groups = [...new Set(rows.map((r) => r.group))];
 </script>
 

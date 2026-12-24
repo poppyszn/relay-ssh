@@ -49,6 +49,7 @@ func develop(s *term.Server, c *core, dist fs.FS, page string) string {
 		return p
 	}
 	if strings.Contains(os.Getenv("RELAY_TOOLS_SHELL"), "testdata") {
+		c.open = func(u string) error { return c.edit(os.Environ(), "app/testdata/bin/code", u) } // no real browser
 		c.sshSettings = func(_ string, args []string) string {
 			return "hostname " + args[len(args)-1] + "\nuser me\nport 22\n"
 		}

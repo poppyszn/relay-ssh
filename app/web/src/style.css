@@ -74,6 +74,7 @@ button, .item { transition: background-color 0.12s, border-color 0.12s, color 0.
 .bar label:focus-within { outline: 1px solid var(--accent); }
 .bar button { color: var(--text); }
 .cap > span { overflow: hidden; text-overflow: ellipsis; }
+.cap > span + span:not(.acts) { margin-left: -8px; }
 .cap > .acts, .cap > .offer, .cap > .fail { flex: none; overflow: visible; }
 .acts { margin-left: auto; display: none; gap: 20px; }
 .rec:hover > .cap .acts, .rec.focus > .cap .acts { display: flex; }
@@ -97,6 +98,8 @@ button, .item { transition: background-color 0.12s, border-color 0.12s, color 0.
 .page.full { overflow: hidden; }
 .page.full .host { position: absolute; left: 0; right: 0; height: 100% !important; padding: 8px 16px; background: var(--bg); z-index: 2; }
 .page.full .live { position: static; }
+::highlight(link) { text-decoration: underline; }
+.page.linked, .page.linked * { cursor: pointer; }
 ::highlight(found) { background-color: var(--l2); color: var(--text); text-decoration: underline; }
 ::highlight(found-now) { background-color: var(--accent); color: var(--bg); }
 @media (max-width: 760px) { .page { padding-left: 40px; } }

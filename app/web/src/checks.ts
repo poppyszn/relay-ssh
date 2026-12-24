@@ -1740,6 +1740,63 @@ EOF`);
     return "missions";
   },
 
+  /** What a running command prints is read as it comes; a short one is never seen unread; and links open. */
+  async reading() {
+    const s = await fresh(), note: Record<string, number> = {};
+    const until = async (what: string, ok: () => unknown, ms = 6000) => { for (const end = Date.now() + ms; !ok(); await sleep(20)) must(Date.now() < end, `never: ${what}`); };
+    const cap = () => s.recorder.cur ? el(s, s.recorder.cur).cap.innerText.replace(/\s+/g, " ") : "";
+    const going = exec(s, "vitest() { print 'x\\n✗ first.spec'; for i in {1..200}; do print \"✓ case $i.spec\"; sleep .01; done; print '✗ second.spec'; for i in {1..60}; do print more; done; sleep 60; }; vitest");
+    await until("the counts", () => /running \d+s · 1 failure · \d+ passed/.test(cap()));
+    await until("the end of it", () => /2 failures · 200 passed/.test(s.facts.map((f) => f.text).join(" · ")));
+    must($(".live").clientHeight > 1000, "the output itself isn't there");
+    await until("the pinned heading", () => /2 failures · 200 passed/.test($(".above")?.innerText ?? ""));
+    must(!/Scrolled up/.test($(".above").innerText), "it says it is scrolled up");
+    $(".above button").click(); await sleep(100); same(s.term.getSelection().trim(), "✗ first.spec", "the first failure");
+    (document.querySelector(".session:not([hidden]) .above button") ?? el(s, s.recorder.cur!).cap.querySelector("button"))!.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    await sleep(100); same(s.term.getSelection().trim(), "✗ second.spec", "the second");
+    s.term.clearSelection(); s.send("\x03"); await going;
+    same([s.facts.length, !!$(".above")], [0, false], "nothing of it stays");
+
+    // A flood of a log shows the newest lines and catches up.
+    const flood = exec(s, "for i in {1..40}; do print \"2026-12-16T14:22:07.100Z INFO request $i\"; sleep .02; done; seq -f '2026-12-16T14:22:08.100Z ERROR flood %.0f' 1 30000; sleep 60");
+    await until("a running log", () => s.shown.get(s.recorder.cur!)?.live);
+    await until("the newest line", () => /flood 30000/.test(s.shown.get(s.recorder.cur!)?.el.innerText ?? ""));
+    await until("it caught up", () => (s.shown.get(s.recorder.cur!)?.live?.lines.length ?? 0) >= 9000 && /30,000 errors/.test(cap())).catch((e) => { throw new Error(`${e.message}: ${s.shown.get(s.recorder.cur!)?.live?.lines.length} lines, ${cap()}`); });
+    s.send("\x03"); await flood;
+
+    // Seen on every frame: the original of something short that gets a view of its own never shows.
+    let raw = 0, on = true;
+    const look = () => { if (s.recorder.cur && s.running && s.recorder.used() > 1 && !document.querySelector<HTMLElement>(".session:not([hidden]) .host")!.style.opacity) raw++; if (on) requestAnimationFrame(look); };
+    requestAnimationFrame(look);
+    const t = await exec(s, "docker() { print 'CONTAINER ID   IMAGE   STATUS\\n1a2b3c4d5e6f   nginx   Up 2 days\\n2a2b3c4d5e6f   redis   Up 2 days'; sleep .015; }; docker ps");
+    on = false; note.raw = raw;
+    must(s.shown.get(t)?.kind === "table" && !raw, `the original was there for ${raw} frames`);
+    // A question isn't held back, and nothing stays hidden.
+    const asked = exec(s, "print one; printf 'Go on? '; read x; print \"got $x\"");
+    const t0 = performance.now(); await until("the question", () => /Go on\?/.test(s.liveText(2)) && !$(".host").style.opacity); note.question = Math.round(performance.now() - t0);
+    s.typeThrough("y\r"); await asked; must(!$(".host").style.opacity, "the terminal stayed hidden");
+
+    // ⌘-click, in the original and in a view.
+    await exec(s, "cd $RELAY_SSH_HOME && rm -f opened && print hi > note.md");
+    const r = await exec(s, "print 'see localhost:5173/a?b=1, or\\nnote.md:3:2 and gone.md:9'"); await sleep(100);
+    if (s.shown.has(r)) s.original(r);
+    const click = (within: Element, word: string, meta = true) => {
+      const walk = document.createTreeWalker(within, NodeFilter.SHOW_TEXT); let n: Node | null;
+      while ((n = walk.nextNode()) && !n.textContent!.includes(word));
+      must(n, `no ${word}`);
+      const g = document.createRange(), i = n!.textContent!.indexOf(word); g.setStart(n!, i); g.setEnd(n!, i + word.length);
+      const b = g.getBoundingClientRect();
+      n!.parentElement!.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, metaKey: meta, clientX: b.x + 4, clientY: b.y + b.height / 2 }));
+    };
+    const out = el(s, r).el.querySelector(".chunk")!;
+    click(out, "localhost", false); click(out, "localhost"); await sleep(200); click(out, "note.md");
+    const said = text(await exec(s, "for i in {1..60}; do [[ $(wc -l < opened) -ge 2 ]] 2>/dev/null && break; sleep .1; done; cat opened"));
+    must(/^http:\/\/localhost:5173\/a\?b=1\n-g \/.*\/note\.md:3:2$/.test(said), `opened: ${said}`);
+    click(out, "gone.md"); await until("why not", () => /gone\.md isn't there/.test(s.notice));
+    await exec(s, "rm opened note.md; cd");
+    return note;
+  },
+
   async read() {
     const s = await fresh();
     const r = await exec(s, `sh -c "printf '✓ auth/login.spec (12ms)\\n✓ auth/token.spec (8ms)\\n✗ billing/charge.spec (45ms)\\n  at chargeCard (billing/charge.ts:88:4)\\n2 passed, 1 failed in 65ms\\n'; exit 1"`);

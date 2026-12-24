@@ -12,10 +12,13 @@ import type { TalkFind } from "../agent/find.svelte";
 import { pattern, rangeIn, search, type Match, type Query } from "./find";
 import { draw, rowsAt, type Piece } from "./harvest";
 import { meant, type Note, type Tab } from "./past";
+import { linksIn, linkUnder, type Link } from "./links";
+import { Reader, type Fact } from "./reader";
 import { Recorder, type Rec } from "./recorder";
 import type { Place } from "../assist/assist.svelte";
 import type { PendingAction, ReadyAction } from "../actions/extension";
-import { flushSync, untrack } from "svelte";
+import { flushSync, mount, unmount, untrack } from "svelte";
+import Tally from "../ui/Tally.svelte";
 import { asksPassword, asksRemotely, type Offer } from "../vault";
 import { detect, names, noun, program, type ViewKind } from "../views/detect";
 import { learn, past, remember, suggestion, word } from "./suggest";
@@ -31,6 +34,7 @@ import { guess, show as showView, showLive, showTalk, type Guess, type Shown } f
 const ACK_BATCH = 128 * 1024;
 const WRITE_MAX = 32 * 1024; // xterm only yields between writes, and a big write of short lines holds the page too long
 const LIVE_LINES = 50_000; // kept by one running command: a live row costs 12 bytes a column, a finished one only its text
+const HOLD = 50; // ms a command's first output may be kept back
 const RETRIES = [1, 2, 4, 8, 15]; // seconds; any further ones wait as long as the last
 
 export interface Tunnel { type: string; listen: string; target: string }
@@ -627,6 +631,8 @@ export class Session {
       setTimeout(() => { this.fit(); this.layout(); }); // not from inside the parser
     });
     this.events();
+    this.linkLines();
+    this.linkEvents(page);
     this.resizer = new ResizeObserver(() => this.fit());
     this.resizer.observe(page);
     this.tick = window.setInterval(() => this.everySecond(), 1000);
@@ -765,6 +771,9 @@ export class Session {
 
   dispose() {
     this.gone = true;
+    this.stopReading();
+    clearTimeout(this.holdEnds); clearTimeout(this.flooding);
+    this.unlink?.();
     this.actionAnswer?.(false);
     this.evictChat?.();
     for (const done of this.ends.values()) done();
@@ -802,6 +811,7 @@ export class Session {
       if (this.talk?.asks.length && /^(\r|\x1b|[1-9yn])$/i.test(d)) for (const a of this.talk.asks) this.decide(a.id);
       this.card = undefined;
       this.echoed = false;
+      if (this.running) this.release();
       this.lookups++;
       this.follow();
       if (d.includes("\r")) this.sending();
@@ -1038,6 +1048,9 @@ export class Session {
     if (r.kind === "command") this.expecting?.(r);
     if (r.kind === "command" && !this.by.has(r)) this.clearExplain?.();
     this.nextLook = 3;
+    this.stopReading();
+    this.holdTo = r.kind === "command" && this.integrated && !this.past && settings.views === "auto" ? 0 : -1;
+    if (r.kind === "command" && !this.database && settings.views !== "never") this.reader = new Reader(this.term, this.recorder);
     if (r.kind === "command") { this.untouched = false; this.dial(r); }
     this.caption(r);
     this.layout();
@@ -1055,6 +1068,8 @@ export class Session {
     const t0 = performance.now(), v = this.views.get(r)!;
     this.command = "";
     this.above = "";
+    this.stopReading();
+    this.release();
     if (r.kind === "command" && !this.by.has(r)) remember(this.placeOf(r), r);
     this.judged(r.exitCode === 0);
     if (this.dialled) { this.dialled = ""; this.offer = this.plain = false; }
@@ -1143,7 +1158,8 @@ export class Session {
       if (t < this.lastLook) { if (!this.looking) { this.looking = true; setTimeout(() => { this.looking = false; this.queue(); }, this.lastLook - t); } return; }
       if (!s.live.update(this.following)) { this.guesses.delete(r); this.nextLook = Infinity; this.original(r); return; }
       flushSync();
-      this.lastLook = performance.now() + Math.min(250, (performance.now() - t) * 4); // at most a fifth of the time
+      this.lastLook = performance.now() + (s.live.behind ? 250 : Math.min(250, (performance.now() - t) * 4)); // at most a fifth of the time
+      if (s.live.behind) this.lookAgain(700);
       return;
     }
     const rows = this.recorder.trimmed + this.recorder.used();
@@ -1160,6 +1176,114 @@ export class Session {
     if (g?.kind === "log" && g.sure) this.viewLive(r);
   }
   private looking = false;
+  private lookAgain(ms: number) { clearTimeout(this.flooding); this.flooding = window.setTimeout(() => { if (!this.gone) this.queue(); }, ms); }
+  private flooding = 0;
+
+  // --- reading while it runs: what matters so far, beside "running" -----------------------------------------
+
+  facts: Fact[] = $state.raw([]);
+  private reader?: Reader;
+  private readLater = 0;
+  private tally?: { el: HTMLElement; part: object };
+
+  /** Reads on for a few ms, and again a little later: a flood is caught up with, never waited for. */
+  private readOn() {
+    const r = this.recorder.cur, age = r ? Date.now() - r.startedAt : 0;
+    if (!this.reader || !r || !this.recorder.running || this.readLater || this.busy || this.gone || !this.visible) return;
+    if (this.talk) return this.stopReading();
+    const later = (ms: number) => { this.readLater = window.setTimeout(() => { this.readLater = 0; this.readOn(); }, ms); };
+    if (this.full) return;
+    if (age < 800) return later(Math.max(100, 800 - age)); // most commands are over by then
+    const more = this.reader.read(5), facts = this.reader.facts(r.command, !!this.shown.get(r)?.live);
+    if (JSON.stringify(facts) !== JSON.stringify(this.facts)) { const first = !this.facts.length; this.facts = facts; if (first) this.caption(r); }
+    // Without more to read it sleeps until something is printed, but no more often than this.
+    this.readLater = window.setTimeout(() => { this.readLater = 0; if (more || this.quiet > read) this.readOn(); }, more ? 25 : 150);
+    const read = performance.now();
+  }
+  private stopReading() {
+    clearTimeout(this.readLater); this.readLater = 0;
+    this.reader?.dispose(); this.reader = undefined;
+    if (this.facts.length) this.facts = [];
+    if (this.tally) { this.tally.el.remove(); void unmount(this.tally.part); this.tally = undefined; }
+  }
+  /** Brings the next error of the running command into view. */
+  nextError() {
+    const y = this.reader?.nextError();
+    if (y === undefined) return;
+    this.leave();
+    this.page.scrollTop = this.live.offsetTop + y * this.ch - this.page.clientHeight / 3;
+    this.place();
+    this.term.selectLines(y, y);
+  }
+
+  // A command's first output is kept back for a moment: a short one is then shown already read, without a flash of
+  // the original. Only the drawing waits. The program goes on, and a question or a key pressed ends it at once.
+  private holdTo = -1; // 0: nothing printed yet; -1: over
+  private holdEnds = 0;
+  private holding(): boolean {
+    if (this.holdTo < 0 || !this.recorder.running) return false;
+    const b = this.term.buffer.normal, t = performance.now();
+    if (!this.holdTo) {
+      if (this.recorder.used() < 2 && !b.cursorX) return false;
+      this.holdTo = t + HOLD;
+      this.holdEnds = window.setTimeout(() => { this.release(); this.layout(); }, HOLD);
+      this.host.style.opacity = "0";
+    }
+    if (t < this.holdTo && !b.cursorX) return true;
+    this.release();
+    return false;
+  }
+  private release() { this.holdTo = -1; clearTimeout(this.holdEnds); if (this.host.style.opacity) { this.host.style.opacity = ""; this.layoutSoon(); } }
+
+  // --- links: ⌘-click opens what a line points to -------------------------------------------------------------
+
+  private recordAt(el: Element) { const at = el.closest(".rec"); return at ? [...this.views].find(([, v]) => v.el === at)?.[0] : this.recorder.cur; }
+  private openLink(l: Link, r = this.recorder.cur) {
+    if ("url" in l) return void ask("open", l.url).catch((e: Error) => this.say(e.message));
+    if (this.remote || r?.host) return this.say(`${l.file} is on ${r?.host || this.where}. Only files on this Mac can be opened`);
+    void ask("open-file", { path: l.file, line: l.line, col: l.col, cwd: r?.cwd ?? this.cwd }).catch((e: Error) => this.say(e.message));
+  }
+  private linkLines() {
+    this.term.registerLinkProvider({ provideLinks: (row, done) => {
+      const b = this.term.buffer.active, cols = this.term.cols;
+      let first = row - 1, last = row - 1;
+      while (first > 0 && row - first < 20 && b.getLine(first)?.isWrapped) first--;
+      while (last - row < 20 && b.getLine(last + 1)?.isWrapped) last++;
+      let text = "";
+      const at: [number, number][] = []; // each letter's cell: a wide one takes two
+      for (let y = first; y <= last; y++) {
+        const l = b.getLine(y);
+        for (let x = 0; l && x < cols; x++) { const c = l.getCell(x); if (!c || !c.getWidth()) continue; for (const ch of [...(c.getChars() || " ")].join("").split("")) { text += ch; at.push([x + 1, y + 1]); } }
+      }
+      const spot = (i: number) => ({ x: at[i][0], y: at[i][1] });
+      done(linksIn(text).map((l) => ({ text: text.slice(l.from, l.to), range: { start: spot(l.from), end: spot(l.to - 1) }, activate: (e: MouseEvent) => { if (e.metaKey) this.openLink(l); } })));
+    } });
+  }
+  private linkEvents(page: HTMLElement) {
+    let x = 0, y = 0, on = false;
+    const mark = (meta: boolean) => {
+      const hit = meta && !this.full ? linkUnder(x, y, this.records) : undefined;
+      if (!hit && !on) return;
+      on = !!hit;
+      CSS.highlights?.set("link", new Highlight(...(hit ? [hit.range] : [])));
+      page.classList.toggle("linked", on);
+    };
+    page.addEventListener("mousemove", (e) => { x = e.clientX; y = e.clientY; if (e.metaKey || on) mark(e.metaKey); }, { passive: true });
+    page.addEventListener("mouseleave", () => mark(false));
+    const key = (e: KeyboardEvent) => { if (e.key === "Meta" && this.visible) mark(e.type === "keydown"); };
+    addEventListener("keydown", key); addEventListener("keyup", key);
+    const blur = () => mark(false);
+    addEventListener("blur", blur);
+    this.unlink = () => { removeEventListener("keydown", key); removeEventListener("keyup", key); removeEventListener("blur", blur); };
+    page.addEventListener("click", (e) => {
+      if (!e.metaKey || this.full || (e.target as Element).closest("a")) return;
+      const hit = linkUnder(e.clientX, e.clientY, this.records);
+      if (!hit) return;
+      e.preventDefault(); e.stopPropagation();
+      this.openLink(hit.link, this.recordAt(e.target as Element));
+    }, true);
+  }
+  private unlink?: () => void;
 
   private viewLive(r: Rec) {
     const live = new LiveLog(this.term, this.recorder), v = this.views.get(r)!;
@@ -1306,7 +1430,13 @@ export class Session {
       if (part[0] === "\0") span.insertAdjacentHTML("beforeend", BRANCH);
       span.append(part.replace("\0", ""));
     }
+    if (going && this.facts.length && r === this.recorder.cur) {
+      if (!this.tally) { const el = document.createElement("span"); this.tally = { el, part: mount(Tally, { target: el, props: { session: this } }) }; }
+      // It stays where it is: one that is taken out and put back loses a click.
+      if (this.tally.el.parentElement === v.cap) return v.cap.firstElementChild!.replaceWith(span);
+    }
     const keep: HTMLElement[] = v.cap.contains(this.actions) ? [this.actions] : [], g = this.guesses.get(r);
+    if (going && this.tally) keep.unshift(this.tally.el);
     if (g && !g.sure && !this.shown.has(r)) {
       const b = document.createElement("button");
       b.className = "offer";
@@ -1400,7 +1530,7 @@ export class Session {
     this.echoed = true;
     if (this.queued || !this.visible) return;
     this.queued = true;
-    requestAnimationFrame(() => { this.queued = false; this.followLog(); this.lookAtLogin(); this.lookRemotely(); this.layout(); });
+    requestAnimationFrame(() => { this.queued = false; this.followLog(); this.readOn(); this.lookAtLogin(); this.lookRemotely(); this.layout(); });
   }
   private lookAtLogin() {
     if (this.phase !== "connecting" || this.through !== "ssh") return;
@@ -1413,6 +1543,7 @@ export class Session {
     if (this.busy || this.full || !this.visible || !this.recorder) return;
     const hide = this.phase === "ended" || (this.phase === "starting" && !this.recorder.cur);
     const covered = this.recorder.cur && this.shown.has(this.recorder.cur); // a running log is shown by its view
+    if (!covered && this.holding()) return;
     const rows = hide || covered ? 0 : this.recorder.used();
     if (rows !== this.liveRows) {
       this.liveRows = rows;
@@ -1462,7 +1593,7 @@ export class Session {
     const line = this.following ? b.baseY : Math.min(b.baseY, Math.max(0, Math.round((this.page.scrollTop - this.live.offsetTop) / this.ch)));
     if (line !== b.viewportY) this.term.scrollToLine(line);
     const r = this.recorder.cur;
-    const head = r && this.recorder.running && !this.following ? this.views.get(r)!.el : undefined;
+    const head = r && this.recorder.running && (!this.following || this.facts.length) ? this.views.get(r)!.el : undefined;
     this.above = head && head.offsetTop + head.offsetHeight < this.page.scrollTop ? r!.command : "";
   }
 
@@ -1539,6 +1670,7 @@ export class Session {
     if (this.gl && this.looked === drawing()) this.fit(); else this.look();
     for (const s of this.shown.values()) s.live?.restart();
     this.followLog();
+    this.readOn();
     this.page.dispatchEvent(new Event("scroll")); // views draw what is now on screen
     flushSync();
     this.focus();

@@ -21,10 +21,10 @@ this one only when it has proven better.
    Postgres through the official `psql`: read-only unless you say otherwise, with production marked. Relay also
    keeps a record, in memory only, of what each agent ran, where, who said yes and what came of it. All of it is built. This is what
    Relay is for, so it came first.
-3. **Live reading.** Each line is read once, as it arrives, so a view can start while the command still runs. A flood shows counts
-   and the newest lines, then catches up. Output may be held for at most 0.05 seconds to be shown already read; the command is never
-   slowed, and typing, passwords, questions and full-screen programs are never held. Web links and `file:line` can be clicked. It
-   starts with a trial of another terminal renderer, which is used only if clearly better.
+3. **Live reading.** Built. Each line is read once, as it arrives, and what matters so far stands beside "running": errors, warnings,
+   what passed, progress. A flood shows counts and the newest lines, then catches up. A short output is kept back for at most 0.05
+   seconds to be shown already read; the command is never slowed, and typing, passwords, questions and full-screen programs are never held.
+   Web links and `file:line` open with ⌘-click. Another terminal renderer was tried and not taken (design, "While it runs").
 4. **A small classifier.** See below.
 
 Alongside, only where they are missed in daily use: split view, renaming and reordering tabs, several windows, search across tabs, one

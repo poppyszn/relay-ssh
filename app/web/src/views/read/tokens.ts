@@ -32,11 +32,13 @@ const RULES: [TokenKind, RegExp][] = [
   ["skip", /(?:^|(?<=\s))(?:SKIP(?:PED)?|PENDING|IGNORED|↓)(?=$|[\s:.,;)\]])|(?<=\.\.\.\s)ignored(?=$|\s)/g],
 ];
 
-/** Extracts non-overlapping universal tokens from a single line, sorted by start offset. */
-export function scanTokens(line: string): Token[] {
+const STATUS = RULES.filter(([k]) => /^(err|warn|ok|skip)$/.test(k));
+
+/** Extracts non-overlapping universal tokens from a single line, sorted by start offset. `status`: only what gives the line its tone. */
+export function scanTokens(line: string, status = false): Token[] {
   const found: Token[] = [];
   if (line.length > 2000) return found; // minified or encoded: nothing to read, and slow to look through
-  for (const [kind, re] of RULES) {
+  for (const [kind, re] of status ? STATUS : RULES) {
     re.lastIndex = 0;
     let m: RegExpExecArray | null;
     while ((m = re.exec(line))) {

@@ -81,8 +81,22 @@ Markdown found anywhere else is only offered. Its HTML is reduced to text, pictu
 is loaded. Only web and mail links open, and only on a click. Above 300,000 characters the original stays.
 YAML is only detected when the command or file name says so, because most plain text is valid YAML.
 The log view also works while a command is still running, reading completed lines from the live terminal.
-Scrolling up pauses the view. It doesn't stop the program. While a command runs the view keeps its last 10,000 lines,
-and gives way to the terminal when output comes too fast to follow or the program rewrites its own lines.
+Scrolling up pauses the view. It doesn't stop the program. While a command runs the view keeps its last 10,000 lines.
+In a flood it shows the newest 500 and catches up afterwards. It gives way to the terminal when the program rewrites its own lines.
+
+### While it runs
+
+- Every other command keeps its own output while it runs. Relay reads the finished lines beside it (`reader.ts`), once each and at most
+  a fifth of the time, and says what matters next to "running": errors, warnings, what passed, progress such as "3 of 40", and the address
+  a server listens at. The heading stays at the top once it would scroll away. Pressing the errors goes to the next one. "+" after a
+  number means that lines left the terminal before they were read. When the command ends, its view takes over.
+- A command's first output is kept back for at most 0.05 seconds, so a short one appears already read. Only the drawing waits, never the
+  program. A question, an unfinished line, a key press or a full-screen program ends the wait at once.
+- ⌘-click opens a web link in the browser, and `file:line` in the user's editor (the one in `$VISUAL` or `$EDITOR` if Relay knows it, else
+  the first of VS Code, Cursor, Windsurf, VSCodium, Zed and Sublime Text, else the Mac's text editor). A path comes from whatever was
+  printed, so it only ever goes to a text editor. Files on a server aren't opened.
+- xterm.js stays. Ghostty's web build (0.4.0, December 2026) parses about twice as fast, but it has no hooks for the shell's markers and no
+  markers that move with the text, which blocks are built on, and xterm.js already takes about 30 MB a second.
 
 Selecting inside one row copies that text. Over several rows of a table or log it copies the printed lines; in JSON,
 the rows as shown. "Copy output" is always the original. Find searches the original too, and shows it.
