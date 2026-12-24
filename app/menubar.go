@@ -56,18 +56,14 @@ func (m *menubar) set(body json.RawMessage) error {
 	}
 	menu.AddSeparator()
 	menu.Add("Quit " + name + "…").OnClick(func(*application.Context) { m.app.Quit() })
-	made := m.tray == nil
-	if made {
-		m.tray = m.app.SystemTray.New()
+	if m.tray == nil {
+		m.tray = m.app.SystemTray.New() // it starts by itself: Run as well puts a second one in the bar
 	}
 	if len(in.Icon) > 0 {
 		m.tray.SetTemplateIcon(in.Icon)
 	}
 	m.tray.SetLabel(in.Label)
 	m.tray.SetMenu(menu)
-	if made {
-		m.tray.Run()
-	}
 	return nil
 }
 
