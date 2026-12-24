@@ -15,14 +15,17 @@
   import { sameKey } from "../session/login";
   import { isLight, save, settings } from "../settings.svelte";
   import type { Session } from "../session/session.svelte";
+  import type { Area } from "../panes";
+  import Find from "./Find.svelte";
+  import PaneBar from "./PaneBar.svelte";
 
-  let { session: s, active }: { session: Session; active: boolean } = $props();
+  let { session: s, active, area, split }: { session: Session; active: boolean; area?: Area; split: boolean } = $props(); // `area` while it is on screen
   let page: HTMLElement;
   let head = $state(0);
   let always = $state(false), script = $state("");
 
   onMount(() => { void s.open(page); });
-  $effect(() => { const on = active || s.opening; untrack(() => s.setVisible(on)); });
+  $effect(() => { const on = !!area || s.opening, front = active; untrack(() => { s.setVisible(on); s.setFront(front); }); });
   $effect(() => { void [isLight(), settings.scale, settings.line, settings.font, settings.contrast, settings.optionIsMeta]; untrack(() => s.look()); });
 
   const e = $derived(s.ending), q = $derived(s.asking);
@@ -52,7 +55,11 @@
 
 <svelte:window onkeydowncapture={keys} onpointerdowncapture={(ev) => { if (s.menu && !(ev.target as Element).closest(".views, .acts")) s.menu = undefined; }} />
 
-<div class="session" class:behind={!active} hidden={!active && !s.opening}>
+<!-- svelte-ignore a11y_no_static_element_interactions -->
+<div class="session" class:behind={!area} class:pane={split} hidden={!area && !s.opening} data-id={s.id} style:left="{(area?.x ?? 0) * 100}%" style:top="{(area?.y ?? 0) * 100}%" style:width="{(area?.w ?? 1) * 100}%" style:height="{(area?.h ?? 1) * 100}%"
+  onfocusin={() => { if (area && !active) app.select(s); }} onpointerdowncapture={() => { if (area && !active) app.select(s); }}>
+  {#if split}<PaneBar session={s} {active} />{/if}
+  {#if active && app.finding}<Find session={s} />{/if}
   {#if s.plain && !s.full}
     <div class="ui plain">
       <b>Plain terminal</b><span>· blocks are off in this session, so tables and logs stay as they are printed</span>
@@ -174,7 +181,7 @@
           {/if}
           <button class="b" class:primary={!(e.why === "failed" && (e.refused?.why === "signin" || e.refused?.why === "changed"))} onclick={() => s.retry()}>{!s.remote ? "Restart shell" : e.why === "failed" ? "Try again" : e.why === "dropped" && e.left ? "Reconnect now" : e.why === "rest" ? "Connect" : "Reconnect"} <kbd>↵</kbd></button>
           {#if e.why === "dropped" && e.left}<button class="b" onclick={() => s.stopRetrying()}>Stop reconnecting <kbd>Esc</kbd></button>
-          {:else}<button class="b" onclick={() => app.close(s)}>Close tab <kbd>{keysOf("close-tab")}</kbd></button>{/if}
+          {:else}<button class="b" onclick={() => app.close(s)}>{split ? "Close pane" : "Close tab"} <kbd>{keysOf("close-tab")}</kbd></button>{/if}
         </div>
       </div>
     {/if}
@@ -219,7 +226,8 @@
 </div>
 
 <style>
-  .behind { position: absolute; inset: 0; visibility: hidden; } /* laid out, so that a terminal in it can be drawn */
+  .behind { visibility: hidden; } /* laid out, so that a terminal in it can be drawn */
+  .pane { overflow: hidden; }
   .welcome { max-width: 640px; margin-bottom: 30px; display: flex; flex-direction: column; gap: 10px; font: 400 calc(13px * var(--k)) / calc(20px * var(--k)) var(--ui); letter-spacing: 0; color: var(--text); cursor: default; user-select: none; -webkit-user-select: none; }
   .welcome p { margin: 0; }
   .welcome > :first-child { display: flex; justify-content: space-between; }

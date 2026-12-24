@@ -9,8 +9,9 @@
   import Restore from "./Restore.svelte";
   import Dialog from "./Dialog.svelte";
   import Import from "./Import.svelte";
+  import type { Session } from "../session/session.svelte";
   import Sidebar from "./Sidebar.svelte";
-  import Find from "./Find.svelte";
+  import Panes from "./Panes.svelte";
   import QuickOpen from "./QuickOpen.svelte";
   import SessionView from "./SessionView.svelte";
   import Shortcuts from "./Shortcuts.svelte";
@@ -54,9 +55,9 @@
   <div class="body">
   <main>
     {#each app.tabs as session (session.id)}
-      <SessionView {session} active={session.id === app.active} />
+      <SessionView {session} active={session.id === app.active} area={app.view.get(session.id)} split={app.splitting !== undefined && app.view.has(session.id)} />
     {/each}
-    {#if app.finding && app.current}<Find session={app.current} />{/if}
+    <Panes />
   </main>
   {#if app.sidebar}<Sidebar />{/if}
   {#if app.settings}<Settings />{/if}
@@ -110,8 +111,10 @@
 {/if}
 {#if app.closing}
   {@const s = app.closing}
-  <Dialog title={`Close the tab “${label(s, true).name}”?`} action="Close and stop" keys="⌘⌫" confirm={() => app.close(s, true)}>
-    <p><code>{s.command}</code> is still running ({elapsed(s.now - s.since)}). Closing the tab stops it.</p>
+  <Dialog title={`Close the ${app.closesPane ? "pane" : "tab"} “${label(s, true).name}”?`} action="Close and stop" keys="⌘⌫" confirm={() => app.closeNow()}>
+    {#if app.ending.length > 1}<p>{plural(app.ending.length, "pane is", "panes are")} still running something. Closing the tab stops them.</p>
+      {#each app.ending as p (p.id)}{@render stops(p)}{/each}
+    {:else}<p><code>{s.command}</code> is still running ({elapsed(s.now - s.since)}). Closing the {app.closesPane ? "pane" : "tab"} stops it.</p>{/if}
   </Dialog>
 {:else if app.quitting}
   <Dialog title="Quit Relay?" action="Quit and stop all" keys="⌘Q" confirm={() => app.quit(true)}>
@@ -122,10 +125,12 @@
       {#if app.canStay}Relay can also leave {app.busy.length + app.remote.length === 1 ? "it" : "them"} running, and show {app.busy.length + app.remote.length === 1 ? "it" : "them"} again when you open it.{/if}
     </p>
     {#each app.busy as s (s.id)}
-      <div class="busy"><span class="name">{label(s, true).name}</span><code>{s.command}</code><span class="ui">{elapsed(s.now - s.since)}</span></div>
+      {@render stops(s)}
     {/each}
   </Dialog>
 {/if}
+
+{#snippet stops(s: Session)}<div class="busy"><span class="name">{label(s, true).name}</span><code>{s.command}</code><span class="ui">{elapsed(s.now - s.since)}</span></div>{/snippet}
 
 <style>
   .window { height: 100%; display: flex; flex-direction: column; }

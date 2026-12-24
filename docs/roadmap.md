@@ -27,8 +27,10 @@ this one only when it has proven better.
    Web links and `file:line` open with ⌘-click. Another terminal renderer was tried and not taken (design, "While it runs").
 4. **A small classifier.** See below.
 
-Alongside, only where they are missed in daily use: split view, renaming and reordering tabs, several windows, search across tabs, one
+Alongside, only where they are missed in daily use: several windows, search across tabs, one
 sign-in shared by tabs on a server, a better import of `~/.ssh/config`, and settings in a file you can read.
+
+Built: split view, and tabs that are renamed and put in another order (design, "Split tabs").
 
 ## Reading any output
 
@@ -65,9 +67,6 @@ Next is opening the format to others.
 
 Ideas, not promises.
 
-- **Split view.** Two buttons by the tab bar split the tab beside or below, so an agent works in one half and a shell in the
-  other, or several sessions are in view at once. Drag a tab into a side of the window to split it there, drag a pane to move it,
-  and drag the line between them to resize. Each pane keeps its own blocks, views and keys, and the one with the keyboard is marked.
 - **Compare two runs.** What is different between two runs of a command, or between two servers.
 - **A readable view of a Postgres tab.** Its databases and tables in a list, a table's rows a page at a time with filters the
   database runs, and a box for longer queries with the result under it. Through `psql`, read-only unless the connection allows

@@ -116,6 +116,9 @@ export class Session {
   term!: Terminal;
   recorder!: Recorder;
   visible = false;
+  front = false; // it has the keyboard; the other panes of a split tab are only visible
+  touched = 0; // the higher, the later it was in front
+  title = $state(""); // the name the user gave it
   cw = $state(8); ch = $state(20); cols = $state(80);
   shown = new Map<Rec, Shown>(); // commands drawn as a table, a log or a tree
   guesses = new Map<Rec, Guess>();
@@ -272,7 +275,7 @@ export class Session {
     catch (e) { this.say((e as Error).message); }
     this.focus();
   }
-  dropTyped() { this.held = 0; this.saving = undefined; void ask("prompt-drop", { tab: this.tab }); if (this.visible) this.focus(); }
+  dropTyped() { this.held = 0; this.saving = undefined; void ask("prompt-drop", { tab: this.tab }); if (this.front) this.focus(); }
   needVault?: () => void; saved?: () => void;
 
   // --- the sidebar's assistant: one conversation across tabs, acting here when asked -----------------------
@@ -419,7 +422,7 @@ export class Session {
     this.run = ledger.begin("antigravity", this, this.folder);
     this.talk = { ...empty, agent: "antigravity", cwd: this.folder };
     this.own = false;
-    if (this.visible) queueMicrotask(() => { if (!document.activeElement?.closest(".side, .dialog")) this.focus(); });
+    if (this.front) queueMicrotask(() => { if (!document.activeElement?.closest(".side, .dialog")) this.focus(); });
     try { await ask("agent-open", { tab, id }); } catch { this.acp = this.talk = undefined; return; }
     void acp.start(this.folder);
   }
@@ -450,7 +453,7 @@ export class Session {
       this.run = ledger.begin("claude", this, h.event?.cwd);
       this.talk = empty;
       this.own = this.wasAway || settings.views !== "auto" || !!settings.hidden.agent || !!settings.original[program(this.command)];
-      if (this.visible) queueMicrotask(() => { if (!document.activeElement?.closest(".side, .dialog")) this.focus(); });
+      if (this.front) queueMicrotask(() => { if (!document.activeElement?.closest(".side, .dialog")) this.focus(); });
     }
     const was = this.talk;
     this.talk = next(was, h, Date.now());
@@ -530,7 +533,7 @@ export class Session {
     this.own = on;
     this.visit = false;
     flushSync(); // what is covered can't take the keyboard
-    if (this.visible) this.focus();
+    if (this.front) this.focus();
   }
 
   /** The last lines on Claude Code's screen. */
@@ -638,7 +641,7 @@ export class Session {
     this.tick = window.setInterval(() => this.everySecond(), 1000);
     if (this.start.rest) { this.phase = "ended"; this.ending = { why: "rest" }; this.opening = false; }
     else this.connect(this.start.attach);
-    if (!this.start.behind) this.focus();
+    if (this.front && !this.start.behind) this.focus();
   }
 
   // --- a terminal that keeps running without the page ------------------------------------------------------
@@ -998,7 +1001,7 @@ export class Session {
     this.term.reset();
     this.connect();
     this.follow();
-    if (this.visible && (!byItself || !typing)) this.focus(); // a reconnect must not take the keyboard from a dialog
+    if (this.front && (!byItself || !typing)) this.focus(); // a reconnect must not take the keyboard from a dialog
   }
 
   private everySecond() {
@@ -1123,7 +1126,7 @@ export class Session {
     if (r && t.items.length) this.talks.set(r, next(this.talk!, { tab: "", event: { hook_event_name: "SessionEnd" } }, Date.now()));
     this.talk = undefined;
     flushSync();
-    if (had && this.visible && (document.activeElement ?? document.body) === document.body) this.focus();
+    if (had && this.front && (document.activeElement ?? document.body) === document.body) this.focus();
   }
 
   private consider(r: Rec) {
@@ -1672,9 +1675,16 @@ export class Session {
     this.followLog();
     this.readOn();
     this.page.dispatchEvent(new Event("scroll")); // views draw what is now on screen
-    flushSync();
-    this.focus();
   }
+  /** Gives it the keyboard, unless something in it was clicked and has it already. */
+  setFront(on: boolean) {
+    if (on === this.front) return;
+    this.front = on;
+    if (!on || !this.term) return;
+    flushSync();
+    if (!this.page.closest(".session")!.contains(document.activeElement)) this.focus();
+  }
+  get space() { return { w: this.page?.clientWidth ?? 0, h: this.page?.clientHeight ?? 0 }; }
 
   // --- commands as things to move between and act on ------------------------------------------------
 

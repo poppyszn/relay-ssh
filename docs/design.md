@@ -23,6 +23,22 @@ A tab is a page of finished commands with one live xterm.js terminal at the bott
 - **Sidebar:** a slim vertical rail on its left holds the sections (Assistant, Connections, Vault) as icons,
   scrolling if more are added, rather than crowding a row of labelled tabs across its top.
 
+### Split tabs
+
+A tab can hold several panes side by side or one above the other, each a session of its own: an agent in one half and a shell in
+the other. ⌘D, ⌘⇧D and the two buttons beside the settings split the pane in front, with a new shell in its folder.
+
+- A line above each pane says whose it is. The one with the keyboard has the accent along its top. ⌥⌘ and an arrow goes to the
+  pane on that side, and ⌘W closes the one in front. The line between two panes is dragged, or moved with the arrow keys.
+- A tab or a pane is dragged to a side of another pane, along the tabs to another place, or, for a pane, to the tabs to be one of its own.
+  Esc puts it back.
+- A pane that is on screen has no news: only one that can't be seen gives a notification or marks its tab.
+- The strip shows a split tab by the pane that was used last, and how many more there are. Closing it asks about every pane that is busy.
+- `panes.ts` is the tree of halves. The sessions stay where they are in the page and only their place changes, so nothing is
+  drawn again. The tree is kept with the tabs, and comes back with them.
+
+A double-click on a tab's name changes it. The name stays with the session; left empty, the tab names itself again.
+
 ### Command record
 
 `id, command, cwd, branch, host, startedAt, duration, exitCode, lines, dropped, ranBy`

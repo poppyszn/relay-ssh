@@ -256,6 +256,74 @@ const all: Record<string, () => Promise<unknown>> = {
     must(log.shown.size, "no view"); app.close(log); same(log.shown.size, 0, "views left behind by a closed tab");
   },
 
+  async split() {
+    const until = async (what: string, ok: () => unknown) => { for (const end = Date.now() + 8000; !ok(); await sleep(20)) must(Date.now() < end, `never: ${what}`); };
+    const one = await fresh(), n = document.querySelectorAll("header .tab").length, tabs = () => document.querySelectorAll("header .tab").length;
+    const pane = (s: Session) => document.querySelector<HTMLElement>(`.session[data-id="${s.id}"]`)!, box = (s: Session) => pane(s).getBoundingClientRect(), typing = (s: Session) => pane(s).contains(document.activeElement);
+    const ready = async (s: Session | undefined) => { must(s, "no pane"); await until("the new pane", () => s!.integrated && !s!.running); return s!; };
+    await exec(one, "cd /tmp");
+    const wide = one.term.cols, t0 = performance.now();
+    app.do("split-beside");
+    const two = await ready(app.current); const ms = Math.round(performance.now() - t0);
+    same([tabs(), app.panes(one).length, two.cwd, one.visible, two.visible, typing(two)], [n, 2, "/tmp", true, true, true], "a split");
+    must(Math.abs(box(one).right - box(two).left) < 2 && Math.abs(box(one).width - box(two).width) < 2 && one.term.cols < wide / 2 + 2, "not two halves");
+    same(text(await exec(one, "echo $COLUMNS")), String(one.term.cols), "the size its shell knows");
+    must(typing(two) && app.current === two, "output in one pane took the keyboard from the other");
+    // Both go on drawing, and one that is seen has no news to give.
+    const told = app.lately.length;
+    await Promise.all([exec(one, "sleep 2.2; echo left done"), sleep(100)]);
+    same([one.unseen, app.lately.length], ["", told], "news from a pane that is on screen");
+    app.do("split-below");
+    const three = await ready(app.current);
+    must(Math.abs(box(two).bottom - box(three).top) < 2 && box(three).left === box(two).left, "not below");
+    app.do("pane-left"); await sleep(30); must(app.current === one && typing(one), "to the left");
+    app.do("pane-right"); app.do("pane-down"); await sleep(30); must(app.current === three && typing(three), "right and down");
+    const point = (type: string, x: number, y: number, on: Element) => on.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: y, button: 0, pointerId: 1 }));
+    point("pointerdown", box(two).left + 100, box(two).top + 60, pane(two).querySelector(".page")!); await sleep(30);
+    must(app.current === two && typing(two), "a click in a pane doesn't give it the keyboard");
+    // The line between them moves with the arrow keys.
+    const before = one.term.cols, edge = document.querySelector<HTMLElement>(".edge.row")!;
+    edge.focus();
+    for (let i = 0; i < 5; i++) edge.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+    await until("another size", () => one.term.cols > before + 3);
+    // What is dragged goes to a side of a pane, or becomes a tab.
+    const drag = async (el: Element, x: number, y: number) => { const b = el.getBoundingClientRect(); point("pointerdown", b.left + 30, b.top + 8, el); point("pointermove", b.left + 50, b.top + 20, document.body); point("pointermove", x, y, document.body); await sleep(50); const shown = !!document.querySelector(".drop, .mark"); point("pointerup", x, y, document.body); await sleep(50); return shown; };
+    must(await drag(pane(three).querySelector(".bar-of-pane")!, box(one).left + 200, box(one).top + 30), "nothing shows where it goes");
+    must(Math.abs(box(three).bottom - box(one).top) < 2 && box(three).left === box(one).left, "it isn't above the first");
+    const strip = document.querySelector("header .tab:last-of-type")!.getBoundingClientRect();
+    await drag(pane(three).querySelector(".bar-of-pane")!, strip.right + 40, 15);
+    same([tabs(), app.panes(three).length, app.strip.at(-1) === three, app.panes(one).length], [n + 1, 1, true, 2], "a tab of its own");
+    app.select(three); app.do("tab-earlier"); await sleep(50);
+    same([app.strip.at(-2) === three, app.strip.at(-1) === two], [true, true], "moved along");
+    const tab = (s: Session) => document.querySelector<HTMLElement>(`header .tab[data-id="${s.id}"]`)!, last = tab(two).getBoundingClientRect();
+    await drag(tab(three), last.right + 40, 15);
+    same(app.strip.at(-1) === three, true, "dragged along the tabs");
+    app.select(two); await sleep(50);
+    await drag(tab(three), box(two).left + box(two).width / 2, box(two).bottom - 20);
+    same([app.panes(one).map((s) => s.id), app.current === three], [[one.id, two.id, three.id], true], "a tab dragged into a pane");
+    // Names.
+    app.do("rename-tab"); await sleep(50);
+    const field = pane(three).querySelector<HTMLInputElement>(".bar-of-pane input")!;
+    must(document.activeElement === field, "the name isn't being typed");
+    field.value = "  api logs "; field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); await sleep(50);
+    same([three.title, pane(three).querySelector(".name")!.textContent, tab(three).querySelector(".name")!.textContent, typing(three)], ["api logs", "api logs", "api logs", true], "its name");
+    const kept = app.layout;
+    same([kept.splits.length, kept.tabs.at(-1)!.title, JSON.stringify(kept.splits[0]).match(/"[ab]":\d+/g)?.length], [1, "api logs", 3], "what is written down");
+    // Other tabs, and back.
+    const other = await fresh(); must(!one.visible && !two.visible && !three.visible, "panes of another tab are still drawn");
+    void exec(two, "sleep 2.1; false"); await until("news of a pane behind", () => / failed/.test(tab(three).textContent!));
+    app.close(other); app.select(three); await sleep(50); must(one.visible && two.visible && typing(three), "back to all of them");
+    app.do("find"); await sleep(50); must(pane(three).querySelector(".find input") === document.activeElement, "find isn't in the pane in front"); app.stopFinding();
+    app.do("close-tab"); await sleep(50);
+    same([app.panes(one).length, app.current === two, typing(two)], [2, true, true], "closing a pane");
+    void exec(one, "sleep 31"); await sleep(200);
+    app.closeTab(two); await sleep(50);
+    must(/sleep 31/.test(document.querySelector("[role=alertdialog]")?.textContent ?? "") && app.tabs.includes(two), "closed a pane that is busy");
+    app.do("close-tab"); await sleep(50);
+    same([app.tabs.includes(one), app.tabs.includes(two), app.splits.length, tabs()], [false, false, 0, n - 1], "the whole tab");
+    return { splitMs: ms };
+  },
+
   async exits() {
     const s = await fresh();
     s.send("exit 4\r");
@@ -1981,6 +2049,7 @@ const launches: Record<string, () => Promise<unknown>> = {
     await exec(a, "cd /tmp"); await exec(a, "echo before");
     a.send("sleep 4; echo later\r");
     const b = app.open({ kind: "host", host: "web-01" });
+    app.dock(b, false, a, "bottom"); a.title = "work";
     await sleep(1500);
     must(a.running && b.phase === "live", "nothing to leave running");
     app.settled = true; // what the page does by itself, without checks
@@ -2000,6 +2069,7 @@ const launches: Record<string, () => Promise<unknown>> = {
     for (const end = Date.now() + 8000; app.tabs.length < 3 || app.tabs.some((t) => t.opening) || !app.current?.recs.some((r) => r.command.startsWith("sleep 4")); await sleep(50)) must(Date.now() < end, `the tabs didn't come back: ${app.tabs.map((t) => `${t.target.kind} ${t.phase} ${t.recs.map((r) => r.command)}`)}`);
     same(app.tabs.map((t) => t.target.kind), ["local", "local", "host"], "the tabs");
     const a = app.current!;
+    same([a.title, app.panes(a).map((s) => s.target.kind), app.tabs[2].visible], ["work", ["local", "host"], true], "its panes and name");
     same(a.recs.filter((r) => r.kind === "command").map((r) => [r.command, text(r)]), [["cd /tmp", ""], ["echo before", "before"], ["sleep 4; echo later", "later"]], "what was printed");
     same([app.tabs[2].phase, app.tabs[2].name], ["live", "web-01"], "the server's tab");
     same(text(await exec(a, "pwd")), "/tmp", "it doesn't go on");

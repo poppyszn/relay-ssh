@@ -9,6 +9,7 @@ import { ask } from "./control";
 import { usual } from "./shortcuts.svelte";
 import { accelerator } from "./keys";
 import { blank } from "./connections";
+import { areas, leaves, put, rename, resize, toward, without, type Area, type Node, type Side } from "./panes";
 import { portable } from "./portable";
 import { day, type Chosen } from "./backup";
 import { base, duration, elapsed } from "./format";
@@ -23,7 +24,8 @@ import { vault } from "./vault.svelte";
 export interface Notice { id: number; tab: number; rec?: Rec; title: string; where: string; command: string; detail: string; bad: boolean }
 
 class App {
-  tabs: Session[] = $state.raw([]);
+  tabs: Session[] = $state.raw([]); // every session; the panes of a split tab stand next to each other
+  splits: Node[] = $state.raw([]); // the tabs with more than one pane, by session id
   notices: Notice[] = $state.raw([]);
   private noticeId = 0;
   private noticeTimers = new Map<number, ReturnType<typeof setTimeout>>();
@@ -32,6 +34,8 @@ class App {
   mission: "now" | "record" = $state("now"); // the page of Mission control
   finding = $state(false);
   closing: Session | undefined = $state.raw();
+  private closingTab = false; // with its other panes
+  renaming: Session | undefined = $state.raw();
   quitting = $state(false);
   connections: Connection[] = $state.raw([]);
   sidebar = $state(false);
@@ -50,40 +54,107 @@ class App {
   private checked = new Map<string, Promise<void>>();
   problem = $state(""); // why the connections couldn't be read
 
-  /** The tabs at the top. A tunnel is one only while it is in front. */
-  get strip() { return this.tabs.filter((t) => !t.tunnel || t.id === this.active); }
+  /** The tabs at the top, a split one by the pane that was used last. A tunnel is one only while it is in front. */
+  get strip() {
+    const now = this.active, done = new Set<Node>();
+    return this.tabs.flatMap((t) => {
+      const g = this.split(t);
+      if (g ? done.has(g) : t.tunnel && t.id !== now) return [];
+      if (!g) return [t];
+      done.add(g);
+      const all = this.panes(t);
+      return [all.find((p) => p.id === now) ?? all.reduce((m, p) => (p.touched > m.touched ? p : m))];
+    });
+  }
+  private split(s: Session) { return this.splits.find((n) => leaves(n).includes(s.id)); }
+  /** The panes of a session's tab, itself included. */
+  panes(s: Session): Session[] { const g = this.split(s); return g === undefined ? [s] : leaves(g).map((id) => this.tabs.find((t) => t.id === id)!); }
+  /** The tree of the tab in front, when it is split. */
+  get splitting() { const c = this.current; return c && this.split(c); }
+  /** What is on screen, and where. */
+  get view(): Map<number, Area> { const g = this.splitting; return g === undefined ? new Map([[this.active, { x: 0, y: 0, w: 1, h: 1 }]]) : areas(g); }
   get current() { return this.tabs.find((t) => t.id === this.active); }
 
   /** Opens the tabs of last time: those whose programs still run as they are now, and the rest at the same place. */
   async back() {
     const got = await ask<{ tabs: { id: string; tab: unknown }[]; layout: unknown }>("kept").catch(() => ({ tabs: [], layout: null }));
-    const { tabs, active } = tabsFrom(got.tabs, settings.tabsBack ? got.layout : null), open: Session[] = [];
+    const { tabs, active, splits } = tabsFrom(got.tabs, settings.tabsBack ? got.layout : null), open: Session[] = [], made: (Session | undefined)[] = [];
     if (tabs.length) await this.load();
     tabs.forEach((t, i) => {
       const conn = t.conn ? this.connections.find((c) => c.id === t.conn) : undefined, tunnel = conn?.protocol === "tunnel", behind = i !== active || tunnel;
       if (tunnel && !t.live) return; // it was turned off by quitting
       const target: Target | undefined = t.kind === "host" && t.host ? { kind: "host", host: t.host } : (t.kind === "saved" || t.kind === "signin") && conn ? { kind: t.kind, conn } : t.kind === "local" || t.live ? { kind: "local" } : undefined;
-      if (target) open.push(this.add(target, t.live ? { attach: t.id, behind } : { cwd: target.kind === "local" ? t.cwd : undefined, rest: target.kind !== "local", behind }));
+      if (!target) return;
+      open.push(made[i] = this.add(target, t.live ? { attach: t.id, behind } : { cwd: target.kind === "local" ? t.cwd : undefined, rest: target.kind !== "local", behind }));
+      made[i]!.title = t.title ?? "";
     });
     this.tabs = open;
+    this.splits = splits.map((n) => rename(n, (i) => made[i]?.id)).filter((n) => typeof n === "object");
     const seen = open.filter((s) => !s.tunnel);
     if (!seen.length) this.open(); else this.select(seen.find((s) => !s.opening) ?? seen[0]);
     this.settled = true;
   }
   settled = $state(false); // the tabs of last time are open, so what is open now may be written down
   /** What is open, for the next time. No command and no output is in it. */
-  get layout() { return { tabs: this.tabs.map((s) => ({ ...s.tabbed, id: s.kept || undefined, cwd: s.remote || s.away ? undefined : s.cwd })), active: this.tabs.findIndex((s) => s.id === this.active) }; }
+  get layout() { return { tabs: this.tabs.map((s) => ({ ...s.tabbed, title: s.title || undefined, id: s.kept || undefined, cwd: s.remote || s.away ? undefined : s.cwd })), active: this.tabs.findIndex((s) => s.id === this.active), splits: this.splits.map((n) => rename(n, (id) => this.tabs.findIndex((s) => s.id === id))) }; }
   private writing = 0;
   write(layout: App["layout"]) { clearTimeout(this.writing); this.writing = window.setTimeout(() => void ask("layout-keep", layout).catch(() => {}), 300); }
 
   open(target: Target = { kind: "local" }) {
-    const from = this.current, here = target.kind === "local" && from && !from.remote && !from.away && !from.dialled ? from.cwd : undefined;
-    const s = this.add(target, { cwd: here });
-    const at = this.tabs.findIndex((t) => t.id === this.active);
+    const s = this.beside(target), all = this.current && this.panes(this.current);
+    const at = this.tabs.findLastIndex((t) => all?.includes(t));
     this.tabs = [...this.tabs.slice(0, at + 1), s, ...this.tabs.slice(at + 1)];
     this.select(s);
     return s;
   }
+  /** A session that starts in the folder of the one in front. */
+  private beside(target: Target) {
+    const from = this.current, here = target.kind === "local" && from && !from.remote && !from.away && !from.dialled ? from.cwd : undefined;
+    return this.add(target, { cwd: here });
+  }
+
+  // --- split tabs -----------------------------------------------------------------------------------
+  /** Whether a pane is large enough to be halved. */
+  roomy(s: Session, side: Side) { const { w, h } = s.space; return !w || (side === "left" || side === "right" ? w >= 440 : h >= 220); }
+  /** A new shell beside or below the pane in front. */
+  halve(side: Side): Session | undefined {
+    const from = this.current;
+    if (!from || from.tunnel) return this.open();
+    if (!this.roomy(from, side)) { from.say("There's no room here for another pane"); return; }
+    const s = this.beside({ kind: "local" });
+    this.tabs = this.tabs.flatMap((t) => (t === from ? [t, s] : [t]));
+    this.join(s.id, from, side);
+    this.select(s);
+    return s;
+  }
+  private join(what: Node, beside: Session, side: Side) {
+    const g = this.split(beside), next = put(g ?? beside.id, beside.id, what, side);
+    this.splits = g === undefined ? [...this.splits, next] : this.splits.map((n) => (n === g ? next : n));
+  }
+  /** Takes a pane out of its tab. One that is left alone is no longer split. */
+  private leave(s: Session) { this.splits = this.splits.map((n) => without(n, s.id)!).filter((n) => typeof n === "object"); }
+  /** Moves a pane, or a tab with all of its panes, to a side of another pane. */
+  dock(s: Session, whole: boolean, beside: Session, side: Side) {
+    const g = whole ? this.split(s) : undefined, moved = g === undefined ? [s] : this.panes(s);
+    if (moved.includes(beside) || moved.some((t) => t.tunnel) || beside.tunnel) return;
+    if (g === undefined) this.leave(s); else this.splits = this.splits.filter((n) => n !== g);
+    this.tabs = this.tabs.filter((t) => !moved.includes(t)).flatMap((t) => (t === beside ? [t, ...moved] : [t]));
+    this.join(g ?? s.id, beside, side);
+    this.select(s);
+  }
+  /** Puts a tab, or a pane as a tab of its own, before another tab, or last. */
+  line(s: Session, whole: boolean, before?: Session) {
+    const moved = whole ? this.panes(s) : [s], next = before && this.panes(before);
+    if (!whole) this.leave(s);
+    if (next?.some((t) => moved.includes(t))) { if (whole) return; }
+    const rest = this.tabs.filter((t) => !moved.includes(t)), at = next ? rest.findIndex((t) => next.includes(t)) : rest.length;
+    this.tabs = [...rest.slice(0, at), ...moved, ...rest.slice(at)];
+    if (!whole) this.select(s);
+  }
+  resize(path: string, at: number) { const g = this.splitting; if (g !== undefined) this.splits = this.splits.map((n) => (n === g ? resize(n, path, at) : n)); }
+  private to(side: Side) { const g = this.splitting, id = g === undefined ? undefined : toward(g, this.active, side); if (id) this.select(this.tabs.find((t) => t.id === id)); }
+
+  rename(name: string) { const s = this.renaming; this.renaming = undefined; if (s) s.title = name.trim().slice(0, 60); }
 
   private add(target: Target, start: ConstructorParameters<typeof Session>[1]) {
     const s = new Session(target, start);
@@ -136,12 +207,13 @@ class App {
     catch (e) { this.current?.say(`That file can't be opened: ${(e as Error).message}`); }
   }
 
+  private touches = 0;
   select(s: Session | undefined) {
     if (!s) return;
     if (this.finding) this.stopFinding();
     this.active = s.id;
-    s.unseen = "";
-    this.clearNotices(s.id);
+    s.touched = ++this.touches;
+    for (const p of this.panes(s)) { p.unseen = ""; this.clearNotices(p.id); }
   }
 
   /** Shows a quiet card when a command finishes or fails in a tab that isn't in front. */
@@ -208,17 +280,33 @@ class App {
     requestAnimationFrame(() => { if (this.active !== s.id) return; if (b) s.reveal(b); else s.revealTool(e.key); });
   }
 
+  /** What would stop if this were closed. */
+  private stops(s: Session) { return s.running && s.phase === "live" && !(s.remote && !s.integrated && !s.full); }
+  /** What the question before closing is about. */
+  get ending() { const s = this.closing; return s ? (this.closingTab ? this.panes(s).filter((p) => this.stops(p)) : [s]) : []; }
+  get closesPane() { return !!this.closing && !this.closingTab && this.panes(this.closing).length > 1; }
+  /** Closes a tab with all of its panes. */
+  closeTab(s: Session, sure = false) {
+    const all = this.panes(s), busy = sure ? undefined : all.find((p) => this.stops(p));
+    if (busy) { this.closingTab = true; this.closing = busy; return; }
+    for (const p of all) this.close(p, true);
+  }
+  /** The answer to that question is yes. */
+  closeNow() { const s = this.closing; if (!s) return; if (this.closingTab) this.closeTab(s, true); else this.close(s, true); }
+  /** Closes one session: a tab, or a pane of one. */
   close(s = this.current, sure = false) {
     if (!s) return;
-    if (!sure && s.running && s.phase === "live" && !(s.remote && !s.integrated && !s.full)) { this.closing = s; return; }
+    if (!sure && this.stops(s)) { this.closingTab = false; this.closing = s; return; }
     this.closing = undefined;
-    const others = this.strip.filter((t) => t !== s && !t.tunnel), at = this.strip.indexOf(s);
-    if (!s.tunnel && !others.length && this.tabs.length > 1) return this.quit(); // tunnels are still on
+    const beside = this.panes(s).filter((t) => t !== s), at = this.strip.findIndex((t) => t === s);
+    const others = this.strip.filter((t) => t !== s && !t.tunnel);
+    if (!s.tunnel && !others.length && !beside.length && this.tabs.length > 1) return this.quit(); // tunnels are still on
     this.clearNotices(s.id);
     s.dispose();
+    this.leave(s);
     this.tabs = this.tabs.filter((t) => t !== s);
     if (!this.tabs.length) void ask("quit");
-    else if (s.id === this.active) this.select(this.before && others.includes(this.before) ? this.before : others[Math.min(at, others.length - 1)]);
+    else if (s.id === this.active) this.select(beside.length ? beside.reduce((m, p) => (p.touched > m.touched ? p : m)) : this.before && this.tabs.includes(this.before) ? this.before : others[Math.min(at, others.length - 1)]);
   }
 
   /** Tabs with something to lose. A remote shell counts as a session, its login is not "running". */
@@ -348,7 +436,17 @@ class App {
     const leave = () => (document.activeElement as HTMLElement | null)?.blur(); // the sidebar takes the keyboard
     switch (id) {
       case "new-tab": this.overlay = ""; this.open(); break;
-      case "close-tab": if (this.closing) this.close(this.closing, true); else this.close(); break;
+      case "close-tab": if (this.closing) this.closeNow(); else this.close(); break;
+      case "split-beside": this.overlay = ""; this.halve("right"); break;
+      case "split-below": this.overlay = ""; this.halve("bottom"); break;
+      case "pane-left": this.to("left"); break;
+      case "pane-right": this.to("right"); break;
+      case "pane-up": this.to("top"); break;
+      case "pane-down": this.to("bottom"); break;
+      case "pane-out": if (s && this.splitting !== undefined) { const all = this.strip; this.line(s, false, all[all.indexOf(s) + 1]); } break;
+      case "rename-tab": this.overlay = ""; if (s && !s.tunnel) this.renaming = s; break;
+      case "tab-earlier": if (s && at > 0) this.line(s, true, tabs[at - 1]); break;
+      case "tab-later": if (s && at < n - 1) this.line(s, true, tabs[at + 2]); break;
       case "next-tab": go(at + 1); break;
       case "prev-tab": go(at - 1); break;
       case "quick-open": this.show("open"); break;
@@ -413,6 +511,15 @@ export function tunnelState(s: Session | undefined): { on: boolean; word: string
 
 /** A tab's name and what it is doing, in words. */
 export function label(s: Session, active: boolean): { name: string; state: string; bad: boolean } {
+  const l = said(s, active);
+  return s.title ? { ...l, name: s.title } : l;
+}
+/** The same for a whole tab: the panes' names, and what one of them has to say when it is behind. */
+export function tabLabel(s: Session, active: boolean) {
+  const all = app.panes(s), said = [s, ...all.filter((p) => p !== s)].map((p) => label(p, active)), tells = said.find((l) => l.bad) ?? said.find((l) => l.state) ?? said[0];
+  return { ...tells, name: said[0].name, more: all.length - 1, all: said.map((l) => l.name).join(" · ") };
+}
+function said(s: Session, active: boolean): { name: string; state: string; bad: boolean } {
   const out = (state: string, bad = false) => ({ name: s.user ? `${s.user}${s.where ? `@${s.where}` : ` · ${base(s.cwd)}`}` : s.where || s.dialled || base(s.cwd), state, bad });
   if (s.phase === "connecting") return out("connecting");
   if (s.phase === "ended") {
@@ -438,9 +545,19 @@ export function label(s: Session, active: boolean): { name: string; state: strin
 /** One list for the palette, the shortcut sheet and, in Go, the menu. */
 export const actions: { id: string; title: string; group: string; note?: () => string }[] = [
   { group: "Tabs", id: "new-tab", title: "New tab" },
-  { group: "Tabs", id: "close-tab", title: "Close tab" },
+  { group: "Tabs", id: "close-tab", title: "Close tab, or the pane in front" },
   { group: "Tabs", id: "next-tab", title: "Next tab" },
   { group: "Tabs", id: "prev-tab", title: "Previous tab" },
+  { group: "Tabs", id: "rename-tab", title: "Rename tab" },
+  { group: "Tabs", id: "tab-earlier", title: "Move tab to the left" },
+  { group: "Tabs", id: "tab-later", title: "Move tab to the right" },
+  { group: "Tabs", id: "split-beside", title: "Split side by side" },
+  { group: "Tabs", id: "split-below", title: "Split above and below" },
+  { group: "Tabs", id: "pane-left", title: "Go to the pane on the left" },
+  { group: "Tabs", id: "pane-right", title: "Go to the pane on the right" },
+  { group: "Tabs", id: "pane-up", title: "Go to the pane above" },
+  { group: "Tabs", id: "pane-down", title: "Go to the pane below" },
+  { group: "Tabs", id: "pane-out", title: "Move the pane to a tab of its own" },
   { group: "Session", id: "find", title: "Find in session" },
   { group: "Session", id: "prev-command", title: "Previous command" },
   { group: "Session", id: "next-command", title: "Next command" },

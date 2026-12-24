@@ -4,6 +4,7 @@
   import { keysOf } from "../shortcuts.svelte";
   import { kinds } from "../connections";
   import { plural } from "../format";
+  import type { Session } from "../session/session.svelte";
 
   let { palette }: { palette: boolean } = $props();
   interface Item { group: string; title: string; mono?: boolean; note?: string; end?: string; run: (fresh: boolean) => void; off?: boolean }
@@ -11,6 +12,7 @@
   let text = $state(""), at = $state(0), input: HTMLInputElement, list: HTMLElement;
   $effect(() => input.focus());
   const close = () => app.dismiss();
+  const tabOf = (s: Session) => app.strip.findIndex((t) => app.panes(t).includes(s));
 
   // Newest first, each command once.
   const recent = app.tabs.flatMap((t) => t.recs.filter((r) => r.kind === "command" && r.command))
@@ -20,12 +22,12 @@
     ? actions.map((a) => ({ group: a.group, title: a.title, note: a.note?.(), end: keysOf(a.id), run: () => app.do(a.id) }))
     : [
         ...app.connections.map((c): Item => {
-          const tunnel = c.protocol === "tunnel", open = tunnel ? -1 : app.strip.findIndex((t) => t.conn?.id === c.id), rdp = c.protocol === "rdp";
+          const tunnel = c.protocol === "tunnel", there = tunnel ? undefined : app.tabs.find((t) => t.conn?.id === c.id), open = there ? tabOf(there) : -1, rdp = c.protocol === "rdp";
           return { group: "Connections", title: c.name, note: rdp ? kinds.rdp : [kinds[c.protocol], c.folder].filter(Boolean).join(" · "), off: rdp,
             end: rdp ? "Not available in this version" : open >= 0 ? `Open in tab ${open + 1}` : tunnel ? tunnelState(app.tunnel(c)).word : c.protocol === "ssh" ? `${c.user}@${c.host}` : c.database || c.instance || c.command,
-            run: (fresh) => (open >= 0 && !fresh ? app.select(app.strip[open]) : tunnel ? app.switch(c) : void app.connect(c)) };
+            run: (fresh) => (there && !fresh ? app.select(there) : tunnel ? app.switch(c) : void app.connect(c)) };
         }),
-        ...app.strip.map((t, i): Item => ({ group: "Open tabs", title: label(t, true).name, note: t.remote ? t.heading : t.away ? `ssh ${t.away}` : t.cwd, end: `Tab ${i + 1}`, run: () => app.select(t) })),
+        ...app.tabs.filter((t) => !t.tunnel).map((t): Item => ({ group: "Open tabs", title: label(t, true).name, note: t.remote ? t.heading : t.away ? `ssh ${t.away}` : t.cwd, end: `Tab ${tabOf(t) + 1}`, run: () => app.select(t) })),
         ...recent.map((r): Item => ({ group: "Recent commands", title: r.command.replace(/\n/g, " ⏎ "), mono: true, end: r.host || r.cwd,
           run: () => app.current?.insert(r.command) })),
       ]);

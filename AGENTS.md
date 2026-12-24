@@ -99,7 +99,7 @@ Also:
   `internal/ext`: declarative TOML tool extensions for actionable table rows.
 - `app/`: the window, the menu, and what the page may ask Go for (`core.go`, `connections.go`,
   `vault.go`, `backup.go`, `settings.go`; `prompt.go` works out which program is asking for a password). `app/web/src/session`: one tab;
-  `recorder.ts` and `harvest.ts` turn finished output into page records; `reader.ts` reads a running one, and `links.ts` finds what ⌘-click opens (`app/files.go`). `app/web/src/views`: tables, logs, JSON,
+  `recorder.ts` and `harvest.ts` turn finished output into page records; `reader.ts` reads a running one, and `links.ts` finds what ⌘-click opens (`app/files.go`). `app/web/src/panes.ts`: how the panes of a split tab lie. `app/web/src/views`: tables, logs, JSON,
   YAML, Markdown, Terraform, and the deterministic reading engine (`read/`, `blocks/`, `detect.ts`, `show.svelte.ts`). `app/web/src/actions`: row actions from extensions. `app/web/src/agent`: Claude Code as a
   conversation, from its hooks (`internal/term/agent.go`), and Antigravity, over its protocol (`acp.ts`, `internal/term/line.go`); `ledger.ts` is the record of what agents ran, in memory only. `internal/assist` and `app/web/src/assist`: the sidebar's
   assistant and its tools, with Claude Code or Antigravity (`agy.go`); `internal/approve` decides which of its commands run without asking (`approve.go`), and says what a command will do (`effect.go`), which decides nothing. `app/web/src/reid`: Reid, the companion in the bar at the bottom (`frames.ts` comes from the design; `reid.ts` decides what he does). `app/web/src/ui`: everything around it;
