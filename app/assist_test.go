@@ -150,3 +150,25 @@ func TestTheShellSaysWhatItGivesPrograms(t *testing.T) {
 		t.Errorf("%q", env)
 	}
 }
+
+func TestWhatACommandWouldDo(t *testing.T) {
+	c := testCore(t)
+	c.terms = &fakeTerms{front: term.Front{Procs: []term.Proc{{Path: "/usr/bin/ssh"}}}}
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "a"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for body, want := range map[string]string{
+		`{"command":"rm b","folder":"` + dir + `"}`:               `[{"text":"Deletes b, which isn't there","danger":false,"unknown":false}]`,
+		`{"command":"rm b","folder":"` + dir + `","remote":true}`: `[{"text":"Deletes b","danger":true,"unknown":false}]`,
+		`{"command":"rm b"}`: `[{"text":"Deletes b","danger":true,"unknown":false}]`, // the tab is in ssh: this disk says nothing
+	} {
+		got, err := c.handle("assist-effect", json.RawMessage(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if data, _ := json.Marshal(got); string(data) != want {
+			t.Errorf("%s\n got %s\nwant %s", body, data, want)
+		}
+	}
+}

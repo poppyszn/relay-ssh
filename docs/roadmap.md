@@ -16,7 +16,7 @@ this one only when it has proven better.
    commands aren't run again. Quitting asks first. Reid sits in the menu bar with what is still running, and macOS notifications
    say when it is done.
 2. **Agents on real systems.** Agents work through Relay on servers and databases, under its approval rules. An approval says what
-   will happen and where ("This deletes 1,240 rows in production"), not only the command, with Reid at the gate. Relay keeps a
+   will happen and where, not only the command, with Reid at the gate (built; counting the rows comes with Postgres). Relay keeps a
    record of what each agent ran, where, and what changed. With it come tunnels (SSH, AWS SSM or a script of your own), each with
    its own switch and status, and Postgres through the official `psql`: read-only unless you say otherwise, with production
    marked. This is what Relay is for, so it comes first.
@@ -25,8 +25,6 @@ this one only when it has proven better.
    slowed, and typing, passwords, questions and full-screen programs are never held. Web links and `file:line` can be clicked. It
    starts with a trial of another terminal renderer, which is used only if clearly better.
 4. **A small classifier.** See below.
-
-Mission control becomes a short list of what is running and what needs you.
 
 Alongside, only where they are missed in daily use: split view, renaming and reordering tabs, several windows, search across tabs, one
 sign-in shared by tabs on a server, a better import of `~/.ssh/config`, and settings in a file you can read.

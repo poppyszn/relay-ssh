@@ -156,6 +156,28 @@ func (c *core) assist(kind string, body json.RawMessage) (any, error) {
 		}
 		return out, nil
 	}
+	if kind == "assist-effect" { // what a command will do, in words, for someone who decides about it
+		var in struct {
+			Command string `json:"command"`
+			Folder  string `json:"folder"` // where an agent works; empty: where the tab is
+			Tab     string `json:"tab"`
+			Remote  bool   `json:"remote"`
+		}
+		if err := json.Unmarshal(body, &in); err != nil {
+			return nil, err
+		}
+		at := approve.Where{Home: c.home, Local: !in.Remote, Dir: in.Folder}
+		if at.Local && at.Dir == "" {
+			front, err := c.terms.Front(in.Tab)
+			if err != nil {
+				return nil, err
+			}
+			front.Procs = c.known(front.Procs)
+			where, _ := place(front, false)
+			at.Local, at.Dir = where == "mac", term.Folder(front.Group)
+		}
+		return approve.Effects(in.Command, at), nil
+	}
 	var in struct {
 		Tab     string `json:"tab"`
 		Remote  bool   `json:"remote"` // the page knows it opened a connection, or that ssh runs in the tab

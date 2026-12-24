@@ -3,8 +3,10 @@
   // key press. A key that was already on its way when the question came answers nothing.
   import { untrack } from "svelte";
   import { rise } from "../motion";
+  import type { Session } from "../session/session.svelte";
   import type { Ask } from "./assist.svelte";
-  let { ask: a, take }: { ask: Ask; take: boolean } = $props();
+  import Effect from "./Effect.svelte";
+  let { ask: a, take, session }: { ask: Ask; take: boolean; session?: Session } = $props();
 
   const born = performance.now();
   let editing = $state(false), text = $state(untrack(() => a.command ?? "")), hint = $state(""), card: HTMLElement;
@@ -27,6 +29,7 @@
 <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
 <div class="card" role="alertdialog" aria-label={`Needs approval: ${a.why}`} tabindex="0" bind:this={card} {onkeydown} {@attach rise}>
   <div class="why" class:warn={a.warn}><svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true"><circle cx="6" cy="6" r="5" /><path d="M6 3.2v3.4M6 8.4v.4" stroke-linecap="round" /></svg>Needs approval · {a.why}</div>
+  {#if a.command && session}<Effect {session} command={text} production={a.warn} />{/if}
   <div class="ui">{a.where}</div>
   {#if a.about}<p>{a.about}</p>{/if}
   {#if editing}<textarea bind:value={text} rows={Math.min(8, text.split("\n").length + 1)} spellcheck="false" aria-label="Command" {@attach (el) => { el.focus(); el.setSelectionRange(el.value.length, el.value.length); }}></textarea>

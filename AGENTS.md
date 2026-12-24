@@ -92,7 +92,7 @@ Also:
 
 ## Where things are
 
-- `internal/term`: PTY sessions, the guarded loopback socket, the shell markers. `internal/config`, `paths`,
+- `internal/engine`, `cmd/relay-engine`: the program that keeps terminals running without the window. `internal/term`: PTY sessions, the guarded loopback socket, the shell markers. `internal/config`, `paths`,
   `sshconfig`: saved connections and the ssh config generated from them. `internal/connections`: changing and
   importing them. `internal/vault`: the encrypted file and what each entry may be used for.
   `internal/backup`: the backup file, and which keys to write when restoring one. `internal/fsutil`: atomic file writes.
@@ -102,7 +102,8 @@ Also:
   `recorder.ts` and `harvest.ts` turn finished output into page records. `app/web/src/views`: tables, logs, JSON,
   YAML, Markdown, Terraform, and the deterministic reading engine (`read/`, `blocks/`, `detect.ts`, `show.svelte.ts`). `app/web/src/actions`: row actions from extensions. `app/web/src/agent`: Claude Code as a
   conversation, from its hooks (`internal/term/agent.go`), and Antigravity, over its protocol (`acp.ts`, `internal/term/line.go`). `internal/assist` and `app/web/src/assist`: the sidebar's
-  assistant and its tools, with Claude Code or Antigravity (`agy.go`); `internal/approve` decides which of its commands run without asking. `app/web/src/reid`: Reid, the companion in the bar at the bottom (`frames.ts` comes from the design; `reid.ts` decides what he does). `app/web/src/ui`: everything around it;
+  assistant and its tools, with Claude Code or Antigravity (`agy.go`); `internal/approve` decides which of its commands run without asking (`approve.go`), and says what a command will do (`effect.go`), which decides nothing. `app/web/src/reid`: Reid, the companion in the bar at the bottom (`frames.ts` comes from the design; `reid.ts` decides what he does). `app/web/src/ui`: everything around it;
   `motion.ts` is how it comes and goes.
-- `make app` builds `build/Relay.app`, and `make run` opens it. The version is in `app/macos/Info.plist`. There are no releases
+- `make app` builds `build/Relay.app`, and `make run` opens it. `make next` builds Relay Next, which runs beside it with a copy of
+  its data. The version is in `app/macos/Info.plist`. There are no releases
   yet: a build is `make check`, the full `make checks`, then `make app` (signed ad hoc).

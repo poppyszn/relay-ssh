@@ -116,7 +116,7 @@
     {#if s.pending}
       {@const pending = s.pending}
       <div class="panel float" role="presentation">
-        {#key pending}<ActionCard {pending} answer={(yes, command) => s.answerAction(yes, command)} take={active && !app.covered} />{/key}
+        {#key pending}<ActionCard session={s} {pending} answer={(yes, command) => s.answerAction(yes, command)} take={active && !app.covered} />{/key}
       </div>
     {/if}
 

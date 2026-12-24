@@ -116,7 +116,7 @@
           <div class="row"><button class="b primary" onclick={() => void c.runFix(fix)}>Run fix</button></div>
         </div>
       {/if}
-      {#if c.ask}{#key c.ask}<ApproveCard ask={c.ask} take={!app.covered} />{/key}
+      {#if c.ask}{#key c.ask}<ApproveCard session={c.askTab} ask={c.ask} take={!app.covered} />{/key}
       {:else if c.running}
         <div class="going" {@attach fade}><div class="head">Running on {p?.place === "mac" ? "this Mac" : c.name} · {elapsed(Math.max(0, now - c.running.since))}</div><code>{c.running.command}</code><div class="ui">{c.running.how[0].toUpperCase() + c.running.how.slice(1)}</div></div>
       {:else if quiet}<Thinking of={c.agent} />{/if}

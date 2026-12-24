@@ -76,6 +76,7 @@ A view is a separate unit: `detect(sample) -> confidence` and `render(record)`. 
 | Markdown | A `.md` file printed whole (`cat`, `curl`, `git show x:README.md`), answers from `claude -p` and similar | Headings that fold, search, follow a link, copy a code block |
 | Terraform | `terraform` / `tofu` plans, applies and `output` | Summary with destroy/replace first, forces-replacement callouts, folded changed attributes, filter, output table |
 
+A long document is drawn only near the screen, like the other views: all of it on the page slowed down whatever was printed next.
 Markdown found anywhere else is only offered. Its HTML is reduced to text, pictures to their description, and nothing
 is loaded. Only web and mail links open, and only on a click. Above 300,000 characters the original stays.
 YAML is only detected when the command or file name says so, because most plain text is valid YAML.
@@ -125,10 +126,16 @@ runs under the same approval rules as any assistant command. A new command clear
 
 ### Mission control
 
-`⌥⌘M` opens Mission control: every conversation agent and sidebar assistant across tabs in one place, grouped by
-waiting, working and ready. Each row names its tab, what it is doing or asking, what it changed (edited files with
-`+`/`−` counts, or the assistant's recent actions), and lets a pending question be answered there. Strict production
-questions open in the assistant instead, so the longer key press stays with its own card.
+`⌥⌘M` opens a short list: first what needs you, then what is running, in every tab, and under it what happened lately. A row
+opens its tab. Nothing is answered here: the whole question is in its tab. Reid's menu in the Mac's menu bar shows the same list.
+
+### Where it runs
+
+- Terminals belong to `relay-engine`, a program of its own, so they outlive the window, a crash and an update. It listens on a
+  socket in Relay's folder that only the same user can reach; any program of that user can. What was printed is kept in memory
+  only, never on disk. It ends when it has no terminals left. After a restart of the Mac, tabs, folders and connections come
+  back, and no command is run again.
+- `make next` builds Relay Next, which runs beside Relay with a copy of its data and never writes to `~/.ssh/config`.
 
 ## 3. Connections
 
@@ -339,6 +346,20 @@ Anything not on the list asks.
   machine only while the tab's own shell waits for a command. Anything else, such as a shell in a container, is
   "unclear" and also needs ⌘⇧↵.
 - If the tab has gone somewhere else while a question was open, it is asked again.
+
+### What it will do
+
+Every question about a command says in words what the command will do, before anyone says yes: "Deletes build and everything in
+it: 214 files, 38 MB", "Deletes every row in orders, in the database shop, on db1". The sidebar, the actions on a row and the
+agents' own questions share it (`internal/approve/effect.go`, `Effect.svelte`). If it can't be taken back, Reid asks it too:
+"This deletes … Allow?"
+
+- It is read from the command alone, never from output. It counts files only on this Mac, for at most 0.15 seconds, and only
+  before anything else in the line has changed the disk.
+- It decides nothing. Which commands run without asking is still the approval rules' decision.
+- What Relay can't read ahead (a substitution, a script, a tool it doesn't know) it says it can't. A wrong sentence is worse
+  than none: when in doubt, a rule here says "unknown".
+- How many rows a statement changes isn't known yet: that takes a question to the database, and comes with Postgres.
 
 ## 7. Testing
 

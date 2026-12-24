@@ -1,5 +1,6 @@
 // Reid at work: plays his frames, follows the tabs, the assistant and the vault, and says a line now and then.
 import { app, label } from "../app.svelte";
+import { gate } from "../assist/foretell.svelte";
 import { still } from "../motion";
 import type { Rec } from "../session/recorder";
 import type { Session } from "../session/session.svelte";
@@ -36,6 +37,7 @@ class Reid {
   private phases = new WeakMap<Session, string>();
   private unlocked = false;
   private beat = 0;
+  private asked = ""; // what he asks about, until it is decided
 
   get svg() { return frames[this.pose][this.frame] ?? frames.rest[0]; }
 
@@ -91,7 +93,7 @@ class Reid {
   /** Shows a line, unless one was shown in the last 30 s or a full-screen program is in front. */
   say(text: string, act?: () => void, by?: string) {
     const now = Date.now();
-    if (!settings.reidSay || app.current?.full || (!by && now - this.said < GAP)) return;
+    if (this.asked || !settings.reidSay || app.current?.full || (!by && now - this.said < GAP)) return;
     clearTimeout(this.fadeTimer);
     this.said = now;
     this.line = { text, by, act, until: now + (by ? 10_000 : 6000) };
@@ -123,6 +125,13 @@ class Reid {
   /** Works out what Reid should be doing. */
   private look(again = false) {
     const now = Date.now();
+    if (gate.text !== this.asked) {
+      this.asked = gate.text;
+      clearTimeout(this.fadeTimer);
+      // This is worth saying at any time, and it stays for as long as the question does.
+      if (this.asked && settings.reidSay) this.line = { text: this.asked, until: Infinity };
+      else if (this.line?.until === Infinity) this.dismissLine();
+    }
     if (this.line && now > this.line.until && !this.hovering) this.dismissLine();
     for (const s of app.tabs) {
       if (s.printedAt > this.active) this.active = s.printedAt;
@@ -157,7 +166,7 @@ class Reid {
     }
 
     const pose = choose({
-      needs: app.tabs.some((s) => !!s.asking || !!s.card || !!s.talk?.asks.length) || !!app.sideChat?.ask,
+      needs: app.tabs.some((s) => !!s.asking || !!s.card || !!s.pending || !!s.talk?.asks.length) || !!app.sideChat?.ask,
       thinking: !!app.sideChat?.working || app.tabs.some((s) => s.talk?.state === "working" && !s.talk.asks.length),
       connecting: app.tabs.some((s) => s.phase === "connecting"),
       running: front?.command && front.since ? now - front.since : 0,

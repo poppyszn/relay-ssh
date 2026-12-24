@@ -88,7 +88,7 @@ func (c *core) handle(kind string, body json.RawMessage) (any, error) {
 		return c.prompts(kind, body)
 	case "backup", "backup-choose", "backup-make", "restore-choose", "restore-open", "restore-do", "restore-close", "trust":
 		return c.backups(kind, body)
-	case "assist-send", "assist-stop", "assist-answer", "assist-check", "assist-found", "assist-models":
+	case "assist-send", "assist-stop", "assist-answer", "assist-check", "assist-effect", "assist-found", "assist-models":
 		return c.assist(kind, body)
 	case "extensions":
 		return ext.Builtins()

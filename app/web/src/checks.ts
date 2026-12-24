@@ -1598,26 +1598,29 @@ EOF`);
   async missions() {
     const s = await fresh();
     const until = async (what: string, ok: () => unknown, ms = 8000) => { for (const end = Date.now() + ms; !ok(); await sleep(25)) must(Date.now() < end, `never: ${what}`); };
+    await exec(s, "mkdir -p /tmp/relay-x && touch /tmp/relay-x/a");
     s.send("sleep 30\r");
     await until("running", () => s.running);
     s.hear({ tab: s.tab, event: { hook_event_name: "SessionStart", cwd: "/tmp" } });
     s.hear({ tab: s.tab, event: { hook_event_name: "UserPromptSubmit", prompt: "fix" } });
     s.hear({ tab: s.tab, event: { hook_event_name: "PreToolUse", tool_name: "Edit", tool_input: { file_path: "/tmp/a.txt", old_string: "one", new_string: "two" }, tool_use_id: "t1" } });
     s.hear({ tab: s.tab, event: { hook_event_name: "PostToolUse", tool_name: "Edit", tool_input: { file_path: "/tmp/a.txt", old_string: "one", new_string: "two" }, tool_use_id: "t1", tool_response: { structuredPatch: [{ newStart: 1, lines: ["-one", "+two"] }] } } });
-    s.hear({ tab: s.tab, event: { hook_event_name: "PermissionRequest", tool_name: "Bash", tool_input: { command: "rm -rf /tmp/x" }, tool_use_id: "t2" }, id: "q1" });
+    s.hear({ tab: s.tab, event: { hook_event_name: "PermissionRequest", tool_name: "Bash", tool_input: { command: "rm -rf /tmp/relay-x" }, tool_use_id: "t2" }, id: "q1" });
     await until("question", () => s.talk?.asks.length === 1);
     app.do("missions");
     await until("mission control", () => !!document.querySelector(".veil .box")?.textContent?.includes("Mission control"));
     const box = () => document.querySelector<HTMLElement>(".veil .box")!;
     const shown = box().textContent ?? "";
-    must(/Claude Code/.test(shown) && /Waiting/.test(shown) && /rm -rf \/tmp\/x/.test(shown) && /a\.txt/.test(shown) && /\+1/.test(shown) && /−1/.test(shown), `missions: ${shown}`);
-    const yes = [...box().querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent!.trim() === "Yes")!;
-    must(yes, "no answer button in mission control");
-    yes.click();
-    await until("answered", () => !s.talk?.asks.length);
-    box().dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+    must(/Needs you/.test(shown) && /rm -rf \/tmp\/relay-x/.test(shown) && !/Yes/.test(shown), `missions: ${shown}`);
+    box().querySelector<HTMLButtonElement>(".now button")!.click();
     await sleep(250);
     must(!app.overlay && !document.querySelector(".veil .box:not([data-leaving])"), `mission control didn't close: ${app.overlay}`);
+    // The question says what the command will do, and Reid asks the same.
+    await until("the effect", () => /Deletes \/tmp\/relay-x/.test(document.querySelector(".ask")?.textContent ?? ""));
+    if (settings.reidSay && settings.reid) await until("Reid at the gate", () => /^This deletes \/tmp\/relay-x.*Allow\?$/.test(reid.line?.text ?? ""));
+    s.decide(s.talk!.asks[0].id, { behavior: "deny", message: "no" });
+    await until("answered", () => !s.talk?.asks.length);
+    await until("Reid is quiet again", () => !reid.line || reid.line.fading);
     s.send("\x03"); await sleep(150);
     return "missions";
   },

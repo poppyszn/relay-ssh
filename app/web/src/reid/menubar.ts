@@ -1,6 +1,8 @@
 // Reid in the Mac's menu bar: a still picture of how things are, and the list behind it.
+import type { AgentId } from "../agent/agents";
 import { app, label } from "../app.svelte";
 import { ask } from "../control";
+import type { Session } from "../session/session.svelte";
 import { settings } from "../settings.svelte";
 import { frames } from "./frames";
 
@@ -29,18 +31,31 @@ async function icon(mood: Mood): Promise<string> {
 }
 
 /** What is going on, in words for the menu. */
-export function status(): { mood: Mood; label: string; rows: { tab: string; text: string }[] } {
-  const rows: { tab: string; text: string }[] = [];
-  let needs = 0;
+export interface Doing { tab: Session; name: string; state: "needs" | "working" | "failed" | "finished"; what: string; agent?: AgentId }
+
+/** What needs you, then what is running, then what ended out of sight. Mission control and the menu show the same. */
+export function doing(): Doing[] {
+  const first: Doing[] = [], rest: Doing[] = [], chat = app.sideChat;
   for (const s of app.tabs) {
-    const l = label(s, false), wants = !!s.asking || !!s.card?.open || !!s.talk?.asks.length || !!s.talk?.elsewhere || (!!app.sideChat?.ask && app.sideChat.askTab === s);
-    const working = s.talk ? s.talk.state === "working" : app.busy.includes(s);
-    if (wants) { needs++; rows.unshift({ tab: String(s.id), text: `${l.name}: needs you` }); }
-    else if (working) rows.push({ tab: String(s.id), text: s.talk ? `${l.name}: working` : `${l.name}: ${s.command.trim().split("\n")[0].slice(0, 60)}` });
-    else if (s.unseen) rows.push({ tab: String(s.id), text: `${l.name}: ${s.unseen === "failed" ? "failed" : "finished"}` });
+    const { name } = label(s, false), t = s.talk, ask = t?.asks[0], agent = t?.agent, mine = chat?.ask && chat.askTab === s ? chat.ask : undefined;
+    const line = (c: unknown) => String(c ?? "").trim().split("\n")[0].slice(0, 200);
+    if (ask) first.push({ tab: s, name, state: "needs", agent, what: line(ask.input.command ?? ask.input.file_path) || "Has a question" });
+    else if (t?.elsewhere) first.push({ tab: s, name, state: "needs", agent, what: t.elsewhere });
+    else if (mine) first.push({ tab: s, name, state: "needs", agent: chat!.agent, what: line(mine.command) || mine.why });
+    else if (s.pending) first.push({ tab: s, name, state: "needs", what: line(s.pending.command) });
+    else if (s.asking || s.card?.open) first.push({ tab: s, name, state: "needs", what: "Waits for a password" });
+    else if (t) { if (t.state === "working") rest.push({ tab: s, name, state: "working", agent, what: "Working" }); }
+    else if (app.busy.includes(s)) rest.push({ tab: s, name, state: "working", what: line(s.command) });
+    else if (s.unseen) rest.push({ tab: s, name, state: s.unseen === "failed" ? "failed" : "finished", what: "" });
   }
-  const busy = rows.length - needs;
-  return { mood: needs ? "needs" : busy ? "busy" : "rest", label: needs ? "needs you" : "", rows: rows.slice(0, 20) };
+  return [...first, ...rest];
+}
+
+/** The same in words for the menu. */
+export function status(): { mood: Mood; label: string; rows: { tab: string; text: string }[] } {
+  const all = doing(), has = (s: Doing["state"]) => all.some((d) => d.state === s);
+  const says = (d: Doing) => d.state === "needs" ? "needs you" : d.state === "working" ? (d.agent ? "working" : d.what.slice(0, 60)) : d.state;
+  return { mood: has("needs") ? "needs" : all.length ? "busy" : "rest", label: has("needs") ? "needs you" : "", rows: all.slice(0, 20).map((d) => ({ tab: String(d.tab.id), text: `${d.name}: ${says(d)}` })) };
 }
 
 let last = "", timer = 0;

@@ -3,6 +3,7 @@
   // screen. Nothing is chosen by a key that was already on its way when the question came.
   import { untrack } from "svelte";
   import { app } from "../app.svelte";
+  import Effect from "../assist/Effect.svelte";
   import { rise } from "../motion";
   import type { Session } from "../session/session.svelte";
   import type { Frame } from "../views/Rows.svelte";
@@ -63,7 +64,7 @@
 <div {@attach rise} class="ask" role="dialog" aria-label={title}>
   <div class="title">{title}{#if left}<span> · {left} more after this</span>{/if}</div>
   {#if q}<p>{q.question}</p>{/if}
-  {#if a.name === "Bash"}<pre>{a.input.command}</pre>{#if a.input.description}<p class="ui">{a.input.description}</p>{/if}{/if}
+  {#if a.name === "Bash"}<Effect session={s} command={String(a.input.command ?? "")} folder={cwd} production={!!s.conn?.production} /><pre>{a.input.command}</pre>{#if a.input.description}<p class="ui">{a.input.description}</p>{/if}{/if}
   {#if change.length}<div class="tall"><Diff lines={change} /></div>{/if}
   {#if plan}<MarkdownView doc={plan} source={String(a.input.plan).split("\n")} {frame} leave={() => {}} />{/if}
   {#if rest}<pre>{rest}</pre>{/if}
