@@ -2,30 +2,26 @@
   import { onMount, untrack } from "svelte";
   import Mark from "../agent/Mark.svelte";
   import { actions, app } from "../app.svelte";
-  import { moment, nth, weekdays, type Plan } from "../backup";
   import { ask } from "../control";
   import { plural } from "../format";
   import { pressed, reserved } from "../keys";
-  import { enter, fade, sheet, still } from "../motion";
+  import { enter, sheet, still } from "../motion";
   import { change, fonts, helpers, settings, within } from "../settings.svelte";
   import { holder, keysOf, setKeys, usual } from "../shortcuts.svelte";
   import { agents } from "../agent/agents";
   import { here, look, usable } from "../assist/found.svelte";
   import ModelPick from "../assist/ModelPick.svelte";
-  import { vault, words } from "../vault.svelte";
+  import { vault } from "../vault.svelte";
   import { names, type ViewKind } from "../views/detect";
   import { frames } from "../reid/frames";
 
   const pages = ["Appearance", "Terminal", "Views", "Connections", "Vault", "Assistant", "Backups", "Shortcuts", "About"];
   interface About { version: string; commit: string; shell: string; shells: string[] }
-  let about: About | undefined = $state(), plan: Plan | undefined = $state(), problem = $state("");
+  let about: About | undefined = $state();
   let body: HTMLElement, tabs: HTMLElement;
   void ask<About>("about").then((a) => { about = a; });
   void vault.load();
   $effect(() => { if (app.settings === "Assistant" && untrack(() => !here.agents)) void look(false); });
-  const heard = (p: Promise<Plan>) => p.then((got) => { plan = got; problem = ""; }, (e) => { problem = words(e); });
-  $effect(() => { if (!app.planning) void heard(ask<Plan>("schedule", {})); });
-  const plans = (more: Partial<Plan>) => heard(ask<Plan>("schedule-set", { ...plan!, ...more }));
   // Another page comes from the side its name is on.
   let was = -1;
   const turn = (el: HTMLElement) => untrack(() => { const at = pages.indexOf(app.settings); if (was >= 0 && at !== was) enter(el, at > was ? 20 : -20); was = at; });
@@ -190,33 +186,7 @@
         <div class="row"><h3>Claude Code in a tab</h3><div>{@render tick(!settings.hidden.agent, "Show it as a conversation", (on) => set("hidden", { ...settings.hidden, agent: !on }))}<small>From the next tab. {keysOf("view")} always shows its own screen.</small></div></div>
         <div class="row"><h3>Antigravity in a tab</h3><div>{@render choice("agy", [["", "Ask the next time"], ["relay", "Show it as a conversation"], ["own", "Use its own screen"]])}<small>When you run <code>agy</code> by itself. The conversation has no original screen to switch to.</small></div></div>
       {:else if app.settings === "Backups"}
-        {#if problem}<p class="bad" role="alert">{problem}</p>{/if}
-        {#if plan}
-          {@const p = plan}
-          {@const part = (name: string) => (on: boolean) => void plans({ skip: on ? p.skip.filter((x) => x !== name) : [...p.skip, name] })}
-          <div class="row"><h3>What to back up</h3><div>
-            {@render tick(!p.skip.includes("connections"), "Connections, with their settings and port forwards", part("connections"))}
-            {@render tick(!p.skip.includes("keys"), "SSH keys Relay manages", part("keys"))}
-            {@render tick(!p.skip.includes("vault"), "The vault, still locked with its master password", part("vault"))}
-            {@render tick(!p.skip.includes("settings"), "Settings and shortcuts", part("settings"))}
-            <small>{p.skip.includes("keys") && !p.skip.includes("connections") ? "Without the keys, connections that use them won't sign in on another Mac until you copy the keys yourself." : "Keys that stay in their own files are never included. A backup made by hand starts with the same choice."}</small></div></div>
-          <div class="row"><h3>Schedule</h3><div>
-            {@render tick(p.on, "Back up automatically", (on) => { if (on) app.planning = p; else void heard(ask<Plan>("schedule-off", {})); })}
-            {#if p.on}<div class="line" {@attach fade}>
-              <select class="s" value={p.every} aria-label="How often" onchange={(e) => void plans({ every: e.currentTarget.value as Plan["every"], day: 1 })}><option value="day">Every day</option><option value="week">Every week</option><option value="month">Every month</option></select>
-              {#if p.every === "week"}<span>on</span><select class="s" value={p.day} aria-label="Day of the week" onchange={(e) => void plans({ day: +e.currentTarget.value })}>{#each [1, 2, 3, 4, 5, 6, 0] as d (d)}<option value={d}>{weekdays[d]}</option>{/each}</select>
-              {:else if p.every === "month"}<span>on</span><select class="s" value={p.day} aria-label="Day of the month" onchange={(e) => void plans({ day: +e.currentTarget.value })}>{#each { length: 28 }, d (d)}<option value={d + 1}>{nth(d + 1)}</option>{/each}</select>{/if}
-              <span>at</span><input class="n time" type="time" value={p.at} aria-label="Time" onchange={(e) => { if (e.currentTarget.value) void plans({ at: e.currentTarget.value }); else e.currentTarget.value = p.at; }} />
-            </div>
-            <small>Next one {moment(p.next)}{p.last ? ` · last one ${moment(p.last)}` : ""}. If Relay is closed then, it makes the backup when you next open it.</small>
-            {:else}<small>Every day, week or month while Relay is open. You choose the time once it is on.</small>{/if}</div></div>
-          {#if p.on}<div class="row" {@attach fade}><h3>Keep</h3><div>
-            <select value={p.keep} aria-label="How many to keep" onchange={(e) => void plans({ keep: +e.currentTarget.value })}><option value={0}>All of them</option>{#each [...new Set([5, 10, 30, ...(p.keep ? [p.keep] : [])])].sort((a, b) => a - b) as n (n)}<option value={n}>The last {n}</option>{/each}</select>
-            <small>{p.keep ? "Older ones are deleted after the next backup. Only the ones this schedule made are, never yours." : "Relay never deletes a backup."}</small></div></div>{/if}
-          <div class="row"><h3>Folder</h3><div><div class="line"><code class="dir">{p.dir}</code><button class="b" onclick={() => void heard(ask<Plan>("schedule-dir", {}))}>Choose…</button></div><small>For automatic backups. A synced folder such as iCloud Drive also keeps them off this Mac.</small></div></div>
-          {#if p.on}<div class="row" {@attach fade}><h3>Passphrase</h3><div><div class="line"><button class="b" onclick={() => (app.planning = p)}>Change passphrase…</button></div><small>It isn't kept on this Mac. You need it only to restore.</small></div></div>{/if}
-        {/if}
-        <div class="row"><h3>By hand</h3><div><div class="line"><button class="b" onclick={() => app.do("backup")}>Back up now…</button><button class="b" onclick={() => app.do("restore")}>Restore…</button></div></div></div>
+        <div class="row"><h3>One encrypted file</h3><div><div class="line"><button class="b" onclick={() => app.do("backup")}>Back up now…</button><button class="b" onclick={() => app.do("restore")}>Restore…</button></div><small>Connections, SSH keys Relay manages, the vault and settings. You choose what goes in, and a passphrase that Relay doesn't keep.</small></div></div>
       {:else if app.settings === "Shortcuts"}
         <div class="line find"><input bind:value={text} aria-label="Search shortcuts" placeholder="Search shortcuts" spellcheck="false" autocomplete="off" /><button class="b" disabled={!Object.keys(settings.keys).length} onclick={() => { set("keys", {}); stop(); }}>Reset all</button></div>
         <p class="ui" role="status">{#if refused}<span class="bad">{refused}</span> {/if}{recording ? "Press the new shortcut. Esc keeps the old one, ⌫ leaves it without." : "Click a shortcut to change it. Control keys stay with your shell."}</p>
@@ -266,7 +236,7 @@
   .find input { flex: 1; } ::placeholder { color: var(--muted); }
   .n:focus, .find input:focus, select:focus, .sheet :global(select:focus) { outline: 1px solid var(--accent); }
   select, .sheet :global(select) { width: 280px; max-width: 100%; padding-right: 26px; background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(-45deg, transparent 50%, var(--muted) 50%); background-size: 4px 4px; background-position: right 14px center, right 10px center; background-repeat: no-repeat; }
-  .sheet .s { width: auto; } .agent { display: flex; flex-direction: column; gap: 8px; padding-bottom: 16px; } .agent .on { flex: none; } .agent .b { margin-left: auto; flex: none; } .time { width: auto; text-align: left; } .dir { overflow-wrap: anywhere; min-width: 0; }
+  .agent { display: flex; flex-direction: column; gap: 8px; padding-bottom: 16px; } .agent .on { flex: none; } .agent .b { margin-left: auto; flex: none; } .dir { overflow-wrap: anywhere; min-width: 0; }
   .link { color: var(--muted); font-size: calc(12px * var(--k)); } .link:hover { color: var(--text); text-decoration: underline; text-underline-offset: 3px; }
   .bad { color: var(--err); } .b.bad { border-color: var(--err); } button:disabled { opacity: 0.5; }
   p { margin: 0; }

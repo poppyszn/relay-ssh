@@ -46,8 +46,6 @@ func (c *core) backups(kind string, body json.RawMessage) (any, error) {
 		Settings   bool                          `json:"settings"`
 		Skip       []string                      `json:"skip"`
 		Choices    map[string]connections.Choice `json:"choices"`
-		Master     string                        `json:"master"`
-		Mine       string                        `json:"mine"`
 		ID         string                        `json:"id"`
 		Command    string                        `json:"command"`
 	}
@@ -74,8 +72,6 @@ func (c *core) backups(kind string, body json.RawMessage) (any, error) {
 		return c.short(path), nil
 	case "backup-make":
 		return c.backupMake(in.Passphrase, in.Skip)
-	case "schedule", "schedule-set", "schedule-dir", "schedule-on", "schedule-off":
-		return c.scheduled(kind, body)
 	case "restore-choose":
 		return c.restoreChoose()
 	case "restore-open":
@@ -87,21 +83,12 @@ func (c *core) backups(kind string, body json.RawMessage) (any, error) {
 		defer c.mu.Unlock()
 		c.restoring = nil
 		return nil, nil
-	case "vault-merge":
-		return c.vaultMerge(in.Master, in.Mine)
-	case "vault-merge-drop":
-		return nil, os.Remove(c.waiting())
 	case "trust":
 		c.mu.Lock()
 		defer c.mu.Unlock()
 		return nil, c.book.Trust(in.ID, in.Command)
 	}
 	return nil, errors.New("unknown request")
-}
-
-// waiting is a vault from a backup that hasn't been merged yet, still locked.
-func (c *core) waiting() string {
-	return filepath.Join(filepath.Dir(c.book.Paths.StoreFile), "vault-from-backup.age")
 }
 
 func isLinked(key string) bool { return strings.HasPrefix(key, "/") || strings.HasPrefix(key, "~") }
@@ -141,10 +128,6 @@ func freeName(dir, start string, day time.Time) string {
 func (c *core) backupContents() (any, error) {
 	v := c.vault.Status()
 	entries, _ := c.vault.List()
-	skip := []string{}
-	if s, err := c.schedule(); err == nil { // the dialog starts with the same choice
-		skip = append(skip, s.Skip...)
-	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	s, err := c.book.Load()
@@ -177,7 +160,7 @@ func (c *core) backupContents() (any, error) {
 	_, noSettings := os.Stat(c.settingsFile())
 	return map[string]any{
 		"connections": len(s.Profiles), "folders": folders(s), "keys": names, "linked": linked,
-		"vault": v.Exists, "locked": !v.Unlocked, "entries": len(entries), "path": c.short(c.backupTo), "skip": skip,
+		"vault": v.Exists, "locked": !v.Unlocked, "entries": len(entries), "path": c.short(c.backupTo),
 		"settings": noSettings == nil,
 	}, nil
 }
@@ -347,7 +330,7 @@ func (c *core) restoreDo(choices map[string]connections.Choice, withVault, withS
 	out := struct {
 		connections.Result
 		Keys    []string `json:"keys"`
-		Vault   string   `json:"vault"` // "", skipped, placed (there was none), waiting (to be merged), or failed
+		Vault   string   `json:"vault"` // "", skipped, placed, kept (the one that is here stays), or failed
 		Entries int      `json:"entries"`
 		Problem string   `json:"problem"`
 
@@ -365,7 +348,7 @@ func (c *core) restoreDo(choices map[string]connections.Choice, withVault, withS
 	}
 	out.Vault = "placed"
 	if err = c.vault.Adopt(set.Vault); errors.Is(err, vault.ErrExists) {
-		out.Vault, err = "waiting", fsutil.WriteFile(c.waiting(), set.Vault, 0o600)
+		out.Vault, err = "kept", nil // two vaults are never mixed, and this one is never replaced
 	}
 	if err != nil {
 		out.Vault, out.Problem = "failed", err.Error()
@@ -414,30 +397,4 @@ func (c *core) restoreBook(set backup.Set, choices map[string]connections.Choice
 	slices.Sort(keys)
 	res, err = c.book.Restore(set.Store, names, choices, from)
 	return res, keys, err
-}
-
-// vaultMerge takes in the waiting vault. Mine is this vault's own master password, if it is locked and
-// differs from the other one's.
-func (c *core) vaultMerge(master, mine string) (any, error) {
-	data, err := os.ReadFile(c.waiting())
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil, errors.New("there is no vault waiting to be merged")
-	} else if err != nil {
-		return nil, err
-	}
-	if !c.vault.Status().Unlocked {
-		if mine == "" {
-			mine = master
-		}
-		if err := c.vault.Unlock(mine); err != nil {
-			return nil, fmt.Errorf("your own vault stayed locked: %w", err)
-		}
-	}
-	added, same, err := c.vault.Merge(data, master)
-	if errors.Is(err, vault.ErrIncorrect) {
-		return nil, errors.New("that isn't the master password of the vault in the backup")
-	} else if err != nil {
-		return nil, err
-	}
-	return map[string]int{"added": added, "same": same}, os.Remove(c.waiting())
 }

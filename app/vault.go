@@ -3,7 +3,6 @@ package main
 import (
 	"encoding/json"
 	"errors"
-	"os"
 	"path/filepath"
 	"slices"
 
@@ -79,12 +78,10 @@ func (c *core) secrets(kind string, body json.RawMessage) (any, error) {
 	switch kind {
 	case "vault":
 		entries, _ := c.vault.List() // none while locked
-		_, none := os.Stat(c.waiting())
 		return struct {
 			vault.Status
-			Waiting bool          `json:"waiting"` // one from a backup hasn't been merged
 			Entries []vault.Entry `json:"entries"`
-		}{c.vault.Status(), none == nil, append([]vault.Entry{}, entries...)}, nil
+		}{c.vault.Status(), append([]vault.Entry{}, entries...)}, nil
 	case "vault-create":
 		return nil, c.vault.Create(in.Master)
 	case "vault-unlock":

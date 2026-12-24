@@ -17,7 +17,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -146,66 +145,6 @@ func (v *Vault) File() ([]byte, error) {
 		return nil, nil
 	}
 	return data, err
-}
-
-// Merge adds the entries of another vault's file, opened with its own master password. Nothing that is
-// here changes: an entry that is here with another secret comes in beside it, under its own name.
-func (v *Vault) Merge(data []byte, master string) (added, same int, err error) {
-	v.mu.Lock()
-	defer v.mu.Unlock()
-	if v.master == nil {
-		return 0, 0, ErrLocked
-	}
-	plain, err := decrypt(master, data)
-	if err != nil {
-		return 0, 0, err
-	}
-	theirs, _, err := v.parse(plain)
-	if err != nil {
-		return 0, 0, err
-	}
-	had, next := v.entries, slices.Clone(v.entries)
-	for _, t := range theirs {
-		is := func(x *stored) bool {
-			return bytes.Equal(x.secret, t.secret) && (x.ID == t.ID || x.Name == t.Name && reflect.DeepEqual(x.Uses, t.Uses))
-		}
-		e, bad := t.Entry.clean()
-		if slices.ContainsFunc(had, is) {
-			same++
-			wipe(t.secret)
-			continue
-		}
-		if bad != nil { // an old form can hold a host Relay wouldn't take today; the secret still counts
-			e.Uses = []Use{}
-			e, bad = e.clean()
-		}
-		if bad != nil || !validSecret(string(t.secret)) {
-			err = fmt.Errorf("%w: %q can't be used", ErrCorrupt, t.Name)
-			break
-		}
-		if slices.ContainsFunc(next, func(x *stored) bool { return x.ID == e.ID }) || e.ID == "" {
-			e.ID = newID()
-		}
-		if slices.ContainsFunc(had, func(x *stored) bool { return x.Name == e.Name }) {
-			e.Name += " (restored)"
-		}
-		next = append(next, &stored{e, t.secret})
-		added++
-	}
-	if err == nil && added > 0 {
-		v.entries = next
-		if err = v.save(); err != nil {
-			v.entries = had
-		}
-	}
-	if err != nil {
-		for _, t := range theirs {
-			wipe(t.secret)
-		}
-		return 0, 0, err
-	}
-	v.touch()
-	return added, same, nil
 }
 
 func (v *Vault) Unlock(master string) error {

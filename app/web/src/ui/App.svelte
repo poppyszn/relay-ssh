@@ -5,8 +5,6 @@
   import { elapsed, plural } from "../format";
   import { fontFamily, isLight, settings } from "../settings.svelte";
   import Backup from "./Backup.svelte";
-  import MergeVault from "./MergeVault.svelte";
-  import Schedule from "./Schedule.svelte";
   import Restore from "./Restore.svelte";
   import Dialog from "./Dialog.svelte";
   import Import from "./Import.svelte";
@@ -43,7 +41,7 @@
   $effect(() => { if (app.settled) app.write(app.layout); });
   void vault.load();
   app.tellGo();
-  let reset = $state(""), merge: MergeVault | undefined = $state();
+  let reset = $state("");
   $effect(() => { if (!vault.resetting) reset = ""; });
 </script>
 
@@ -94,16 +92,6 @@
   <Backup />
 {:else if app.restoring}
   <Restore start={app.restoring} />
-{:else if app.merging}
-  <Dialog title="Merge the vault from your backup" action="Merge vault entries" keys="↵" confirm={() => void merge?.go()} close="Later">
-    {#snippet more()}<button class="b" onclick={async () => { await vault.run("vault-merge-drop").catch(() => {}); app.dismiss(); }}>Discard it</button>{/snippet}
-    <div class="steps">
-      <p>Its entries are added to your vault. Nothing in your vault changes. Discarding it leaves the backup file as it is.</p>
-      <MergeVault bind:this={merge} done={(w) => { app.dismiss(); app.current?.say(w); }} />
-    </div>
-  </Dialog>
-{:else if app.planning}
-  <Schedule plan={app.planning} />
 {:else if app.current?.pasted}
   {@const s = app.current}
   <Dialog title={`Paste ${plural(s.pasted.trimEnd().split(/\r\n|\r|\n/).length, "line")}?`} action="Paste" keys="⌘↵" confirm={() => s.paste()}>

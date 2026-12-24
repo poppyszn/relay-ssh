@@ -4,7 +4,9 @@ import (
 	"archive/tar"
 	"bytes"
 	"compress/gzip"
+	"encoding/base64"
 	"errors"
+	"io"
 	"maps"
 	"os"
 	"path/filepath"
@@ -80,6 +82,44 @@ func seal(t *testing.T, data []byte) []byte {
 	_, _ = w.Write(data)
 	_ = w.Close()
 	return buf.Bytes()
+}
+
+// lock lets backups be made without asking for the passphrase, and without keeping it: what is encrypted
+// to Recipient only opens with the key in Sealed, and that only opens with the passphrase.
+type lock struct {
+	Recipient string `json:"recipient"`
+	Sealed    string `json:"sealed"`
+}
+
+func newLock(passphrase string, work int) (lock, error) {
+	key, err := age.GenerateX25519Identity()
+	if err != nil {
+		return lock{}, err
+	}
+	to, err := age.NewScryptRecipient(passphrase)
+	if err != nil {
+		return lock{}, err
+	}
+	to.SetWorkFactor(work)
+	var sealed bytes.Buffer
+	w, err := age.Encrypt(&sealed, to)
+	if err != nil {
+		return lock{}, err
+	}
+	_, err = io.WriteString(w, key.String())
+	if err := errors.Join(err, w.Close()); err != nil {
+		return lock{}, err
+	}
+	return lock{key.Recipient().String(), base64.StdEncoding.EncodeToString(sealed.Bytes())}, nil
+}
+
+// packLocked is Pack with a lock. The same passphrase opens it.
+func packLocked(s Set, l lock) ([]byte, error) {
+	to, err := age.ParseX25519Recipient(l.Recipient)
+	if err != nil {
+		return nil, err
+	}
+	return pack(s, to, lockMark+l.Sealed+"\n")
 }
 
 func TestWhatIsPackedComesBack(t *testing.T) {
@@ -195,14 +235,14 @@ func TestKeysNeverReplaceOthers(t *testing.T) {
 }
 
 func TestALockMakesBackupsWithoutThePassphrase(t *testing.T) {
-	l, err := NewLock(pass, 8)
+	l, err := newLock(pass, 8)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if strings.Contains(l.Recipient+l.Sealed, "AGE-SECRET") {
 		t.Error("the lock gives its key away")
 	}
-	data, err := PackLocked(Set{Store: store(t), Keys: map[string][]byte{"deploy": []byte("PRIVATE KEY")}}, l)
+	data, err := packLocked(Set{Store: store(t), Keys: map[string][]byte{"deploy": []byte("PRIVATE KEY")}}, l)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -215,7 +255,7 @@ func TestALockMakesBackupsWithoutThePassphrase(t *testing.T) {
 	if _, err := Open(data, "something else"); !errors.Is(err, ErrPassphrase) {
 		t.Errorf("wrong passphrase: %v", err)
 	}
-	other, _ := NewLock(pass, 8)
+	other, _ := newLock(pass, 8)
 	_, body, _ := bytes.Cut(data, []byte("\n"))
 	for name, bad := range map[string][]byte{"cut short": data[:len(data)-9], "only the first line": data[:40], "another key": append([]byte(lockMark+other.Sealed+"\n"), body...)} {
 		if _, err := Open(bad, pass); !errors.Is(err, ErrDamaged) {

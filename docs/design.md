@@ -165,7 +165,8 @@ and settings, each of which can be left out. Settings that protect a Mac or say 
 - Keys that are only linked are not included. The screen lists them by name.
 - Restore shows the contents first, then offers Keep both, Replace mine, or Skip for name clashes.
   It validates everything before it writes anything.
-- Old backups still restore.
+- A vault that is already here stays as it is, and the one in the backup is left out. Two are never mixed.
+- Old backups still restore, also the automatic ones an earlier Relay made.
 
 ## 4. Vault
 

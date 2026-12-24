@@ -299,7 +299,8 @@ const all: Record<string, () => Promise<unknown>> = {
     await until("a second try", () => s.ending?.why === "dropped" && s.ending.attempt === 2);
     same((s.ending as { at: number }).at, at, "when it dropped");
     const back = new Promise<void>((r) => { s.onReady = r; });
-    await exec(app.tabs[0], "rm $RELAY_SSH_HOME/down");
+    const rm = await exec(app.tabs[0], "rm $RELAY_SSH_HOME/down");
+    same([rm.exitCode, text(rm)], [0, ""], "letting the server back");
     await back;
     must(!s.offer && s.integrated, "it asked about blocks again");
     must(s.recs.some((r) => r.kind === "command" && text(r) === "over there"), "the earlier output is gone");
@@ -645,13 +646,11 @@ const all: Record<string, () => Promise<unknown>> = {
     const now = (name: string) => app.connections.find((c) => c.name === name)!;
     same([now("b-web").host, now("b-web-restored").host, now("b-gate").host, now("b-tool").restored.slice(0, 6)], ["changed", "b1", "b2", "chosen"], "the connections");
 
-    // The vault in it has its own master password, and mine is locked.
-    await until("both fields", () => document.querySelectorAll(".dialog input[type=password]").length === 2);
-    passwords(master, "another master password"); await sleep(20); press("Enter", {}, document.querySelector(".dialog input")!);
-    await until("the merge", () => /1 entry added to your vault/.test(says()));
+    // There is a vault here already: it stays, and the page says so.
+    must(/You already have a vault here/.test(says()), says());
     press("Escape"); await sleep(50);
     must(!app.covered, "the dialog is still there");
-    same(vault.state.entries.map((e) => e.name), ["kept"], "the entries");
+    must(vault.state.exists && !vault.state.unlocked, "the vault here was changed");
 
     // A command that came from a backup is shown before it runs, and only the first time.
     const tabs = app.tabs.length;
@@ -722,24 +721,9 @@ const all: Record<string, () => Promise<unknown>> = {
       [...row().querySelectorAll("button")].find((b) => b.textContent === "Reset")!.click(); await sleep(30);
       same(settings.keys, {}, "after resetting");
 
-      // A scheduled backup makes its first one while it is being turned on, and holds what was chosen.
-      app.settings = "Backups"; await until("the schedule", () => label("Back up automatically"));
-      const tick = (t: string) => label(t).querySelector("input")!;
-      tick("SSH keys").click(); await until("the note on keys", () => /won't sign in/.test(here(".sheet").textContent!));
-      tick("Back up automatically").click();
-      await until("the passphrase", () => document.activeElement?.matches(".dialog input[type=password]"));
-      must(/your connections, vault and settings/.test(document.querySelector(".dialog")!.textContent!), "it doesn't say what goes in");
-      document.querySelectorAll<HTMLInputElement>(".dialog input[type=password]").forEach((i) => { i.value = "a long backup passphrase"; i.dispatchEvent(new Event("input", { bubbles: true })); });
-      press("Enter", { metaKey: true });
-      await until("the first backup", () => !app.planning && /last one/.test(here(".sheet").textContent!));
-      type("How often", "month"); await until("the days", () => here("[aria-label='Day of the month']"));
-      type("Day of the month", "15"); await until("the 15th", () => /Next one \w+,? 15 /.test(here(".sheet").textContent!));
-      type("How many to keep", "5"); await until("what is deleted", () => /Older ones are deleted/.test(here(".sheet").textContent!));
-      tick("Back up automatically").click(); tick("SSH keys").click();
-      await until("it to be off", () => !/last one/.test(here(".sheet").textContent!));
+      app.settings = "Backups"; await until("both buttons", () => /Back up now/.test(here(".sheet").textContent!) && /Restore/.test(here(".sheet").textContent!));
       press("Escape", {}, here("")); await sleep(50);
       must(!app.settings && !app.covered, "the settings are still there");
-      same(text(await exec(s, "ls $RELAY_SSH_HOME/Documents/'Relay Backups' | wc -l")).trim(), "1", "backups made");
 
       // Several lines are asked about only where they would run at once.
       const paste = (t: string) => { const d = new DataTransfer(); d.setData("text/plain", t); $(".host textarea").dispatchEvent(new ClipboardEvent("paste", { clipboardData: d, bubbles: true, cancelable: true })); };
@@ -1840,7 +1824,7 @@ const launches: Record<string, () => Promise<unknown>> = {
 /** What the tab that was given a command is at, for a check that never ends. */
 const state = () => {
   const s = at as any, b = s?.term?.buffer.active;
-  return s && JSON.stringify({ kept: !!s.kept, phase: s.phase, running: s.running, blocks: s.integrated, past: s.past, ending: s.ending, ws: s.ws?.readyState, front: s === app.current, hidden: document.hidden, screen: b && Array.from({ length: 6 }, (_, i) => b.getLine(b.baseY + b.cursorY - i)?.translateToString(true).slice(0, 80)) });
+  return s && JSON.stringify({ kept: !!s.kept, phase: s.phase, running: s.running, blocks: s.integrated, past: s.past, ending: s.ending, ws: s.ws?.readyState, front: s === app.current, last: s.recs.slice(-1).map((r: Rec) => [r.command, r.exitCode, text(r).slice(0, 200)]), hidden: document.hidden, screen: b && Array.from({ length: 6 }, (_, i) => b.getLine(b.baseY + b.cursorY - i)?.translateToString(true).slice(0, 80)) });
 };
 
 export async function run(which: string) {

@@ -100,9 +100,6 @@ func main() {
 		c.pickBackup = func(dir string) (string, error) {
 			return app.Dialog.OpenFile().SetTitle("Choose a backup").SetDirectory(dir).CanChooseFiles(true).PromptForSingleSelection()
 		}
-		c.pickDir = func(dir string) (string, error) {
-			return app.Dialog.OpenFile().SetTitle("Choose a folder for backups").SetDirectory(dir).CanChooseFiles(false).CanChooseDirectories(true).CanCreateDirectories(true).PromptForSingleSelection()
-		}
 	}
 	for _, away := range []events.ApplicationEventType{events.Common.SystemWillSleep, events.Common.ScreenLocked} {
 		app.Event.OnApplicationEvent(away, func(*application.ApplicationEvent) {
@@ -127,7 +124,6 @@ func main() {
 	c.setKeys = func(keys map[string]string) {
 		application.InvokeSync(func() { app.Menu.Set(menu(app, do, keys)) })
 	}
-	go c.keepBackingUp()
 	w = app.Window.NewWithOptions(application.WebviewWindowOptions{
 		Title: name, URL: page,
 		Width: 1200, Height: 800, MinWidth: 560, MinHeight: 360,

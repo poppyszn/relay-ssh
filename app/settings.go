@@ -4,9 +4,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
-	"fmt"
-	"io/fs"
-	"log"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -14,7 +11,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/poppyszn/relay-ssh/internal/backup"
 	"github.com/poppyszn/relay-ssh/internal/engine"
 	"github.com/poppyszn/relay-ssh/internal/fsutil"
 )
@@ -97,34 +93,9 @@ func (c *core) shells() []string {
 	return out
 }
 
-// --- backups by themselves ---------------------------------------------------------------------------------
-
-// schedule is kept in a file beside the connections. It holds no passphrase and nothing that opens a backup
-// without it. Without a Lock it is off, and the rest is still remembered.
-type schedule struct {
-	backup.Lock
-	Every string    `json:"every"` // day, week or month
-	Day   int       `json:"day"`   // of the week, from Sunday as 0, or of the month, from 1 to 28
-	At    string    `json:"at"`    // 09:00
-	Skip  []string  `json:"skip"`  // what stays out, of parts
-	Dir   string    `json:"dir"`   // "" is the usual folder
-	Keep  int       `json:"keep"`  // how many of Made stay; 0 is all
-	Made  []string  `json:"made"`  // what the schedule made, oldest first. Nothing else is ever deleted
-	Last  time.Time `json:"last"`
-}
+// --- backups ---------------------------------------------------------------------------------------------------
 
 var parts = []string{"connections", "keys", "vault", "settings"}
-
-func (s *schedule) on() bool { return s.Recipient != "" }
-
-func (s *schedule) check() error {
-	_, err := time.Parse("15:04", s.At)
-	day := s.Every == "day" || s.Every == "week" && s.Day >= 0 && s.Day <= 6 || s.Every == "month" && s.Day >= 1 && s.Day <= 28
-	if err != nil || !day || s.Keep < 0 {
-		return errors.New("that schedule can't be used")
-	}
-	return checkSkip(s.Skip)
-}
 
 func checkSkip(skip []string) error {
 	for _, p := range skip {
@@ -136,217 +107,4 @@ func checkSkip(skip []string) error {
 		return errors.New("choose at least one thing to back up")
 	}
 	return nil
-}
-
-// slots are the latest time a backup was planned for, and the one after it.
-func (s *schedule) slots(now time.Time) (last, next time.Time) {
-	at, _ := time.Parse("15:04", s.At)
-	y, m, d := now.Date()
-	months, days := 0, 1
-	switch s.Every {
-	case "week":
-		d, days = d-(int(now.Weekday())-s.Day+7)%7, 7
-	case "month":
-		d, months, days = s.Day, 1, 0
-	}
-	// Built anew each time, so a change to summer time moves nothing.
-	slot := func(n int) time.Time {
-		return time.Date(y, m+time.Month(n*months), d+n*days, at.Hour(), at.Minute(), 0, 0, now.Location())
-	}
-	if slot(0).After(now) {
-		return slot(-1), slot(0)
-	}
-	return slot(0), slot(1)
-}
-
-func (c *core) scheduleFile() string {
-	return filepath.Join(filepath.Dir(c.book.Paths.StoreFile), "backups.json")
-}
-
-func (c *core) scheduleDir(s *schedule) string {
-	if s.Dir != "" {
-		return s.Dir
-	}
-	return filepath.Join(c.user, "Documents", "Relay Backups")
-}
-
-func (c *core) schedule() (*schedule, error) {
-	s := &schedule{Every: "week", Day: 1, At: "09:00"}
-	data, err := os.ReadFile(c.scheduleFile())
-	if errors.Is(err, fs.ErrNotExist) { // the first version knew only every week, under this name
-		data, err = os.ReadFile(filepath.Join(filepath.Dir(c.scheduleFile()), "weekly-backup.json"))
-	}
-	if errors.Is(err, fs.ErrNotExist) {
-		return s, nil
-	} else if err != nil {
-		return nil, err
-	}
-	if json.Unmarshal(data, s) != nil || s.check() != nil {
-		return nil, fmt.Errorf("the backup schedule can't be read. Delete %s to start again", c.short(c.scheduleFile()))
-	}
-	return s, nil
-}
-
-func (c *core) scheduleSave(s *schedule) error {
-	note, err := json.MarshalIndent(s, "", "  ")
-	if err != nil {
-		return err
-	}
-	if err := os.MkdirAll(filepath.Dir(c.scheduleFile()), 0o700); err != nil {
-		return err
-	}
-	if err := fsutil.WriteFile(c.scheduleFile(), append(note, '\n'), 0o600); err != nil {
-		return err
-	}
-	_ = os.Remove(filepath.Join(filepath.Dir(c.scheduleFile()), "weekly-backup.json"))
-	return nil
-}
-
-func (c *core) scheduleShown(s *schedule, now time.Time) any {
-	_, next := s.slots(now)
-	out := map[string]any{"on": s.on(), "every": s.Every, "day": s.Day, "at": s.At, "skip": append([]string{}, s.Skip...),
-		"keep": s.Keep, "dir": c.short(c.scheduleDir(s)), "next": next}
-	if s.on() && !s.Last.IsZero() {
-		out["last"] = s.Last
-	}
-	return out
-}
-
-// scheduled answers the settings page, and always with the schedule as it is now.
-func (c *core) scheduled(kind string, body json.RawMessage) (any, error) {
-	dir := ""
-	if kind == "schedule-dir" { // before the lock: someone is choosing
-		s, err := c.schedule()
-		if err != nil {
-			return nil, err
-		}
-		from := c.scheduleDir(s)
-		if _, err := os.Stat(from); err != nil {
-			from = c.user
-		}
-		if dir, err = c.pickDir(from); err != nil {
-			return nil, err
-		}
-	}
-	c.scheduleMu.Lock()
-	defer c.scheduleMu.Unlock()
-	s, err := c.schedule()
-	if err != nil {
-		return nil, err
-	}
-	switch kind {
-	case "schedule-set":
-		in := struct {
-			Every string   `json:"every"`
-			Day   int      `json:"day"`
-			At    string   `json:"at"`
-			Skip  []string `json:"skip"`
-			Keep  int      `json:"keep"`
-		}{}
-		if err := json.Unmarshal(body, &in); err != nil {
-			return nil, err
-		}
-		s.Every, s.Day, s.At, s.Skip, s.Keep = in.Every, in.Day, in.At, in.Skip, in.Keep
-		if err = s.check(); err == nil {
-			err = c.scheduleSave(s)
-		}
-	case "schedule-dir":
-		if dir != "" {
-			s.Dir = dir
-			err = c.scheduleSave(s)
-		}
-	case "schedule-on": // also sets another passphrase
-		var in struct {
-			Passphrase string `json:"passphrase"`
-		}
-		if err := json.Unmarshal(body, &in); err != nil {
-			return nil, err
-		}
-		if len([]rune(in.Passphrase)) < minPassphrase {
-			return nil, fmt.Errorf("a backup passphrase needs at least %d characters", minPassphrase)
-		}
-		if s.Lock, err = backup.NewLock(in.Passphrase, c.backupWork); err != nil {
-			return nil, err
-		}
-		// The first one is made straight away, so a problem shows while someone is looking.
-		err = c.scheduleMake(s, time.Now())
-	case "schedule-off":
-		s.Lock = backup.Lock{}
-		err = c.scheduleSave(s)
-	}
-	if err != nil {
-		return nil, err
-	}
-	return c.scheduleShown(s, time.Now()), nil
-}
-
-// scheduleDue makes a backup if one was planned since the last.
-func (c *core) scheduleDue(now time.Time) error {
-	c.scheduleMu.Lock()
-	defer c.scheduleMu.Unlock()
-	s, err := c.schedule()
-	if err != nil || !s.on() {
-		return err
-	}
-	if planned, _ := s.slots(now); !s.Last.Before(planned) && !s.Last.After(now) {
-		return nil
-	}
-	return c.scheduleMake(s, now)
-}
-
-func (c *core) scheduleMake(s *schedule, now time.Time) error {
-	set, err := c.gather(s.Skip)
-	if err != nil {
-		return err
-	}
-	data, err := backup.PackLocked(set, s.Lock)
-	if err != nil {
-		return err
-	}
-	dir := c.scheduleDir(s)
-	if s.Dir == "" {
-		err = os.MkdirAll(dir, 0o700)
-	} else if _, err = os.Stat(dir); err != nil { // a disk that isn't connected, perhaps
-		err = fmt.Errorf("the folder %s isn't there", c.short(dir))
-	}
-	if err != nil {
-		return err
-	}
-	path := freeName(dir, "relay-auto-", now)
-	if err := fsutil.WriteFile(path, data, 0o600); err != nil {
-		return err
-	}
-	s.Last, s.Made = now.Truncate(time.Second), append(s.Made, path)
-	var old []string
-	if n := len(s.Made) - s.Keep; s.Keep > 0 && n > 0 {
-		old, s.Made = s.Made[:n], s.Made[n:]
-	}
-	if err := c.scheduleSave(s); err != nil {
-		return err
-	}
-	for _, path := range old {
-		if ok, _ := filepath.Match("relay-auto-*.relay", filepath.Base(path)); ok {
-			_ = os.Remove(path)
-		}
-	}
-	return nil
-}
-
-// keepBackingUp looks once a minute while the app runs. After a failure it waits an hour, and tells it once.
-func (c *core) keepBackingUp() {
-	told, wait := "", time.Minute
-	for {
-		time.Sleep(wait)
-		err := c.scheduleDue(time.Now())
-		if wait = time.Minute; err == nil {
-			told = ""
-			continue
-		}
-		wait = time.Hour
-		if err.Error() != told {
-			told = err.Error()
-			log.Print("scheduled backup: ", err)
-			c.tell("notice", "The scheduled backup didn't work: "+told)
-		}
-	}
 }

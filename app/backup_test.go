@@ -131,7 +131,7 @@ func TestRestoringBesideWhatIsThere(t *testing.T) {
 		t.Fatalf("clashes %v", clashes)
 	}
 	got = ask[map[string]any](t, d, "restore-do", map[string]any{"vault": true, "choices": map[string]string{clashes[0].(map[string]any)["id"].(string): "replace"}})
-	if got["vault"] != "waiting" || len(got["replaced"].([]any)) != 1 || !slices.Equal(got["keys"].([]any), []any{"deploy-restored"}) {
+	if got["vault"] != "kept" || len(got["replaced"].([]any)) != 1 || !slices.Equal(got["keys"].([]any), []any{"deploy-restored"}) {
 		t.Errorf("restored %v", got)
 	}
 	if mine, _ := os.ReadFile(filepath.Join(d.managed(), "deploy")); string(mine) != "PRIVATE KEY mine" {
@@ -141,19 +141,8 @@ func TestRestoringBesideWhatIsThere(t *testing.T) {
 		t.Error("ssh isn't told about the restored key")
 	}
 
-	if v := ask[map[string]any](t, d, "vault", map[string]any{}); v["waiting"] != true {
-		t.Error("the vault doesn't say one is waiting")
-	}
-	for _, in := range []map[string]string{{"master": "the other master"}, {"master": "wrong", "mine": master}} {
-		if _, err := try[any](t, d, "vault-merge", in); err == nil {
-			t.Errorf("merged with %v", in)
-		}
-	}
-	if got := ask[map[string]any](t, d, "vault-merge", map[string]string{"master": "the other master", "mine": master}); got["added"] != 1.0 {
-		t.Errorf("merged %v", got)
-	}
-	if v := ask[map[string]any](t, d, "vault", map[string]any{}); v["waiting"] != false || len(v["entries"].([]any)) != 1 {
-		t.Errorf("after merging %v", v)
+	if _, err := try[any](t, d, "vault-unlock", map[string]string{"master": master}); err != nil {
+		t.Errorf("my own vault doesn't open any more: %v", err)
 	}
 }
 

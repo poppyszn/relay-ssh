@@ -8,7 +8,7 @@
   import Dialog from "./Dialog.svelte";
 
   let has: Contents | undefined = $state(), path = $state(""), skip: string[] = $state([]), pass = $state(""), again = $state(""), problem = $state(""), busy = $state(false);
-  void ask<Contents>("backup", {}).then((c) => { has = c; path = c.path; skip = c.skip; }, (e) => { problem = words(e); });
+  void ask<Contents>("backup", {}).then((c) => { has = c; path = c.path; }, (e) => { problem = words(e); });
   const long = $derived([...pass].length >= 12);
 
   const any = $derived(!!has && Object.entries({ connections: true, keys: has.keys.length, vault: has.vault, settings: has.settings }).some(([p, there]) => there && !skip.includes(p)));

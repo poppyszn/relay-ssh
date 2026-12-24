@@ -70,46 +70,8 @@ func Pack(s Set, passphrase string, work int) ([]byte, error) {
 	return pack(s, to, "")
 }
 
-// Lock lets backups be made without asking for the passphrase, and without keeping it: what is encrypted
-// to Recipient only opens with the key in Sealed, and that only opens with the passphrase.
-type Lock struct {
-	Recipient string `json:"recipient"`
-	Sealed    string `json:"sealed"`
-}
-
-// lockMark begins a file made with a Lock. The sealed key follows on the same line, then the archive.
+// lockMark begins a file that an earlier Relay made on a schedule, without asking for the passphrase. The sealed key follows on the same line, then the archive.
 const lockMark = "relay-backup-lock/1 "
-
-func NewLock(passphrase string, work int) (Lock, error) {
-	key, err := age.GenerateX25519Identity()
-	if err != nil {
-		return Lock{}, err
-	}
-	to, err := age.NewScryptRecipient(passphrase)
-	if err != nil {
-		return Lock{}, err
-	}
-	to.SetWorkFactor(work)
-	var sealed bytes.Buffer
-	w, err := age.Encrypt(&sealed, to)
-	if err != nil {
-		return Lock{}, err
-	}
-	_, err = io.WriteString(w, key.String())
-	if err := errors.Join(err, w.Close()); err != nil {
-		return Lock{}, err
-	}
-	return Lock{key.Recipient().String(), base64.StdEncoding.EncodeToString(sealed.Bytes())}, nil
-}
-
-// PackLocked is Pack with a Lock. The same passphrase opens it.
-func PackLocked(s Set, l Lock) ([]byte, error) {
-	to, err := age.ParseX25519Recipient(l.Recipient)
-	if err != nil {
-		return nil, err
-	}
-	return pack(s, to, lockMark+l.Sealed+"\n")
-}
 
 func pack(s Set, to age.Recipient, head string) ([]byte, error) {
 	var out, conns bytes.Buffer
