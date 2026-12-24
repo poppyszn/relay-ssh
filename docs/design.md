@@ -129,6 +129,12 @@ runs under the same approval rules as any assistant command. A new command clear
 `⌥⌘M` opens a short list: first what needs you, then what is running, in every tab, and under it what happened lately. A row
 opens its tab. Nothing is answered here: the whole question is in its tab. Reid's menu in the Mac's menu bar shows the same list.
 
+Its second page, **What agents ran**, is the record: every command, edit and other step an agent took through Relay, where, who
+said yes ("didn't ask", "you said yes", "you said no"), what Relay said it would do, and whether it failed. An entry opens its block,
+or its line in the conversation. It comes from what the agents report (Claude Code's hooks, Antigravity's messages, the sidebar's
+own questions), not from their output, so an agent on a server that Relay can't hear isn't in it. Steps that only read files or search
+are left out. It holds the newest 1,000 entries, in memory only: Relay writes no commands to disk, and quitting ends the record.
+
 ### Where it runs
 
 - Terminals belong to `relay-engine`, a program of its own, so they outlive the window, a crash and an update. It listens on a

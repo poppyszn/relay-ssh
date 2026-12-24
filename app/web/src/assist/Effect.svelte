@@ -2,6 +2,7 @@
   // What the command in a question will do. It follows the command while it is edited.
   import type { Session } from "../session/session.svelte";
   import { foretell, gate, rowsOf } from "./foretell.svelte";
+  import { ledger } from "../agent/ledger.svelte";
   import { counted, warning, type Effect } from "./warning";
   let { session: s, command, folder = "", production = false }: { session: Session; command: string; folder?: string; production?: boolean } = $props();
 
@@ -21,7 +22,7 @@
     const e = open, now = command;
     if (!e || counting) return;
     counting = true; failed = "";
-    try { const n = await rowsOf(s, now, e.count!); if (now === command) all = all.map((x) => (x === e ? counted(x, n) : x)); }
+    try { const n = await rowsOf(s, now, e.count!); if (now === command) { all = all.map((x) => (x === e ? counted(x, n) : x)); ledger.said(now, all); } }
     catch (err) { failed = (err as Error).message; }
     counting = false;
   }

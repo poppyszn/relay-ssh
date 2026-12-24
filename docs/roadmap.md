@@ -18,8 +18,9 @@ this one only when it has proven better.
 2. **Agents on real systems.** Agents work through Relay on servers and databases, under its approval rules. An approval says what
    will happen and where, not only the command, with Reid at the gate, and counts the
    rows a statement is about. With it come tunnels (SSH, AWS SSM or a script of your own), each with its own switch and status, and
-   Postgres through the official `psql`: read-only unless you say otherwise, with production marked. All of that is built. Next,
-   Relay keeps a record of what each agent ran, where, and what changed. This is what Relay is for, so it comes first.
+   Postgres through the official `psql`: read-only unless you say otherwise, with production marked. Relay also
+   keeps a record, in memory only, of what each agent ran, where, who said yes and what came of it. All of it is built. This is what
+   Relay is for, so it came first.
 3. **Live reading.** Each line is read once, as it arrives, so a view can start while the command still runs. A flood shows counts
    and the newest lines, then catches up. Output may be held for at most 0.05 seconds to be shown already read; the command is never
    slowed, and typing, passwords, questions and full-screen programs are never held. Web links and `file:line` can be clicked. It

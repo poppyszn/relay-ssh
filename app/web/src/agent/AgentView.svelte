@@ -41,8 +41,10 @@
     seen.observe(inner); seen.observe(page);
     s.toField = () => { if (closed) page.querySelector<HTMLElement>("[role=listbox]")?.focus({ preventScroll: true }); else field.focus(); };
     const find = (s.finder = new TalkFind(inner, page, () => t.items.filter((i): i is Tool => i.kind === "tool"), (tool) => (look = { tool }), () => (following = false)));
+    let tries = 0;
+    s.toTool = (key) => { const el = inner.querySelector(`[data-tools~="${key}"]`); if (el) { tries = 0; following = false; el.scrollIntoView({ block: "center" }); } else if (tries++ < 60) requestAnimationFrame(() => s.toTool?.(key)); };
     if (active && !app.covered) s.focus();
-    return () => { seen.disconnect(); find.end(); if (s.finder === find) s.finder = undefined; s.toField = undefined; };
+    return () => { s.toTool = undefined; seen.disconnect(); find.end(); if (s.finder === find) s.finder = undefined; s.toField = undefined; };
   });
   // A question takes the field; what was being written comes back after it.
   let asking = "";

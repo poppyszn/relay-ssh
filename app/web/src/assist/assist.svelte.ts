@@ -8,6 +8,8 @@ import { base } from "../format";
 import type { Rec } from "../session/recorder";
 import type { Connection, Session } from "../session/session.svelte";
 import { agents } from "../agent/agents";
+import { ledger } from "../agent/ledger.svelte";
+import { foretell } from "./foretell.svelte";
 import { settings, type Helper } from "../settings.svelte";
 import { begins, clip, context, foreign, key, next, told, trouble, type Did, type Event, type Item, type Seen, type Shares } from "./chat";
 import { controls, given } from "./controls";
@@ -50,6 +52,8 @@ export class Chat {
   private queue: Promise<unknown> = Promise.resolve();
   private known = new Set<Rec>(); // commands it has seen already
   runningTab?: Session;
+  private log = 0; // this conversation in the record of what agents ran
+  private get logged() { return (this.log ||= ledger.begin(this.agent, undefined)); }
 
   constructor(private fallback: Session) {}
 
@@ -168,7 +172,7 @@ export class Chat {
   }
   /** Another agent takes over with a conversation of its own: it knows nothing of this one. */
   use(agent: Helper) { if (agent === this.agent) return; this.clear(); this.agent = agent; }
-  clear() { this.halt(); this.items = []; this.begun = false; this.session = crypto.randomUUID(); this.known.clear(); this.shares = { ...settings.share }; this.about = undefined; this.aboutTab = undefined; this.explainFor = undefined; this.explainTab = undefined; this.place = undefined; }
+  clear() { this.halt(); this.log = 0; this.items = []; this.begun = false; this.session = crypto.randomUUID(); this.known.clear(); this.shares = { ...settings.share }; this.about = undefined; this.aboutTab = undefined; this.explainFor = undefined; this.explainTab = undefined; this.place = undefined; }
   close() { if (this.working) this.halt(); }
 
   // --- what it sees ----------------------------------------------------------------------------------------
@@ -230,9 +234,11 @@ export class Chat {
   // --- what it may do --------------------------------------------------------------------------------------
 
   private approve(a: Omit<Ask, "answer" | "about"> & { about?: string }, tab: Session = this.tab): Promise<Yes> {
+    // A command has its own entry; what is only shown changes nothing.
+    const e = a.command || a.action === "Share" ? 0 : ledger.note(this.logged, undefined, { what: a.why, where: a.changes?.map(([l, , to]) => `${l}: ${to || "nothing"}`).join(" · ").slice(0, 300), how: "asked" });
     return new Promise((res) => {
       this.askTab = tab;
-      this.ask = { about: "", ...a, answer: (v) => { this.ask = undefined; this.askTab = undefined; res(v); } };
+      this.ask = { about: "", ...a, answer: (v) => { this.ask = undefined; this.askTab = undefined; if (e) ledger.change(e, v.yes ? { how: "approved", state: "done" } : { how: "refused", state: "refused" }); res(v); } };
       if (app.current !== tab || !app.sidebar || app.side !== "assistant") app.current?.say(`${this.who} needs your OK${app.current === tab ? "" : ` in ${this.nameOf(tab)}`}`);
     });
   }
@@ -279,22 +285,25 @@ export class Chat {
     if (/[\x00-\x08\x0b-\x1f\x7f]/.test(command)) return no("The command has control characters in it.");
     let p = await this.lookup(command, s), how = "read-only, ran without asking", line = p.line;
     if (s.occupied) return no(s.occupied);
+    const e = ledger.note(this.logged, s, { kind: "command", what: command, where: `${this.spot(p, s)}${p.production ? " · production" : ""}` }), never = (why: string) => { ledger.change(e, { state: "stopped", more: "it wasn't run" }); return no(why); };
     if (!(p.reads && p.loose && !p.production) || (p.place === "mac" && settings.readAsk)) {
       for (;;) {
         const asked = p;
+        ledger.change(e, { how: "asked" });
         const a = await this.approve({ why: p.production ? "Production" : p.reads ? "Only reads, but asks here" : p.why, where: this.spot(p, s), about: reason, command, action: "Run", strict: p.production || p.place === "unknown", warn: p.production }, s);
-        if (!a.yes) { if (still()) this.did(`Didn't run ${command}${s === this.tab ? "" : ` in ${this.nameOf(s)}`}`, `rejected by you at ${clock()}`, { state: "failed" }); return no(`${REJECTED} Nothing was run.`); }
-        if (a.command && a.command !== command) { reason = "Edited by the user."; command = a.command; }
+        if (!a.yes) { ledger.change(e, still() ? { how: "refused", state: "refused" } : { state: "stopped" }); if (still()) this.did(`Didn't run ${command}${s === this.tab ? "" : ` in ${this.nameOf(s)}`}`, `rejected by you at ${clock()}`, { state: "failed" }); return no(`${REJECTED} Nothing was run.`); }
+        if (a.command && a.command !== command) { reason = "Edited by the user."; command = a.command; ledger.change(e, { what: command, more: "changed by you", says: await foretell(s, command) }); }
         p = await this.lookup(command, s);
         // The tab went somewhere else while the question was open: the answer was about another place.
         if (p.place === asked.place && p.doing === asked.doing && p.production === asked.production) break;
       }
+      ledger.change(e, { how: "approved" });
       how = `approved by you at ${clock()}`;
       line = s.database && !/^\s*\\|;\s*$/.test(command) ? `${command};` : command; // psql would wait for the rest
     }
-    if (!still()) return no("The user stopped this.");
-    if (s.occupied) return no(s.occupied);
-    if (/\n/.test(line) && !s.term.modes.bracketedPasteMode) return no("This shell takes one line at a time.");
+    if (!still()) return never("The user stopped this.");
+    if (s.occupied) return never(s.occupied);
+    if (/\n/.test(line) && !s.term.modes.bracketedPasteMode) return never("This shell takes one line at a time.");
 
     const where = s === this.tab ? "" : ` in ${this.nameOf(s)}`;
     const k = this.did(`Running ${command}${where}`, how, { state: "running" }), since = Date.now(), edited = reason === "Edited by the user." ? `The user changed the command to: ${command}\n` : "";
@@ -303,12 +312,14 @@ export class Chat {
     const end = (text: string, note: string, ok: boolean, go?: () => void) => { this.running = undefined; this.runningTab = undefined; this.update(k, { title: `${ok ? "Ran" : "Failed:"} ${command}${where}`, note: `${how}${note}`, state: ok ? "done" : "failed", go }); return { text: edited + text }; };
     if (!s.integrated || s.running) {
       const r = await s.runBare(line, still);
+      ledger.change(e, { state: r.back ? "done" : "started", more: "how it ended isn't known here" });
       return end(`${r.back ? "" : "The prompt isn't back yet. So far:\n"}${clip(r.text) || "[no output]"}`, "", true);
     }
     const r = await s.runFor(line, this.agent);
-    if (!r) { s.send("\x03"); return end("The shell didn't run it. It may wait for the rest, such as a closing quote. It was cancelled.", "", false); }
+    if (!r) { ledger.change(e, { state: "failed", more: "the shell didn't run it" }); s.send("\x03"); return end("The shell didn't run it. It may wait for the rest, such as a closing quote. It was cancelled.", "", false); }
     this.known.add(r);
-    const go = () => s.reveal(r), over = s.over(r).then(() => end(told(this.look(r, s)), still() ? "" : ` · ${r.exitCode === 130 ? "stopped by you" : "you took over"}`, !r.exitCode, go));
+    ledger.change(e, {}, r);
+    const go = () => s.reveal(r), over = s.over(r).then(() => { ledger.change(e, r.exitCode === 130 ? { state: "stopped" } : r.exitCode ? { state: "failed", more: `exit ${r.exitCode}` } : { state: "done" }); return end(told(this.look(r, s)), still() ? "" : ` · ${r.exitCode === 130 ? "stopped by you" : "you took over"}`, !r.exitCode, go); });
     const slow = new Promise<Result>((res) => setTimeout(() => res({ text: `${edited}It is still running. Use read_session to look again later. So far:\n${told(this.look(r, s))}` }), 120_000));
     return Promise.race([over, slow]);
   }
@@ -323,7 +334,7 @@ export class Chat {
   private async open(name: string, still: () => boolean): Promise<Result> {
     const c = this.find(name);
     if (c.protocol === "rdp") return no("Remote Desktop isn't available in this version.");
-    const a = await this.approve({ why: "Opens a connection", where: c.folder ? `${c.folder} · ${kinds[c.protocol]}` : kinds[c.protocol], about: c.production ? "This is production." : "", changes: [["Runs", "", c.run]], action: "Open", strict: false, warn: c.production }, this.tab);
+    const a = await this.approve({ why: `Opens ${c.name}`, where: c.folder ? `${c.folder} · ${kinds[c.protocol]}` : kinds[c.protocol], about: c.production ? "This is production." : "", changes: [["Runs", "", c.run]], action: "Open", strict: false, warn: c.production }, this.tab);
     if (!a.yes) return no(REJECTED);
     if (c.restored) { void app.connect(c); return no("It came from a backup, so the user checks its command first. They have the question on screen."); }
     const s = await app.connect(c);
@@ -375,7 +386,7 @@ export class Chat {
     const v = given(c, value), was = c.get(), say = (x: unknown) => (x === true ? "on" : x === false ? "off" : Array.isArray(x) ? x.join(", ") || "none" : String(x) || "none");
     if (JSON.stringify(v) === JSON.stringify(was)) return { text: "It is set to that already." };
     if (c.asks) {
-      const a = await this.approve({ why: "Changes a setting", where: "Relay", changes: [[c.title, say(was), say(v)]], action: "Change", strict: false, warn: false });
+      const a = await this.approve({ why: `Changes ${c.title}`, where: "Relay", changes: [[c.title, say(was), say(v)]], action: "Change", strict: false, warn: false });
       if (!a.yes) return no(REJECTED);
     }
     c.set(v);

@@ -2,6 +2,8 @@
 import { Chat } from "./assist/assist.svelte";
 import type { Event as Assisted } from "./assist/chat";
 import { agentOf, agents } from "./agent/agents";
+import type { Entry as Ran } from "./agent/ledger";
+import { ledger, type Run } from "./agent/ledger.svelte";
 import type { Heard } from "./agent/talk";
 import { ask } from "./control";
 import { usual } from "./shortcuts.svelte";
@@ -27,6 +29,7 @@ class App {
   private noticeTimers = new Map<number, ReturnType<typeof setTimeout>>();
   active = $state(0); // a session's id
   overlay: "" | "open" | "palette" | "shortcuts" | "missions" = $state("");
+  mission: "now" | "record" = $state("now"); // the page of Mission control
   finding = $state(false);
   closing: Session | undefined = $state.raw();
   quitting = $state(false);
@@ -193,6 +196,16 @@ class App {
       if (n.rec && s.recs.includes(n.rec)) s.reveal(n.rec);
       else s.focus();
     });
+  }
+
+  /** Whether what an agent did can still be gone to. */
+  canShow(r: Run, e: Ran) { const b = ledger.block(e); return b ? this.tabs.some((t) => t.recs.includes(b) || t.recorder?.cur === b) : !!r.tab && this.tabs.some((t) => t.id === r.tab); }
+  showEntry(r: Run, e: Ran) {
+    const b = ledger.block(e), s = this.tabs.find((t) => (b ? t.recs.includes(b) || t.recorder?.cur === b : t.id === r.tab));
+    this.dismiss();
+    if (!s) return;
+    this.select(s);
+    requestAnimationFrame(() => { if (this.active !== s.id) return; if (b) s.reveal(b); else s.revealTool(e.key); });
   }
 
   close(s = this.current, sure = false) {
@@ -370,7 +383,8 @@ class App {
       case "copy-output": s?.copyOutput(); break;
       case "run-again": s?.runAgain(); break;
       case "explain": s?.explainFailed(); break;
-      case "missions": this.show("missions"); break;
+      case "missions": this.mission = "now"; this.show("missions"); break;
+      case "record": this.mission = "record"; this.overlay = ""; this.show("missions"); break;
       case "view": s?.toggleView(); break;
       case "settings": this.overlay = ""; if (!this.settings) { (document.activeElement as HTMLElement | null)?.blur(); this.settings = "Appearance"; } break;
       case "about": this.overlay = ""; this.settings = "About"; break;
@@ -447,6 +461,7 @@ export const actions: { id: string; title: string; group: string; note?: () => s
   { group: "Window", id: "connections", title: "Connections" },
   { group: "Window", id: "vault", title: "Vault" },
   { group: "Window", id: "missions", title: "Mission control" },
+  { group: "Window", id: "record", title: "What agents ran" },
   { group: "Window", id: "new-connection", title: "New connection, or vault entry" },
   { group: "Window", id: "import", title: "Import from ~/.ssh/config" },
   { group: "Window", id: "backup", title: "Back up connections, keys and vault", note: () => (settings.lastBackup ? `last ${day(settings.lastBackup)}` : "") },

@@ -20,6 +20,7 @@ import { asksPassword, asksRemotely, type Offer } from "../vault";
 import { detect, names, noun, program, type ViewKind } from "../views/detect";
 import { learn, past, remember, suggestion, word } from "./suggest";
 import { Acp } from "../agent/acp";
+import { ledger } from "../agent/ledger.svelte";
 import { agentOf, agents, mark, type AgentId } from "../agent/agents";
 import { dialogOn, drop, empty, modeOn, next, sent, unsent, type Heard, type Talk } from "../agent/talk";
 import { LiveLog } from "../views/live.svelte";
@@ -349,11 +350,30 @@ export class Session {
     this.place();
   }
 
+  /** Brings what an agent did into view, in the conversation that goes on or one that has ended. */
+  revealTool(id: string) {
+    const key = (t: Talk) => t.items.find((i) => i.kind === "tool" && i.id === id)?.key;
+    const now = this.talk && key(this.talk);
+    if (now !== undefined) { if (this.own) this.showOwn(false); requestAnimationFrame(() => this.toTool?.(now)); return; }
+    for (const [r, t] of this.talks) {
+      const k = key(t);
+      if (k === undefined) continue;
+      this.reveal(r);
+      if (this.shown.get(r)?.kind !== "agent") this.toggleView(r);
+      let tries = 0; // a long one is drawn from its end
+      const go = () => { const el = this.views.get(r)?.el.querySelector(`[data-tools~="${k}"]`); if (el) { this.leave(); el.scrollIntoView({ block: "center" }); this.place(); } else if (tries++ < 60) requestAnimationFrame(go); };
+      return go();
+    }
+    this.focus();
+  }
+
   // --- Claude Code: its conversation, drawn from what its hooks report -----------------------------------
 
   talk: Talk | undefined = $state.raw(); // while it runs
   own = $state(false); // its own screen is in front
   talks = new Map<Rec, Talk>(); // the ones that have ended
+  toTool?: (key: number) => void; // brings a line of the conversation into view
+  private run = 0; // this conversation in the record of what agents ran
   toField?: () => void; // puts the cursor in the conversation's own field
   /** The conversation covers the terminal. */
   get talking() { return !!this.talk && !this.own; }
@@ -386,11 +406,13 @@ export class Session {
       if (this.acp !== acp || !this.talk) return;
       const was = this.talk;
       this.talk = f(was);
+      ledger.talk(this.run, this, was, this.talk);
       if (!this.visible) {
         if (this.talk.asks.length > was.asks.length) this.notifyAgent?.("Agent needs you", agents[this.talk.agent].name, "Waiting for your answer");
         if (was.state === "working" && this.talk.state === "ready") { this.unseen = "done"; this.notifyAgent?.("Agent finished", agents[this.talk.agent].name, "Finished its turn"); }
       }
     }, "antigravity");
+    this.run = ledger.begin("antigravity", this, this.folder);
     this.talk = { ...empty, agent: "antigravity", cwd: this.folder };
     this.own = false;
     if (this.visible) queueMicrotask(() => { if (!document.activeElement?.closest(".side, .dialog")) this.focus(); });
@@ -421,12 +443,14 @@ export class Session {
     if (!this.running || this.gone) { if (h.id) this.decide(h.id); return; }
     if (!this.talk) {
       if (h.gone || h.event?.hook_event_name === "SessionEnd") return;
+      this.run = ledger.begin("claude", this, h.event?.cwd);
       this.talk = empty;
       this.own = this.wasAway || settings.views !== "auto" || !!settings.hidden.agent || !!settings.original[program(this.command)];
       if (this.visible) queueMicrotask(() => { if (!document.activeElement?.closest(".side, .dialog")) this.focus(); });
     }
     const was = this.talk;
     this.talk = next(was, h, Date.now());
+    if (h.event) ledger.hook(this.run, this, h.event, h.id ?? "");
     if (!this.visible) {
       const before = was.asks.length, after = this.talk.asks.length;
       if (after > before) this.notifyAgent?.("Agent needs you", agents[this.talk.agent].name, this.talk.elsewhere || "Waiting for your answer");
@@ -441,6 +465,7 @@ export class Session {
   /** Answers a question; without a decision it is left to Claude Code's own screen. */
   decide(id: string, decision?: object) {
     if (this.acp) { const d = decision as { option: string; behavior: string } | undefined; if (d) this.acp.decide(id, d.option, d.behavior === "deny"); return; }
+    if (decision) ledger.answer(this.run, id, (decision as { behavior?: string }).behavior !== "deny");
     if (this.talk) this.talk = drop(this.talk, id, (decision as { behavior?: string })?.behavior === "deny" ? "denied" : "running");
     ask("agent", { tab: this.tab, id, decision }).catch(() => { if (decision) this.say("Claude Code already has an answer to that"); });
   }
@@ -1076,6 +1101,7 @@ export class Session {
     const t = this.talk;
     if (!t) return;
     for (const a of t.asks) this.decide(a.id);
+    ledger.end(this.run);
     const had = this.talking;
     this.leaveAgent();
     this.acp = undefined;

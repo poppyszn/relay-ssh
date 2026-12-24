@@ -3,6 +3,7 @@
   import { app } from "../app.svelte";
   import Mark from "../agent/Mark.svelte";
   import { dialog as arrive } from "../motion";
+  import Record from "./Record.svelte";
   import { doing, type Doing } from "../reid/menubar";
 
   const words = { needs: "Needs you", working: "Running", failed: "Failed", finished: "Finished" };
@@ -19,8 +20,11 @@
   <div class="box" role="dialog" aria-modal="true" aria-label="Mission control" tabindex="-1" bind:this={box} onkeydown={(e) => { e.stopPropagation(); if (e.key === "Escape") app.dismiss(); }}>
     <div class="top">
       <h2>Mission control</h2>
+      <div class="pages" role="radiogroup" aria-label="Show">{#each [["now", "Now"], ["record", "What agents ran"]] as [id, title] (id)}<button role="radio" aria-checked={app.mission === id} onclick={() => (app.mission = id as typeof app.mission)}>{title}</button>{/each}</div>
       <button class="ui close" onclick={() => app.dismiss()}>Close <kbd>Esc</kbd></button>
     </div>
+    {#if app.mission === "record"}<Record />
+    {:else}
     {#if rows.length}
       <div class="now">
         {#each rows as d (d.tab.id)}
@@ -38,6 +42,7 @@
         {/each}
       </div>
     {/if}
+    {/if}
   </div>
 </div>
 
@@ -50,6 +55,8 @@
   .lately code, .now code { font: 400 calc(12px * var(--k)) / calc(16px * var(--k)) var(--mono); color: inherit; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .top { display: flex; align-items: baseline; gap: 12px; }
   .top h2 { margin: 0; font: 500 calc(14px * var(--k)) / calc(20px * var(--k)) var(--ui); color: var(--text); }
+  .pages { display: flex; gap: 16px; } .pages button { color: var(--muted); font-size: calc(12px * var(--k)); } .pages button:hover, .pages [aria-checked="true"] { color: var(--text); }
+  .pages [aria-checked="true"] { text-decoration: underline; text-decoration-color: var(--accent); text-decoration-thickness: 2px; text-underline-offset: 6px; }
   .top .close { margin-left: auto; color: var(--text); }
   .now { display: flex; flex-direction: column; } .now button { grid-template-columns: 88px minmax(0, 1fr) auto; }
   .now .needs { color: var(--warn); } .now .failed { color: var(--err); } .from { display: flex; align-items: center; gap: 4px; }

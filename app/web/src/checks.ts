@@ -1,6 +1,8 @@
 // Drives the real window and a real shell (developer builds only): make checks. Unit tests cover the
 // rules; this covers what only a running web view can show, such as speed, scrolling and drawing.
 import { app } from "./app.svelte";
+import { ledger } from "./agent/ledger.svelte";
+import { outcome } from "./agent/ledger";
 import { blank } from "./connections";
 import { ask } from "./control";
 import { status } from "./reid/menubar";
@@ -1404,6 +1406,7 @@ EOF`);
     must(document.activeElement === card() && has("Not one plain command")() && s.recs.at(-1) === r, "it didn't ask, or ran already");
     press("Enter", { metaKey: true }); await sleep(50); must(card(), "answered by a key that was on its way");
     await yes(); await until(has("approved by you"), "not run"); same(text(s.recs.at(-1)!), "one", "the output");
+    { const e = ledger.entries.at(-1)!; same([outcome(e).how, e.state, ledger.block(e) === s.recs.at(-1)], ["you said yes", "done", true], "in the record"); }
     await say(run("cat ~/.ssh/id_rsa")); await until(has("May read secrets"), "a key file didn't ask"); await sleep(650); press("Escape");
     await until(has("rejected by you"), "not rejected");
 
@@ -1721,6 +1724,18 @@ EOF`);
     s.decide(s.talk!.asks[0].id, { behavior: "deny", message: "no" });
     await until("answered", () => !s.talk?.asks.length);
     await until("Reid is quiet again", () => !reid.line || reid.line.fading);
+    // The record: what ran, who said yes, what came of it, and back to where it happened.
+    const ls = { tool_name: "Bash", tool_input: { command: "ls /nowhere" }, tool_use_id: "t3" };
+    s.hear({ tab: s.tab, event: { hook_event_name: "PreToolUse", ...ls, agent_id: "h1" } });
+    s.hear({ tab: s.tab, event: { hook_event_name: "PostToolUseFailure", ...ls, agent_id: "h1", error: "Exit code 1\nno such folder" } });
+    app.do("record");
+    const lines = () => [...document.querySelectorAll<HTMLButtonElement>(".veil .box .entry")].slice(0, 3).map((e) => e.innerText.replace(/\s+/g, " "));
+    await until("the record", () => lines().length === 3 && /Deletes/.test(lines()[1]));
+    must(/ls \/nowhere .*by a helper · Exit code 1 .*didn't ask · failed$/.test(lines()[0]) && /rm -rf \/tmp\/relay-x .*Deletes \/tmp\/relay-x.* you said no$/.test(lines()[1]) && /Edited \S*a\.txt \+1 −1 didn't ask$/.test(lines()[2]), `the record: ${lines().join(" | ")}`);
+    await exec(await fresh(), "true"); // from another tab
+    app.do("record"); await until("the record again", () => lines().length === 3);
+    document.querySelectorAll<HTMLButtonElement>(".veil .box .entry")[2].click();
+    await until("the edit in its tab", () => app.current === s && !app.overlay);
     s.send("\x03"); await sleep(150);
     return "missions";
   },
