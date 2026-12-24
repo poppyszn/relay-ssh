@@ -68,6 +68,9 @@ Ideas, not promises.
   other, or several sessions are in view at once. Drag a tab into a side of the window to split it there, drag a pane to move it,
   and drag the line between them to resize. Each pane keeps its own blocks, views and keys, and the one with the keyboard is marked.
 - **Compare two runs.** What is different between two runs of a command, or between two servers.
+- **A readable view of a Postgres tab.** Its databases and tables in a list, a table's rows a page at a time with filters the
+  database runs, and a box for longer queries with the result under it. Through `psql`, read-only unless the connection allows
+  changes, with the prompt one key away. No editing of cells, table design, diagrams or other kinds of database.
 - **Know before you run.** The effect of a risky command, shown for what you type as well as for what an agent proposes.
 - **A memory you can search.** Earlier commands and their output, on every server. Off until it is turned on, encrypted, and easy to
   wipe. It changes the promise that output is never written to disk, so it needs its own design first.
