@@ -15,20 +15,21 @@ this one only when it has proven better.
    survive a closed window, a crash and an update of Relay. After a restart of the Mac the tabs, folders and connections come back;
    commands aren't run again. Quitting asks first. Reid sits in the menu bar with what is still running, and macOS notifications
    say when it is done.
-2. **Live reading.** Each line is read once, as it arrives, so a view can start while the command still runs. A flood shows counts
+2. **Agents on real systems.** Agents work through Relay on servers and databases, under its approval rules. An approval says what
+   will happen and where ("This deletes 1,240 rows in production"), not only the command, with Reid at the gate. Relay keeps a
+   record of what each agent ran, where, and what changed. With it come tunnels (SSH, AWS SSM or a script of your own), each with
+   its own switch and status, and Postgres through the official `psql`: read-only unless you say otherwise, with production
+   marked. This is what Relay is for, so it comes first.
+3. **Live reading.** Each line is read once, as it arrives, so a view can start while the command still runs. A flood shows counts
    and the newest lines, then catches up. Output may be held for at most 0.05 seconds to be shown already read; the command is never
    slowed, and typing, passwords, questions and full-screen programs are never held. Web links and `file:line` can be clicked. It
    starts with a trial of another terminal renderer, which is used only if clearly better.
-3. **A small classifier.** See below.
-4. **Agents on real systems.** Agents work through Relay on servers and databases, under its approval rules. An approval shows the
-   effect ("deletes 1,240 rows in production"), not only the command, and Relay keeps a record of what each agent ran, where, and
-   what changed. With it come tunnels (SSH, AWS SSM or a script of your own), each with its own switch and status, and Postgres
-   through the official `psql`: read-only unless you say otherwise, with production marked.
-5. **Split view, mission control reshaped and file transfer.** Agents work in Git worktrees of their own, and you keep or discard
-   what they made. Then a smarter prompt line.
+4. **A small classifier.** See below.
 
-Alongside: renaming and reordering tabs, several windows, search across tabs, one sign-in shared by tabs on a server, a better
-import of `~/.ssh/config`, a password generator, and settings in a file you can read.
+Mission control becomes a short list of what is running and what needs you.
+
+Alongside, only where they are missed in daily use: split view, renaming and reordering tabs, several windows, search across tabs, one
+sign-in shared by tabs on a server, a better import of `~/.ssh/config`, and settings in a file you can read.
 
 ## Reading any output
 
@@ -61,33 +62,21 @@ done with a row. Relay's own tools (Docker, `pm2`, Git and ports) are described 
 
 Next is opening the format to others.
 
-## Then
+## Later
+
+Ideas, not promises.
 
 - **Split view.** Two buttons by the tab bar split the tab beside or below, so an agent works in one half and a shell in the
   other, or several sessions are in view at once. Drag a tab into a side of the window to split it there, drag a pane to move it,
   and drag the line between them to resize. Each pane keeps its own blocks, views and keys, and the one with the keyboard is marked.
-- **Live blocks.** A pinned command refreshes in place and marks what changed. Several side by side make a dashboard. Only commands
-  that read can be pinned.
 - **Compare two runs.** What is different between two runs of a command, or between two servers.
 - **Know before you run.** The effect of a risky command, shown for what you type as well as for what an agent proposes.
-- **Project awareness.** A folder's scripts, Make targets and containers, ready to run.
-- **Share a block.** A command and its output as an image or Markdown, with likely secrets hidden.
 - **A memory you can search.** Earlier commands and their output, on every server. Off until it is turned on, encrypted, and easy to
   wipe. It changes the promise that output is never written to disk, so it needs its own design first.
-
-## Later
-
-- **T3 Code threads in Relay.** List, open, answer and start threads of the T3 Code that is already running, through its `t3`
-  commands and its MCP server. Not through its internal connection, and without bundling its engine. First to find out: whether an
-  agent's approvals can be answered from outside.
-- **Answer from your phone.** An agent's question, answered away from the desk. Needs a service outside the Mac.
-- **Codex**, in a tab and in the sidebar. It may come through T3 Code instead.
 - **What a public release needs:** signing and notarization with an Apple Developer account; signed updates, which the
   earlier Relay had (`git show legacy:docs/releasing.md`); and an answer from Anthropic about an app that starts the user's own
   Claude Code (design, section 5).
 - **Touch ID for the vault.** Needs a signed app.
-- **Remote Desktop, in a window of its own.** Saved RDP connections open in a separate window instead of a tab, with the vault
-  filling the password and jump hosts as for SSH. The earlier Relay's working client is on `legacy`, and comes back after a review.
 
 ## Known problems
 
