@@ -943,6 +943,25 @@ const all: Record<string, () => Promise<unknown>> = {
     await sleep(300);
     same(view(big)?.kind, "markdown", "a long document");
     { const l = stopMd(); note.markdownGap = Math.max(l.frame, l.timer); }
+    { // Only what is near the screen is drawn, and what is being read doesn't move when more of it is.
+      const drawn = () => view(big)!.el.querySelectorAll("[data-i]").length, pg = $(".page");
+      must(drawn() > 20 && drawn() < 600, `${drawn()} blocks of a long document are drawn`);
+      for (let n = 0; n < 12; n++) {
+        pg.dispatchEvent(new WheelEvent("wheel", { deltaY: -500, bubbles: true })); // as a hand does: the page stops following the prompt
+        pg.scrollTop -= 500;
+        const mid = document.elementFromPoint(pg.getBoundingClientRect().left + 200, pg.getBoundingClientRect().top + 300)?.closest<HTMLElement>("[data-i]");
+        const was = mid?.getBoundingClientRect().top ?? 0;
+        await sleep(60);
+        if (mid) must(mid.isConnected && Math.abs(mid.getBoundingClientRect().top - was) < 3, `the document moved by ${Math.round(mid.getBoundingClientRect().top - was)} px while it was read`);
+      }
+      view(big)!.el.scrollIntoView({ block: "start" });
+      await sleep(150);
+      const top = view(big)!.el.querySelector<HTMLElement>("[data-i]")?.innerText ?? "";
+      must(/Part 1\s*$/.test(top) && drawn() < 600, `the beginning of the document isn't drawn: ${top}, ${drawn()}`);
+      app.do("latest");
+      await sleep(150);
+      must(/Part 4000/.test(shownText(big)), `the end of the document isn't drawn: ${Math.round(pg.scrollTop + pg.clientHeight - pg.scrollHeight)} px from the end, ${JSON.stringify([...view(big)!.el.querySelectorAll<HTMLElement>(".group")].filter((g) => g.firstElementChild).map((g) => g.dataset.group))}, ${shownText(big).slice(-200)}`);
+    }
 
     const tf = await exec(s, `cat <<'EOF'
 Terraform will perform the following actions:
