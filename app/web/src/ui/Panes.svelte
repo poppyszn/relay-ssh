@@ -18,7 +18,7 @@
   }
   function keys(ev: KeyboardEvent, e: Edge) {
     const by = (e.dir === "row" ? { ArrowLeft: -1, ArrowRight: 1 } : { ArrowUp: -1, ArrowDown: 1 } as Record<string, number>)[ev.key as "ArrowLeft"];
-    if (by && !ev.metaKey) { ev.preventDefault(); app.resize(e.path, e.at + by * 0.02); }
+    if (by && !ev.metaKey) { ev.preventDefault(); app.resize(e.path, (edges(app.splitting!).find((x) => x.path === e.path)?.at ?? e.at) + by * 0.02); }
     else if (ev.key === "Escape") { ev.preventDefault(); app.current?.focus(); }
   }
   const over = $derived.by(() => {

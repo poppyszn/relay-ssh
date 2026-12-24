@@ -17,6 +17,7 @@ export const usual: Record<string, string> = {
   "next-command": "⌘↓",
   "latest": "⌘⇧↓",
   "view": "⌘R",
+  "tables": "⌥⌘R",
   "copy-command": "⌘⇧C",
   "copy-output": "⌥⌘C",
   "clear": "⌘⇧K",

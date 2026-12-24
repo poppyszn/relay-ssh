@@ -7,7 +7,7 @@
   import type { Source } from "./source";
   import { sorted, type Table } from "./table";
   import { actionsFor, type ReadyAction } from "../actions/extension";
-  let { table: t, source, frame, leave, command = "", act }: { table: Table; source: Source; frame: Frame; leave: () => void; command?: string; act?: (a: ReadyAction) => void } = $props();
+  let { table: t, source, frame, leave, command = "", act, sorting, empty }: { table: Table; source: Pick<Source, "lines" | "segs">; frame: Frame; leave: () => void; command?: string; act?: (a: ReadyAction) => void; sorting?: { by: number; down: boolean; pick: (column: number) => void } /* who made the rows puts them in order */; empty?: (row: number, column: number) => boolean } = $props();
 
   const CAP = 48; // characters; a longer value is cut, and shown whole when it is picked
   let by = $state(-1), down = $state(false), filtering = $state(false), filter = $state("");
@@ -43,6 +43,7 @@
     const words = filter.toLowerCase().split(/\s+/).filter(Boolean);
     return words.length ? order.filter((i) => { const l = source.lines[t.rows[i].line].toLowerCase(); return words.every((w) => l.includes(w)); }) : order;
   });
+  const sortedBy = $derived(sorting ? sorting.by : by), sortedDown = $derived(sorting ? sorting.down : down);
   const px = (w: number) => Math.ceil(w * frame.cw) + 24;
   const widths = $derived(t.columns.map((c) => px(Math.min(CAP, c.width))));
   const grid = $derived(widths.map((w) => `${w}px`).join(" "));
@@ -55,6 +56,7 @@
   function run(a: ReadyAction) { cell = undefined; said = ""; act?.(a); }
 
   function sort(c: number) {
+    if (sorting) return sorting.pick(c);
     // Numbers are usually wanted highest first.
     const first = t.columns[c].numeric;
     if (by !== c) { by = c; down = first; } else if (down === first) down = !first; else by = -1;
@@ -102,7 +104,7 @@
     <div style:min-width="{wide}px">
       <div class="head" role="row" style:grid-template-columns={grid}>
         {#each t.columns as c, i (i)}
-          <button role="columnheader" class:num={c.numeric} class:pin={!i} aria-sort={by === i ? (down ? "descending" : "ascending") : "none"} title="Sort by {c.name || "this column"}" onclick={() => sort(i)}>{c.name}<span class="arrow">{by === i ? (down ? "↓" : "↑") : ""}</span></button>
+          <button role="columnheader" class:num={c.numeric} class:pin={!i} aria-sort={sortedBy === i ? (sortedDown ? "descending" : "ascending") : "none"} title="Sort by {c.name || "this column"}" onclick={() => sort(i)}>{c.name}<span class="arrow">{sortedBy === i ? (sortedDown ? "↓" : "↑") : ""}</span></button>
         {/each}
       </div>
       <Rows bind:this={rows} n={shown.length} unit={tall} {frame}>
@@ -111,7 +113,7 @@
           <div class="tr" role="row" data-i={r} class:on={pick?.row === r} style:grid-template-columns={grid}>
             {#each p.cells as [a, b], c (c)}
               <!-- svelte-ignore a11y_click_events_have_key_events -->
-              <div role="gridcell" tabindex="-1" class:num={t.columns[c].numeric} class:pin={!c} class:picked={pick?.row === r && pick.col === c} onclick={() => choose(r, c)}>{#each source.segs(p.line, a, b) as s}{#if s.css}<span style={s.css}>{s.text}</span>{:else}{s.text}{/if}{/each}</div>
+              <div role="gridcell" tabindex="-1" class:num={t.columns[c].numeric} class:pin={!c} class:picked={pick?.row === r && pick.col === c} onclick={() => choose(r, c)}>{#if empty?.(shown[r], c)}<span class="null">null</span>{/if}{#each source.segs(p.line, a, b) as s}{#if s.css}<span style={s.css}>{s.text}</span>{:else}{s.text}{/if}{/each}</div>
             {/each}
           </div>
         {/snippet}
@@ -125,7 +127,7 @@
   {#if pick}
     <div class="cell float" role="region" aria-label="Picked cell" bind:this={pop} style:top="{where?.top ?? 0}px" style:left="{where?.left ?? 0}px" style:visibility={where ? "visible" : "hidden"}>
       <div class="ui">{t.columns[pick.col].name}{pick.col ? ` · ${value(pick.row, 0)}` : ""}</div>
-      <div class="whole">{value(pick.row, pick.col) || "(empty)"}</div>
+      <div class="whole">{value(pick.row, pick.col) || (empty?.(shown[pick.row], pick.col) ? "(null)" : "(empty)")}</div>
       {#if choices.length && acts}
         <div class="row-acts" role="group" aria-label="Actions for {acts.subject || 'this row'}">
           {#each choices as a, i (a.name)}
@@ -147,6 +149,7 @@
   .head button { padding: 0 8px; height: calc(24px * var(--k)); display: flex; align-items: center; gap: 4px; font: 400 calc(12px * var(--k)) / 1 var(--ui); letter-spacing: 0; color: var(--muted); white-space: nowrap; user-select: none; -webkit-user-select: none; }
   .head button:hover { color: var(--text); }
   .head .num { justify-content: flex-end; }
+  .null { color: var(--muted); }
   .arrow:empty { display: none; }
   .tr > div { padding: 2px 8px; overflow: hidden; text-overflow: ellipsis; white-space: pre; border-radius: 3px; cursor: default; }
   .tr:hover > div, .tr.on > div { background: var(--l1); }

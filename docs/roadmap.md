@@ -30,7 +30,8 @@ this one only when it has proven better.
 Alongside, only where they are missed in daily use: several windows, search across tabs, one
 sign-in shared by tabs on a server, a better import of `~/.ssh/config`, and settings in a file you can read.
 
-Built: split view, and tabs that are renamed and put in another order (design, "Split tabs").
+Built: split view, tabs that are renamed and put in another order (design, "Split tabs"), and the tables of a Postgres tab (design,
+"Postgres"). Next is making what is there solid, before anything is added.
 
 ## Reading any output
 
@@ -68,9 +69,6 @@ Next is opening the format to others.
 Ideas, not promises.
 
 - **Compare two runs.** What is different between two runs of a command, or between two servers.
-- **A readable view of a Postgres tab.** Its databases and tables in a list, a table's rows a page at a time with filters the
-  database runs, and a box for longer queries with the result under it. Through `psql`, read-only unless the connection allows
-  changes, with the prompt one key away. No editing of cells, table design, diagrams or other kinds of database.
 - **Know before you run.** The effect of a risky command, shown for what you type as well as for what an agent proposes.
 - **A memory you can search.** Earlier commands and their output, on every server. Off until it is turned on, encrypted, and easy to
   wipe. It changes the promise that output is never written to disk, so it needs its own design first.

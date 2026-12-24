@@ -4,7 +4,7 @@
   import { fromTop } from "../motion";
   import { count } from "../format";
   import type { Session } from "../session/session.svelte";
-  let { session: s }: { session: Session } = $props();
+  let { session: s, top }: { session: Session; top: number } = $props();
 
   let text = $state(""), matchCase = $state(false), regex = $state(false), input: HTMLInputElement;
   $effect(() => { input.focus(); });
@@ -20,7 +20,7 @@
 </script>
 
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-<div class="float find" role="search" {onkeydown} {@attach fromTop}>
+<div class="float find" style:top="{top + 12}px" role="search" {onkeydown} {@attach fromTop}>
   <div class="line">
     <input bind:this={input} bind:value={text} aria-label="Find in session" placeholder="Find" spellcheck="false" autocomplete="off" />
     <span class="ui" aria-live="polite">{text ? (s.found.of ? `${count(s.found.at + 1)} of ${count(s.found.of)}` : "No matches") : ""}</span>

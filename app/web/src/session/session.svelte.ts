@@ -1,4 +1,5 @@
 // One tab: finished commands as page content, one live terminal below them, one scrollbar for both.
+import { Tables } from "../db/tables.svelte";
 import { reid } from "../reid/reid.svelte";
 import { WebglAddon } from "@xterm/addon-webgl";
 import { Terminal } from "@xterm/xterm";
@@ -303,14 +304,37 @@ export class Session {
   }
 
   /** Runs a command for the assistant as if it had been typed, and gives its record once it has started. */
-  runFor(line: string, who?: AgentId): Promise<Rec | undefined> {
+  runFor(line: string, who?: AgentId, tables = false): Promise<Rec | undefined> {
     return new Promise((res) => {
       const done = (r?: Rec) => { clearTimeout(wait); this.expecting = undefined; res(r); };
       const wait = setTimeout(() => done(), 5000);
-      this.expecting = (r) => { if (who) { this.by.set(r, who); this.noteThen({ by: who, command: r.command }); } done(r); };
+      this.expecting = (r) => { if (tables) this.forTables.add(r); if (who) { this.by.set(r, who); this.noteThen({ by: who, command: r.command }); } done(r); };
       this.put(line);
     });
   }
+  /** Runs a statement of the tables, and gives it once it is over. */
+  async ranOut(line: string): Promise<Rec> {
+    const why = !this.occupied ? "" : this.phase !== "live" ? "The database isn't connected" : this.integrated && !this.running ? "Something is typed at the prompt. Run or clear it first" : "The prompt is still busy with something else";
+    if (why) throw new Error(why);
+    const r = await this.runFor(line, undefined, true);
+    if (!r) throw new Error("psql didn't take this. Look at the prompt");
+    await this.over(r);
+    if (this.gone || this.phase !== "live") throw new Error("The database isn't connected");
+    return r;
+  }
+  private forTables = new WeakSet<Rec>(); // run for the tables
+  tables: Tables | undefined = $state.raw();
+  private asTables = $state(false);
+  /** The tables are in front of the prompt. A password or a program that takes the screen is answered at the prompt. */
+  get browsing() { return this.asTables && !!this.tables && this.phase === "live" && !this.full && !this.card && !this.saving; }
+  showTables(on = !this.browsing) {
+    if (!this.database || !this.integrated) return;
+    if (on) this.tables ??= new Tables(this);
+    this.asTables = on;
+    flushSync();
+    if (this.front) this.focus();
+  }
+
   over(r: Rec): Promise<void> { return this.recs.includes(r) || this.gone ? Promise.resolve() : new Promise((res) => this.ends.set(r, res)); }
 
   /** The same where no marker tells a command's end: what is printed until the prompt is back, or nothing more comes. */
@@ -382,6 +406,7 @@ export class Session {
   toTool?: (key: number) => void; // brings a line of the conversation into view
   private run = 0; // this conversation in the record of what agents ran
   toField?: () => void; // puts the cursor in the conversation's own field
+  toFind?: () => void; // finding in the tables is finding a table
   /** The conversation covers the terminal. */
   get talking() { return !!this.talk && !this.own; }
 
@@ -1073,7 +1098,7 @@ export class Session {
     this.above = "";
     this.stopReading();
     this.release();
-    if (r.kind === "command" && !this.by.has(r)) remember(this.placeOf(r), r);
+    if (r.kind === "command" && !this.by.has(r) && !this.forTables.has(r)) remember(this.placeOf(r), r);
     this.judged(r.exitCode === 0);
     if (this.dialled) { this.dialled = ""; this.offer = this.plain = false; }
     if (!r.command && !r.lines) { v.el.remove(); this.views.delete(r); } // `clear`
@@ -1352,6 +1377,7 @@ export class Session {
 
   toggleView(r?: Rec) {
     if (!r && this.talk) return this.showOwn(!this.own);
+    if (!r && this.browsing) return this.showTables(false);
     this.flip(r);
   }
   private flip(r = this.focused ?? (this.recorder.cur && this.guesses.has(this.recorder.cur) ? this.recorder.cur : this.subject)) {
@@ -1417,6 +1443,7 @@ export class Session {
       if (r.exitCode) fail = `Exited with code ${r.exitCode}`;
       if (r.kind === "background") parts.push("Printed by a background job");
       if (this.by.has(r)) parts.push(`Run by ${agents[this.by.get(r)!].name}`);
+      if (this.forTables.has(r)) parts.push("Run for the tables");
       if (r.host || r.user) parts.push([r.user, r.host].filter(Boolean).join("@"));
       parts.push(r.cwd);
       if (this.database && this.conn!.production) parts.push("production");
@@ -1656,7 +1683,7 @@ export class Session {
     });
   }
 
-  focus() { this.unfocus(); if (this.talking && this.toField) this.toField(); else this.term?.focus(); }
+  focus() { this.unfocus(); if ((this.talking || this.browsing) && this.toField) this.toField(); else this.term?.focus(); }
 
   setVisible(on: boolean) {
     if (on === this.visible || !this.term) return;

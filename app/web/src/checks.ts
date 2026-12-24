@@ -285,7 +285,7 @@ const all: Record<string, () => Promise<unknown>> = {
     const before = one.term.cols, edge = document.querySelector<HTMLElement>(".edge.row")!;
     edge.focus();
     for (let i = 0; i < 5; i++) edge.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
-    await until("another size", () => one.term.cols > before + 3);
+    await until("another size", () => one.term.cols > before + 3); same(app.splits.map((n) => typeof n === "object" && Math.round(n.at * 100)), [60], "five steps");
     // What is dragged goes to a side of a pane, or becomes a tab.
     const drag = async (el: Element, x: number, y: number) => { const b = el.getBoundingClientRect(); point("pointerdown", b.left + 30, b.top + 8, el); point("pointermove", b.left + 50, b.top + 20, document.body); point("pointermove", x, y, document.body); await sleep(50); const shown = !!document.querySelector(".drop, .mark"); point("pointerup", x, y, document.body); await sleep(50); return shown; };
     must(await drag(pane(three).querySelector(".bar-of-pane")!, box(one).left + 200, box(one).top + 30), "nothing shows where it goes");
@@ -579,6 +579,42 @@ const all: Record<string, () => Promise<unknown>> = {
     await until("a running statement", () => s.running && s.command === "select pg_sleep(2);");
     same((await slow).branch, "*", "inside a transaction");
     await exec(s, "ROLLBACK;");
+
+    // Its tables, read through the same prompt.
+    const said = s.recs.length, pane = document.querySelector<HTMLElement>(`.session[data-id="${s.id}"]`)!, data = () => pane.querySelector<HTMLElement>(".data"), cellsOf = (row: number) => [...data()!.querySelectorAll(`.tr[data-i="${row}"] [role=gridcell]`)].map((c) => c.textContent);
+    const button = (t: string) => [...data()!.querySelectorAll("button")].find((b) => b.textContent!.trim().startsWith(t))!, idle = () => until("the answer", () => !s.tables!.busy);
+    must(/shop.*production.*only reads/.test(pane.querySelector(".base")!.textContent!), "nothing above says where this is");
+    app.do("tables"); await until("the tables", () => data() && data()!.querySelectorAll("[role=option]").length === 3); await idle();
+    same(data()!.querySelector<HTMLSelectElement>("nav select")!.value, "shop", "the database that is chosen");
+    must(data()!.contains(document.activeElement) && /audit/.test(data()!.textContent!), "the tables don't have the keyboard");
+    const list = data()!.querySelector("[role=listbox]")!, down = (key: string) => list.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
+    down("ArrowDown"); await until("why not", () => /permission denied for table customers/.test(data()!.querySelector("[role=alert]")?.textContent ?? ""));
+    down("ArrowDown"); await until("the rows", () => cellsOf(0).length === 3); await idle();
+    same([cellsOf(0), cellsOf(1)], [["1", "paid", "a | b"], ["9007199254740993", "wait ↵ ing", "null"]], "the first rows");
+    must(/Rows 1 to 50 of about 1,240/.test(data()!.textContent!), "which rows they are");
+    button("Next").click(); await until("the last page", () => cellsOf(0)[0] === "51" && button("Next").disabled); await idle();
+    button("state").click(); await until("sorted by the database", () => data()!.querySelector("[aria-sort=ascending]")); await idle();
+    must(/ORDER BY "state", "id" LIMIT 51 \\g/.test(s.recs.at(-1)!.command), `how it was sorted: ${s.recs.at(-1)!.command}`);
+    button("+ Filter").click(); await sleep(50);
+    const [col] = data()!.querySelectorAll<HTMLSelectElement>(".filter select"), val = data()!.querySelector<HTMLInputElement>(".filter input")!;
+    col.value = "state"; col.dispatchEvent(new Event("change", { bubbles: true })); val.value = "paid"; val.dispatchEvent(new Event("input", { bubbles: true })); await sleep(20);
+    button("Apply").click(); await until("filtered by the database", () => cellsOf(0)[2] === "only this one"); await idle();
+    // A query of one's own, and the prompt it ran at.
+    button("Query").click(); await until("the box", () => document.activeElement?.matches(".write textarea"));
+    const write = document.activeElement as HTMLTextAreaElement;
+    must(/^SELECT \* FROM orders LIMIT 100;$/.test(write.value), "it doesn't begin with the table");
+    write.value = "select * from orders limit 2"; write.dispatchEvent(new Event("input", { bubbles: true })); await sleep(20);
+    write.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", metaKey: true, bubbles: true })); await until("its rows", () => /12\.50/.test(data()!.querySelector(".out .table")?.textContent ?? "")); await idle();
+    app.do("view"); await sleep(50);
+    must(!data() && s.recs.length > said + 6 && pane.querySelector(".host")!.contains(document.activeElement), "the prompt isn't back");
+    must(/Run for the tables/.test(el(s, s.recs.at(-2)!).el.textContent!), "it doesn't say why that ran");
+    s.send("sel"); await sleep(150); app.do("tables"); await sleep(50); button("Refresh").click(); await until("that something is typed", () => /typed at the prompt/.test(data()!.textContent!)); app.do("view"); s.send("\x15"); await until("an empty prompt", () => s.recorder.blank);
+    // Another database, and one that isn't there.
+    app.do("tables"); await until("the choice", () => data()?.querySelector("nav select:not(:disabled)"));
+    const choose = async (name: string) => { const b = data()!.querySelector<HTMLSelectElement>("nav select")!; b.value = name; b.dispatchEvent(new Event("change", { bubbles: true })); await sleep(50); await idle(); };
+    await choose("gone"); must(/"gone" does not exist/.test(data()!.textContent!) && s.tables!.database === "shop", "a database that isn't there");
+    await choose("stats"); same([s.tables!.database, s.cwd, s.tables!.tables.map((t) => t.name)], ["stats", "stats", ["visits"]], "another database");
+    await choose("shop"); app.do("view"); await sleep(50);
 
     // The assistant asks here in SQL's own terms, and the rows are counted only after a key press.
     const card = () => document.querySelector<HTMLElement>(".assist .card"), side = () => document.querySelector<HTMLElement>(".assist")?.innerText ?? "";

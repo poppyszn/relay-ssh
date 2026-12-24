@@ -18,11 +18,20 @@ echo "psql (17.2)"; echo 'Type "help" for help.'; echo
 text=
 while { [ "$text" ] && ask "$more" || ask "$first"; } && IFS= read -r line; do
   text="$text${text:+ }$line"
-  case $text in '') continue ;; \\*) ;; *\;) ;; *) continue ;; esac
+  case $text in '') continue ;; \\*) ;; *\;) ;; *'\g ('*) ;; *) continue ;; esac
   err=false
   case $text in
     \\q) exit ;;
     BEGIN*ROLLBACK\;) sleep 0.1; printf 'BEGIN\nSET\n count \n-------\n  1240\n(1 row)\n\nROLLBACK\n' ;;
+    '\echo :VERSION_NUM') echo 190000 ;;
+    \\connect*) d=${text#*\"}; d=${d%\"*}; if [ "$d" = gone ]; then echo '\connect: connection to server failed: FATAL:  database "gone" does not exist'; echo 'Previous connection kept'; else db=$d; echo "You are now connected to database \"$db\" as user \"app\"."; fi ;;
+    *'FROM pg_database'*) printf '["database","shop","","",""]\n["database","gone","","",""]\n["database","stats","","",""]\n'
+      if [ "$db" = shop ]; then printf '["table","public","customers","r","-1"]\n["table","public","orders","r","1240"]\n["table","audit","log","v","-1"]\n'; else echo '["table","public","visits","r","9"]'; fi ;;
+    *pg_attribute*) printf '["id","bigint","0"]\n["state","text","-1"]\n["note","text","-1"]\n' ;;
+    *to_json*customers*) err=true; echo 'ERROR:  permission denied for table customers' ;;
+    *to_json*\"state\"\ =\ \'paid\'*) echo '["1","paid","only this one"]' ;;
+    *to_json*OFFSET\ 50*) printf '["51","waiting","the last"]\n' ;;
+    *to_json*) for i in $(seq 51); do [ $i = 2 ] && echo '["9007199254740993","wait\ning",null]' || echo "[\"$i\",\"paid\",\"a | b\"]"; done ;;
     BEGIN\;) tx='*'; echo BEGIN ;;
     ROLLBACK\;) tx=; echo ROLLBACK ;;
     *pg_sleep*) sleep 1.5; printf ' pg_sleep \n----------\n \n(1 row)\n\n' ;;

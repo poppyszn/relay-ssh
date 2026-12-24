@@ -210,6 +210,7 @@ func menu(app *application.App, do func(id string), changed map[string]string) *
 	add(view, "Take Over from the Assistant", "assist-over", "Cmd+Shift+J")
 	view.AddSeparator()
 	add(view, "Switch View and Original", "view", "Cmd+R")
+	add(view, "Tables of a Postgres Tab", "tables", "Cmd+Alt+R")
 	add(view, "Previous Command", "prev-command", "Cmd+Up")
 	add(view, "Next Command", "next-command", "Cmd+Down")
 	add(view, "Latest Output", "latest", "Cmd+Shift+Down")

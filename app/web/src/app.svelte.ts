@@ -468,7 +468,7 @@ class App {
       case "restore": this.overlay = ""; void this.restore(); break;
       case "palette": this.show("palette"); break;
       case "shortcuts": this.show("shortcuts"); break;
-      case "find": this.finding = true; break;
+      case "find": if (s?.browsing) s.toFind?.(); else this.finding = true; break;
       case "find-next": s?.step(1); break;
       case "find-prev": s?.step(-1); break;
       case "zoom-in": zoom(1); break;
@@ -484,6 +484,7 @@ class App {
       case "missions": this.mission = "now"; this.show("missions"); break;
       case "record": this.mission = "record"; this.overlay = ""; this.show("missions"); break;
       case "view": s?.toggleView(); break;
+      case "tables": this.overlay = ""; if (s?.database) s.showTables(); else s?.say("This is for a Postgres tab"); break;
       case "settings": this.overlay = ""; if (!this.settings) { (document.activeElement as HTMLElement | null)?.blur(); this.settings = "Appearance"; } break;
       case "about": this.overlay = ""; this.settings = "About"; break;
       case "views": settings.views = settings.views === "never" ? "auto" : "never"; save(); break;
@@ -563,6 +564,7 @@ export const actions: { id: string; title: string; group: string; note?: () => s
   { group: "Session", id: "next-command", title: "Next command" },
   { group: "Session", id: "latest", title: "Jump to latest output" },
   { group: "Session", id: "view", title: "Switch between view and original" },
+  { group: "Session", id: "tables", title: "Show the tables of a Postgres tab" },
   { group: "Session", id: "copy-command", title: "Copy command" },
   { group: "Session", id: "copy-output", title: "Copy output" },
   { group: "Session", id: "run-again", title: "Run the last command again" },

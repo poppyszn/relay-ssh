@@ -16,6 +16,7 @@
   import { isLight, save, settings } from "../settings.svelte";
   import type { Session } from "../session/session.svelte";
   import type { Area } from "../panes";
+  import TablesView from "../db/TablesView.svelte";
   import Find from "./Find.svelte";
   import PaneBar from "./PaneBar.svelte";
 
@@ -58,8 +59,8 @@
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div class="session" class:behind={!area} class:pane={split} hidden={!area && !s.opening} data-id={s.id} style:left="{(area?.x ?? 0) * 100}%" style:top="{(area?.y ?? 0) * 100}%" style:width="{(area?.w ?? 1) * 100}%" style:height="{(area?.h ?? 1) * 100}%"
   onfocusin={() => { if (area && !active) app.select(s); }} onpointerdowncapture={() => { if (area && !active) app.select(s); }}>
+  <div class="tops" bind:offsetHeight={head}>
   {#if split}<PaneBar session={s} {active} />{/if}
-  {#if active && app.finding}<Find session={s} />{/if}
   {#if s.plain && !s.full}
     <div class="ui plain">
       <b>Plain terminal</b><span>· blocks are off in this session, so tables and logs stay as they are printed</span>
@@ -68,14 +69,22 @@
   {/if}
 
   {#if s.talk}
-    <div class="agent" bind:offsetHeight={head}>
+    <div class="agent">
       <div class="ui"><span>{s.cwd} · running {elapsed(s.now - s.since)}</span><span class="which">
         {#if s.talk.agent !== "claude"}<button title="It can't show this conversation, so this one ends" onclick={() => s.ownScreen()}>End and use its own screen</button>{:else}<button aria-pressed={!s.own} onclick={() => s.showOwn(false)}>Conversation</button><button aria-pressed={s.own} title="Claude Code's own screen" onclick={() => s.showOwn(true)}>Original {keysOf("view")}</button>{/if}</span></div>
       <div class="cmd"><Mark of={s.talk.agent} />{s.command}</div>
     </div>
   {/if}
+  {#if s.database && s.integrated && s.phase === "live"}
+    <div class="ui base">
+      <span><b>{s.cwd}</b>{#if s.conn!.production}{" · "}<b class="warn">production</b>{/if} · {s.conn!.writes ? "changes are allowed" : "only reads"}</span>
+      <span class="which"><button aria-pressed={!s.browsing} onclick={() => s.showTables(false)}>Prompt{s.browsing ? ` ${keysOf("view")}` : ""}</button><button aria-pressed={s.browsing} onclick={() => s.showTables(true)}>Tables{s.browsing ? "" : ` ${keysOf("tables")}`}</button></span>
+    </div>
+  {/if}
+  </div>
+  {#if active && app.finding}<Find session={s} top={head} />{/if}
 
-  <div class="page" class:under={s.talking} inert={s.talking} bind:this={page}>
+  <div class="page" class:under={s.talking || s.browsing} inert={s.talking || s.browsing} bind:this={page}>
     {#if !settings.welcomed && s === app.strip[0] && !s.remote && s.untouched}
       <div class="welcome" role="note">
         <div class="ui"><span>Welcome to Relay</span><button onclick={() => { settings.welcomed = true; save(); s.focus(); }}>Don't show again</button></div>
@@ -189,6 +198,8 @@
 
   {#if s.talking}<AgentView session={s} {active} top={head} />{/if}
 
+  {#if s.browsing}<TablesView session={s} {active} top={head} />{/if}
+
   {#if s.menu}
     {@const r = s.menu.r}
     {@const now = s.shown.get(r)?.kind}
@@ -212,15 +223,15 @@
 
   {#if s.gift && !s.notice}<div {@attach fromBottom} class="note float" role="status"><span>{s.gift.name} goes to your next command, if it runs {s.gift.programs.join(" or ")}</span><button onclick={() => app.takeBack(s)}>Cancel</button></div>{/if}
 
-  {#if s.above && !s.full && !s.talk}
-    <div class="above"><div class="ui"><span>{s.cwd} · running {elapsed(s.now - s.since)}<Tally session={s} /></span>{#if s.scrolledUp}<span>Scrolled up · still printing</span>{/if}</div><div>{s.above}</div></div>
+  {#if s.above && !s.full && !s.talk && !s.browsing}
+    <div class="above" style:top="{head}px"><div class="ui"><span>{s.cwd} · running {elapsed(s.now - s.since)}<Tally session={s} /></span>{#if s.scrolledUp}<span>Scrolled up · still printing</span>{/if}</div><div>{s.above}</div></div>
   {/if}
   {#if s.selection.commands > 1}
     <div {@attach fromBottom} class="note float">
       <span>{plural(s.selection.lines, "line")} across {s.selection.commands} commands</span><span class="ui">⌘C copies them as shown, without Relay's captions</span>
       <button onclick={() => copyText(s.selected(true))}>Copy with $ prompts</button>
     </div>
-  {:else if s.scrolledUp && s.fresh > 0 && !s.full && !s.talk}
+  {:else if s.scrolledUp && s.fresh > 0 && !s.full && !s.talk && !s.browsing}
     <button {@attach fromBottom} class="note float" onclick={() => s.follow()}><span>↓ {count(s.fresh)} new {s.fresh === 1 ? "line" : "lines"}</span><span class="ui">Jump to latest {keysOf("latest")}</span></button>
   {/if}
 </div>
@@ -237,6 +248,9 @@
   .agent { flex: none; padding: 4px 24px 12px 64px; user-select: none; -webkit-user-select: none; }
   .agent .ui { display: flex; justify-content: space-between; margin-bottom: 4px; }
   .agent .cmd { font: 500 calc(13px * var(--k)) / calc(20px * var(--k)) var(--mono); margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tops { flex: none; }
+  .base { padding: 4px 24px 8px 64px; display: flex; justify-content: space-between; gap: 16px; user-select: none; -webkit-user-select: none; white-space: nowrap; overflow: hidden; }
+  .base b { font-weight: 400; color: var(--text); } .base .warn { color: var(--warn); }
   .which { display: flex; gap: 20px; } .which button:hover, .which button[aria-pressed="true"] { color: var(--text); }
   .under { visibility: hidden; }
   .views { position: fixed; z-index: 6; width: 300px; padding: 6px; font: 400 13px/20px var(--ui); }

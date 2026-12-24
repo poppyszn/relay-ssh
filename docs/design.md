@@ -226,7 +226,18 @@ connection, an AWS instance or a command of your own.
 - **Blocks come from psql's own prompt,** which Relay gives its markers with `-v PROMPT1`. psql has no marker for a statement that
   begins, so one that brings no prompt within 0.15 seconds counts as running. A `~/.psqlrc` that sets a prompt wins, and the tab is
   then a plain terminal.
-- The caption names the database, says "production", and says when a transaction is open.
+- The caption names the database, says "production", and says when a transaction is open. A line above the prompt says it too.
+
+**Tables** (⌥⌘R) covers the prompt with the database's tables, a page of rows and a box for longer queries. ⌘R goes back.
+
+- It has no connection of its own. Every statement is typed at the tab's `psql`, one at a time, so the sign-in, the read-only rule and
+  an open transaction are the same, and each is a block at the prompt, marked "Run for the tables".
+- The database filters, sorts and pages: 50 rows at a time, in the order of the primary key unless another is chosen. The number
+  of rows is the database's own estimate.
+- Values come back as JSON text (`db/sql.ts`), so a line break or a bar in one can't be taken for another row, and long numbers keep
+  their digits. A value is cut at 1,000 characters. A row that can't be read is said, never left out quietly.
+- A query is run as typed and its result is drawn as at the prompt.
+- Nothing is edited here, and there is no table design. It needs psql 13 or newer. A password question brings the prompt back.
 
 ### Backup and restore
 

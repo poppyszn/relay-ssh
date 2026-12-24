@@ -129,7 +129,7 @@ export function renderTemplate(command: string, value: (field: string) => string
 }
 
 /** The actions a row offers, hidden when a value they need is missing or unsafe. */
-export function actionsFor(command: string, table: Table, source: Source, row: number): RowActions | undefined {
+export function actionsFor(command: string, table: Table, source: Pick<Source, "lines">, row: number): RowActions | undefined {
   const b = matchTable(command, table);
   if (!b) return undefined;
   const seen = new Map<string, string | undefined>();
