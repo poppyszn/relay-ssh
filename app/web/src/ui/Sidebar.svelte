@@ -2,7 +2,7 @@
   import { untrack } from "svelte";
   import { back, fade, forward, fromRight, room } from "../motion";
   import { keysOf } from "../shortcuts.svelte";
-  import { app } from "../app.svelte";
+  import { app, tunnelState } from "../app.svelte";
   import { groups, kinds, needs } from "../connections";
   import { save, settings } from "../settings.svelte";
   import type { Connection } from "../session/session.svelte";
@@ -14,7 +14,7 @@
 
   let aside: HTMLElement;
   let text = $state(""), picked = $state(""), search: HTMLInputElement | undefined = $state(), list: HTMLElement | undefined = $state();
-  const open = $derived(app.tabs.flatMap((t, i) => (t.conn ? [{ conn: app.connections.find((c) => c.id === t.conn!.id) ?? t.conn, tab: t, n: i + 1 }] : [])));
+  const open = $derived([...app.strip.filter((t) => !t.tunnel), ...app.tabs.filter((t) => t.tunnel)].flatMap((t, i) => (t.conn ? [{ conn: app.connections.find((c) => c.id === t.conn!.id) ?? t.conn, tab: t, n: i + 1 }] : [])));
   const shown = $derived(groups(app.connections, text, settings.folded));
   // A connection can be listed twice, as an open tab and in its folder, so rows have their own names.
   const rows = $derived([...(text.trim() ? [] : open.map((o) => ({ key: `tab-${o.tab.id}`, conn: o.conn }))), ...shown.flatMap((g) => (g.folded ? [] : g.list.map((conn) => ({ key: conn.id, conn }))))]);
@@ -36,8 +36,9 @@
 
   function go(c: Connection, fresh: boolean, key = "") {
     if (c.protocol === "rdp") return;
+    if (c.protocol === "tunnel") return app.switch(c);
     const tab = key.startsWith("tab-") ? app.tabs.find((t) => `tab-${t.id}` === key) : app.tabs.find((t) => t.conn?.id === c.id);
-    if (tab && !fresh) { app.select(tab); tab.focus(); } else app.connect(c);
+    if (tab && !fresh) { app.select(tab); tab.focus(); } else void app.connect(c);
   }
   const fold = (f: string) => { settings.folded = { ...settings.folded, [f]: !settings.folded[f] }; save(); };
   function onkeydown(e: KeyboardEvent) {
@@ -90,7 +91,7 @@
         {:else if !shown.length}<p>Nothing matches “{text.trim()}”</p>{/if}
         {#if open.length && !text.trim()}
           <div class="ui group">Open</div>
-          {#each open as o (o.tab.id)}{@render row(o.conn, `tab-${o.tab.id}`, [o.conn.folder, `Tab ${o.n}`].filter(Boolean).join(" · "))}{/each}
+          {#each open as o (o.tab.id)}{@render row(o.conn, `tab-${o.tab.id}`, [o.conn.folder, o.tab.tunnel ? "" : `Tab ${o.n}`].filter(Boolean).join(" · "))}{/each}
         {/if}
         {#each shown as g (g.folder)}
           {#if g.folder || shown.length > 1 || open.length}<button class="ui group" aria-expanded={!g.folded} onclick={() => fold(g.folder)}><i class="chev" class:shut={g.folded}>▾</i> {g.name}{g.folded ? ` · ${g.list.length}` : ""}</button>{/if}
@@ -111,13 +112,18 @@
   {@const on = now?.key === key}
   <!-- svelte-ignore a11y_click_events_have_key_events -->
   <div class="item" class:on role="option" tabindex="-1" aria-selected={on} data-key={key} onclick={() => { picked = key; }} ondblclick={(e) => go(c, e.metaKey, key)}>
-    <div class="line"><span class="name" class:off={c.protocol === "rdp"}>{c.name}</span><span class="ui">{end}</span></div>
+    <div class="line"><span class="name" class:off={c.protocol === "rdp"}>{c.name}</span>{#if c.protocol === "tunnel"}{@const t = tunnelState(app.tunnel(c))}
+      <button class="ui turn" role="switch" aria-checked={t.on} aria-label={`${c.name}, ${t.word}`} ondblclick={(e) => e.stopPropagation()} onclick={() => app.switch(c)}><span class:bad={t.bad}>{t.word}</span><i class:on={t.on} class:live={t.word === "On"}></i></button>
+      {:else}<span class="ui">{end}</span>{/if}</div>
     {#if lacks(c).length}<div class="ui"><span class="bad">Not installed: {lacks(c).join(", ")}</span></div>{/if}
     {#if on}<div {@attach fade}>
       {#if c.protocol === "rdp"}<div class="ui">Remote Desktop isn't available in this version. The connection is kept.</div>
       {:else}<code>{c.run}</code>{/if}
       <div class="ui does">
-        {#if c.protocol !== "rdp"}
+        {#if c.protocol === "tunnel"}
+          {@const t = app.tunnel(c)}
+          <button onclick={() => app.switch(c)}>↵ {tunnelState(t).on ? "Turn off" : "Turn on"}</button>{#if t}<button onclick={() => app.select(t)}>Show its output</button>{/if}<button onclick={() => app.edit(c)}>E Edit</button>
+        {:else if c.protocol !== "rdp"}
           <button onclick={() => go(c, false, key)}>↵ {key.startsWith("tab-") ? "Go to tab" : "Open"}</button><button onclick={() => go(c, true)}>⌘↵ New tab</button><button onclick={() => app.edit(c)}>E Edit</button>
         {/if}
         <button onclick={() => (app.deleting = c)}>⌘⌫ Delete</button>
@@ -159,6 +165,11 @@
   .side :global(.does) { display: flex; gap: 14px; padding: 2px 0; }
   .side :global(.does button:hover) { color: var(--text); }
   .bad { color: var(--err); }
+  .turn { display: flex; align-items: center; gap: 8px; flex: none; } .turn:hover { color: var(--text); }
+  .turn i { width: 22px; height: 12px; border-radius: 6px; background: var(--bg); box-shadow: inset 0 0 0 1px var(--muted); position: relative; transition: background-color 0.16s, box-shadow 0.16s; }
+  .turn i::after { content: ""; position: absolute; left: 3px; top: 3px; width: 6px; height: 6px; border-radius: 50%; background: var(--muted); transition: translate 0.16s, background-color 0.16s; }
+  .turn i.on::after { translate: 10px; background: var(--text); }
+  .turn i.live { background: var(--ansi-2); box-shadow: none; } .turn i.live::after { background: var(--bg); }
   .side :global(.foot) { padding: 12px 16px; }
   .foot button:disabled { opacity: 0.5; }
   @media (max-width: 900px) { .side { position: absolute; right: 0; top: 0; bottom: 0; z-index: 4; max-width: 100%; box-shadow: -12px 0 32px var(--shadow); } }

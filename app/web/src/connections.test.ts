@@ -16,6 +16,9 @@ test("what a connection needs installed", () => {
   expect(needs({ ...blank("command"), command: "FOO=1 tsh ssh x" })).toEqual(["tsh"]);
   expect(needs({ ...blank("command"), command: "$(x) y" })).toEqual([]);
   expect(needs(blank())).toEqual([]);
+  expect(needs(blank("postgres"))).toEqual(["psql"]);
+  expect(needs({ ...blank("tunnel"), instance: "i-1" })).toEqual(["aws", "session-manager-plugin"]);
+  expect(needs({ ...blank("tunnel"), command: "./tunnel.sh" })).toEqual([]);
 });
 test("the aws-vault setting", () => {
   expect(vaultLine({ name: "role", keyless: "base", mfa: false })).toBe("credential_process = aws-vault export --format=json base");

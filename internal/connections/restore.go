@@ -141,7 +141,7 @@ func (p Plan) Apply(choices map[string]Choice, from string) (config.Store, Resul
 	}
 	finish := func(t config.Profile) config.Profile {
 		t.ID, t.Jump, t.Key, t.Restored = here[t.ID], here[t.Jump], p.key(t.Key), ""
-		if t.Protocol == config.ProtocolCommand {
+		if t.Command != "" {
 			t.Restored = from
 			res.Commands++
 		}

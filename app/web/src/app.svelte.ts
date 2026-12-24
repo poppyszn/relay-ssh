@@ -47,6 +47,8 @@ class App {
   private checked = new Map<string, Promise<void>>();
   problem = $state(""); // why the connections couldn't be read
 
+  /** The tabs at the top. A tunnel is one only while it is in front. */
+  get strip() { return this.tabs.filter((t) => !t.tunnel || t.id === this.active); }
   get current() { return this.tabs.find((t) => t.id === this.active); }
 
   /** Opens the tabs of last time: those whose programs still run as they are now, and the rest at the same place. */
@@ -55,12 +57,14 @@ class App {
     const { tabs, active } = tabsFrom(got.tabs, settings.tabsBack ? got.layout : null), open: Session[] = [];
     if (tabs.length) await this.load();
     tabs.forEach((t, i) => {
-      const conn = t.conn ? this.connections.find((c) => c.id === t.conn) : undefined, behind = i !== active;
+      const conn = t.conn ? this.connections.find((c) => c.id === t.conn) : undefined, tunnel = conn?.protocol === "tunnel", behind = i !== active || tunnel;
+      if (tunnel && !t.live) return; // it was turned off by quitting
       const target: Target | undefined = t.kind === "host" && t.host ? { kind: "host", host: t.host } : (t.kind === "saved" || t.kind === "signin") && conn ? { kind: t.kind, conn } : t.kind === "local" || t.live ? { kind: "local" } : undefined;
       if (target) open.push(this.add(target, t.live ? { attach: t.id, behind } : { cwd: target.kind === "local" ? t.cwd : undefined, rest: target.kind !== "local", behind }));
     });
-    if (!open.length) this.open();
-    else { this.tabs = open; this.select(open.find((s) => !s.opening) ?? open[0]); }
+    this.tabs = open;
+    const seen = open.filter((s) => !s.tunnel);
+    if (!seen.length) this.open(); else this.select(seen.find((s) => !s.opening) ?? seen[0]);
     this.settled = true;
   }
   settled = $state(false); // the tabs of last time are open, so what is open now may be written down
@@ -80,6 +84,7 @@ class App {
 
   private add(target: Target, start: ConstructorParameters<typeof Session>[1]) {
     const s = new Session(target, start);
+    s.onUp = () => { if (this.active === s.id && this.before && this.tabs.includes(this.before)) this.select(this.before); this.before = undefined; };
     s.needVault = () => this.do("vault");
     s.saved = () => void vault.load();
     s.askAbout = (r) => { const c = this.chat(s); c.about = r; c.aboutTab = s; this.do("assistant"); };
@@ -92,12 +97,33 @@ class App {
   }
 
   /** Opens a saved connection. A command from a backup is shown first, and Go refuses to run it until then. */
-  connect(c: Connection) {
-    if (c.restored) this.checking = c; else this.open({ kind: "saved", conn: c });
+  async connect(c: Connection): Promise<Session | undefined> {
+    if (c.restored) { this.checking = c; return; }
+    if (c.protocol === "tunnel") { await this.turnOn(c); return; }
+    const t = c.protocol === "postgres" ? this.connections.find((x) => x.id === c.jump) : undefined;
+    if (t && this.tunnel(t)?.phase !== "live") {
+      this.current?.say(`Turning on ${t.name} first`);
+      if (!await this.turnOn(t)) { this.select(this.tunnel(t)); return; } // what went wrong is there to read
+    }
+    return this.open({ kind: "saved", conn: c });
   }
+
+  // --- tunnels: sessions out of sight, with a switch each ---------------------------------------------
+  tunnel(c: Connection) { return this.tabs.find((t) => t.tunnel && t.conn!.id === c.id); }
+  /** Gives whether it came up. */
+  turnOn(c: Connection): Promise<boolean> {
+    if (c.restored) { this.checking = c; return Promise.resolve(false); }
+    let s = this.tunnel(c);
+    if (!s) { s = this.add({ kind: "saved", conn: c }, { behind: true }); this.tabs = [...this.tabs, s]; }
+    else if (s.phase === "ended") { s.target = { kind: "saved", conn: c }; s.retry(); }
+    return s.up();
+  }
+  switch(c: Connection) { const s = this.tunnel(c); if (s && tunnelState(s).on) this.close(s, true); else void this.turnOn(c); }
+  private before: Session | undefined; // was in front of a tunnel that had something to ask
+  forward(s: Session) { if (s.id !== this.active) { this.before = this.current; this.select(s); } }
   async trust(c: Connection) {
     this.checking = undefined;
-    try { await ask("trust", { id: c.id, command: c.command }); await this.load(); this.open({ kind: "saved", conn: { ...c, restored: "" } }); }
+    try { await ask("trust", { id: c.id, command: c.command }); await this.load(); void this.connect({ ...c, restored: "" }); }
     catch (e) { this.current?.say((e as Error).message); void this.load(); }
   }
 
@@ -173,12 +199,13 @@ class App {
     if (!s) return;
     if (!sure && s.running && s.phase === "live" && !(s.remote && !s.integrated && !s.full)) { this.closing = s; return; }
     this.closing = undefined;
-    const at = this.tabs.indexOf(s);
+    const others = this.strip.filter((t) => t !== s && !t.tunnel), at = this.strip.indexOf(s);
+    if (!s.tunnel && !others.length && this.tabs.length > 1) return this.quit(); // tunnels are still on
     this.clearNotices(s.id);
     s.dispose();
     this.tabs = this.tabs.filter((t) => t !== s);
     if (!this.tabs.length) void ask("quit");
-    else if (s.id === this.active) this.select(this.tabs[Math.min(at, this.tabs.length - 1)]);
+    else if (s.id === this.active) this.select(this.before && others.includes(this.before) ? this.before : others[Math.min(at, others.length - 1)]);
   }
 
   /** Tabs with something to lose. A remote shell counts as a session, its login is not "running". */
@@ -300,11 +327,11 @@ class App {
     if (this.recording) return this.recording(id);
     // Anything that shows something in the window leaves the settings; what opens above them doesn't.
     if (this.settings && !/^(settings|about|zoom-|theme-|quit|backup|restore|vault-lock|palette|shortcuts|views|offer-|keep-prompt|import)/.test(id)) { this.settings = ""; if (id === "close-tab") return this.current?.focus(); }
-    const s = this.current, n = this.tabs.length;
-    const go = (i: number) => this.select(this.tabs[(i + n) % n]);
-    const at = this.tabs.findIndex((t) => t.id === this.active);
+    const s = this.current, tabs = this.strip, n = tabs.length;
+    const go = (i: number) => this.select(tabs[(i + n) % n]);
+    const at = tabs.findIndex((t) => t.id === this.active);
     const tab = /^tab-(\d)$/.exec(id);
-    if (tab) return this.select(tab[1] === "9" ? this.tabs.at(-1) : this.tabs[+tab[1] - 1]);
+    if (tab) return this.select(tab[1] === "9" ? tabs.at(-1) : tabs[+tab[1] - 1]);
     const leave = () => (document.activeElement as HTMLElement | null)?.blur(); // the sidebar takes the keyboard
     switch (id) {
       case "new-tab": this.overlay = ""; this.open(); break;
@@ -362,6 +389,14 @@ export const app = new App();
 /** The agent that is running in a tab, or undefined. */
 export const agentIn = (s: Session) => (s.talk ? s.talk.agent : s.running && s.phase === "live" ? agentOf(s.command) : undefined);
 
+/** A tunnel's switch, and what it says beside it. */
+export function tunnelState(s: Session | undefined): { on: boolean; word: string; bad: boolean } {
+  if (!s) return { on: false, word: "Off", bad: false };
+  if (s.phase !== "ended") return s.phase === "live" ? { on: true, word: "On", bad: false } : { on: true, word: s.asks ? "Needs you" : "Starting", bad: false };
+  const e = s.ending;
+  return e?.why === "dropped" && e.left ? { on: true, word: "Reconnecting", bad: false } : { on: false, word: e?.why === "failed" ? "Didn't start" : "Off · it closed", bad: true };
+}
+
 /** A tab's name and what it is doing, in words. */
 export function label(s: Session, active: boolean): { name: string; state: string; bad: boolean } {
   const out = (state: string, bad = false) => ({ name: s.user ? `${s.user}${s.where ? `@${s.where}` : ` · ${base(s.cwd)}`}` : s.where || s.dialled || base(s.cwd), state, bad });
@@ -371,6 +406,7 @@ export function label(s: Session, active: boolean): { name: string; state: strin
     if (e?.why === "rest") return out("not connected");
     return e?.why === "dropped" ? out(e.left ? "reconnecting" : "disconnected", !e.left) : e?.why === "failed" ? out(s.remote ? "not connected" : "didn't start", true) : out(s.remote ? "closed" : "exited");
   }
+  if (s.tunnel) return out("on");
   if (app.sideChat?.ask && app.sideChat.askTab === s) return out("needs your OK");
   if (s.talk) {
     const waits = s.talk.asks.length > 0 || !!s.talk.elsewhere;

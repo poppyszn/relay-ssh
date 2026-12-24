@@ -37,7 +37,9 @@ export interface Tunnel { type: string; listen: string; target: string }
 export interface Connection {
   id: string; name: string; alias: string; run: string; folder: string; protocol: string;
   host: string; user: string; port: number; auth: string; key: string; jump: string; forwardAgent: boolean; tunnels: Tunnel[];
-  instance: string; region: string; awsProfile: string; command: string; blocks: string; production: boolean; approvals: string;
+  instance: string; region: string; awsProfile: string; command: string;
+  target: string; database: string; writes: boolean; // where a tunnel leads, and a database
+  blocks: string; production: boolean; approvals: string;
   restored: string; // the backup a command came from, until it was checked
 }
 export type Target = { kind: "local" } | { kind: "saved"; conn: Connection } | { kind: "signin"; conn: Connection } | { kind: "host"; host: string };
@@ -147,7 +149,7 @@ export class Session {
   constructor(public target: Target, private start: { attach?: string; cwd?: string; rest?: boolean; behind?: boolean } = {}) {
     if (start.cwd) this.cwd = start.cwd;
     this.opening = !!start.behind;
-    if (this.through) this.phase = "connecting";
+    if (this.through || this.tunnel) this.phase = "connecting";
   }
 
   // --- passwords: what the vault can do at a prompt ----------------------------------------------------
@@ -171,6 +173,7 @@ export class Session {
   /** Go says the program in front has turned the echo off to ask for something. */
   private async prompted(n: number) {
     this.prompt = n;
+    this.waits = !!n;
     if (this.card?.prompt || n) this.card = undefined;
     if (!n || !settings.offerFill) return;
     const drawn = () => new Promise<void>((r) => this.term.write("", r));
@@ -320,10 +323,21 @@ export class Session {
     from?.dispose();
     return { text: out.join("\n"), back };
   }
+  /** Counts rows at psql's own prompt, in a transaction that can only read and is thrown away. */
+  async countRows(query: string): Promise<string> {
+    if (this.occupied) throw new Error(this.occupied);
+    if (this.recorder.cur?.branch) throw new Error("a transaction is open here");
+    const r = await this.runFor(`BEGIN READ ONLY; SET LOCAL statement_timeout = '5s'; ${query}; ROLLBACK;`);
+    if (!r) throw new Error("psql didn't run it");
+    await this.over(r);
+    const said = r.pieces.map((p) => p.text).join("\n");
+    return /^ *(\d+)$/m.exec(said)?.[1] ?? Promise.reject(new Error(/^ERROR: +(.*)/m.exec(said)?.[1] ?? "psql gave no number"));
+  }
   private put(line: string) {
     this.follow();
     this.send(this.term.modes.bracketedPasteMode ? `\x1b[200~${line.replace(/\x1b/g, "")}\x1b[201~` : line);
-    this.send("\r");
+    if (!this.database) return this.send("\r");
+    setTimeout(() => { this.sending(); this.send("\r"); }, 80); // where a statement ends is known once it shows
   }
 
   /** Brings a command into view. */
@@ -516,7 +530,18 @@ export class Session {
   get remote() { return this.target.kind !== "local"; }
   get conn() { return this.target.kind === "saved" ? this.target.conn : undefined; }
   /** The program that signs in. A saved command has no sign-in Relay can recognise. */
-  get through(): "" | "ssh" | "aws" { return this.target.kind === "host" || this.conn?.protocol === "ssh" ? "ssh" : this.conn?.protocol === "ssm" ? "aws" : ""; }
+  get through(): "" | "ssh" | "aws" { return this.target.kind === "host" || this.conn?.protocol === "ssh" || this.tunnel && this.conn!.jump ? "ssh" : this.conn?.protocol === "ssm" || this.tunnel && this.conn!.instance ? "aws" : ""; }
+  /** It keeps a port open and has no prompt, so it stays out of sight unless it needs something. */
+  get tunnel() { return this.conn?.protocol === "tunnel"; }
+  get database() { return this.conn?.protocol === "postgres"; }
+  private waits = $state(false); // a program in front has turned the echo off
+  get asks() { return this.phase === "connecting" && (!!this.asking || this.waits); }
+  private ups: ((up: boolean) => void)[] = [];
+  private isUp(up: boolean) { for (const f of this.ups.splice(0)) f(up); }
+  /** Whether it comes up, once that is known. */
+  up(): Promise<boolean> { return this.phase === "live" ? Promise.resolve(true) : new Promise((res) => this.ups.push(res)); }
+  onUp?: () => void;
+  private upAt = 0;
   get name() { return this.target.kind === "saved" ? this.target.conn.name : this.target.kind === "host" ? this.target.host : this.target.kind === "signin" ? "AWS sign-in" : ""; }
   /** The machine the shell in front is on; empty for this one. */
   get where() { return this.away || this.name; }
@@ -606,6 +631,7 @@ export class Session {
   private noteThen(note: Note) { this.term.write("", () => this.note(note)); } // after what is being drawn now
   private drew(n: number) {
     this.pos += n;
+    if (this.recorder.pouring) this.recorder.run();
     if (this.past || !this.kept || !(this.due && this.recorder.blank) && this.pos - this.noted < 1 << 20) return;
     const p = this.recorder.place;
     if (!p) return;
@@ -662,7 +688,8 @@ export class Session {
     this.asking = undefined;
     this.ownHints = false;
     if (!this.remote && settings.suggest) ask<string[]>("history", settings.shell).then((h) => learn("", h), () => {});
-    this.phase = this.through ? "connecting" : this.remote ? "live" : "starting";
+    this.waits = false;
+    this.phase = this.through || this.tunnel ? "connecting" : this.remote ? "live" : "starting";
     this.tab = `${this.id}.${++dialsMade}`;
     this.card = this.saving = this.gift = undefined;
     this.prompt = this.held = 0; this.lastFill = this.remoteAt = "";
@@ -675,7 +702,8 @@ export class Session {
     if (settings.keepPrompt) q.set("keep", "1");
     if (settings.shell) q.set("shell", settings.shell);
     if (this.remote && !attach) this.recorder.begin(this.heading);
-    if (this.through === "aws") this.atPrompt(() => this.phase === "connecting", false, () => this.loggedIn()); // aws doesn't say when it is in
+    if (this.tunnel) this.watchTunnel();
+    else if (this.through === "aws") this.atPrompt(() => this.phase === "connecting", false, () => this.loggedIn()); // aws doesn't say when it is in
     if (this.conn?.protocol === "command") {
       this.quiet = performance.now();
       this.atPrompt(() => this.phase === "live" && !this.recorder.marked, false, () => this.loggedIn());
@@ -691,7 +719,7 @@ export class Session {
     ws.onmessage = (e) => {
       if (typeof e.data === "string") {
         const m = JSON.parse(e.data);
-        if (m.t === "hello") { this.kept = m.id ?? ""; this.pos = this.noted = m.at ?? 0; if (!this.remote) { this.phase = "live"; this.plain = !m.integrated; } }
+        if (m.t === "hello") { if (!attach) this.opening = false; this.kept = m.id ?? ""; this.pos = this.noted = m.at ?? 0; if (!this.remote) { this.phase = "live"; this.plain = !m.integrated; } }
         else if (m.t === "prompt") void this.prompted(m.n ?? 0);
         else if (m.t === "held") this.heard(m.n ?? 0, !!m.worked);
         else if (m.t === "exit") end(m.code);
@@ -714,6 +742,7 @@ export class Session {
     this.actionAnswer?.(false);
     this.evictChat?.();
     for (const done of this.ends.values()) done();
+    this.isUp(false);
     clearInterval(this.tick);
     clearTimeout(this.noticeEnds);
     clearTimeout(this.remoteWait);
@@ -749,8 +778,17 @@ export class Session {
       this.echoed = false;
       this.lookups++;
       this.follow();
+      if (d.includes("\r")) this.sending();
     }
     this.send(d);
+  }
+
+  /** psql doesn't say that a statement has begun. One that brings no prompt at once is running. */
+  private sending() {
+    if (!this.database || !this.integrated || this.running) return;
+    const r = this.recorder.cur;
+    this.recorder.enter();
+    setTimeout(() => { if (!this.gone && this.recorder.cur === r) this.recorder.run(); }, 150);
   }
 
   bell = $state(0); // when it last rang, for the tab's flash
@@ -780,14 +818,29 @@ export class Session {
     this.noteThen({ authed: true });
     this.asking = undefined;
     this.judged(true);
-    this.attempt = 0;
+    if (this.tunnel) this.upAt = Date.now(); else this.attempt = 0;
     this.phase = "live";
     if (this.recorder.cur) this.recorder.cur.startedAt = this.since = this.recorder.now();
     this.quiet = performance.now();
+    if (this.tunnel) { this.isUp(true); if (!this.past) this.onUp?.(); return; }
     if (this.conn?.blocks === "off" && !this.agreed) { this.plain = true; return; }
     const always = this.agreed || settings.blocks[this.consent] || this.conn?.blocks === "on";
     if (!always && settings.remote === "never") { this.plain = true; return; }
     this.whenPrompted(always || settings.remote === "always", () => this.phase === "live" && !this.recorder.marked, true);
+  }
+
+  /** ssh says when it has logged in, and by then the port is open. aws prints it, and a command has only the port. */
+  private watchTunnel() {
+    const { jump, instance, port } = this.conn!, tab = this.tab;
+    if (jump) return;
+    let asking = false;
+    const wait = setInterval(() => {
+      if (this.gone || this.tab !== tab || this.phase !== "connecting") return clearInterval(wait);
+      if (this.past || asking) return;
+      if (instance) { if (/Waiting for connections/.test(this.tail())) this.loggedIn(); return; }
+      asking = true;
+      void ask<boolean>("answers", port).then((yes) => { asking = false; if (yes && this.tab === tab && this.phase === "connecting") this.loggedIn(); }, () => { asking = false; });
+    }, 400);
   }
 
   /** An ssh command typed at a prompt: ssh doesn't say when it has logged in, so only a prompt will do. */
@@ -882,10 +935,15 @@ export class Session {
     if (this.authed) this.droppedAt = Date.now();
     if (!this.remote) this.ending = message ? { why: "failed", code, message } : { why: "exited", code };
     else if (!this.authed && this.attempt && !message && !this.needed && refused.why === "reach") this.drop(); // still unreachable: the next try waits longer
-    else if (!this.authed && (message || this.through)) this.ending = { why: "failed", code, message, refused };
+    else if (!this.authed && (message || this.through || this.tunnel)) this.ending = { why: "failed", code, message, refused };
+    else if (this.tunnel && this.authed) { if (Date.now() - this.upAt > 30_000) this.attempt = 0; this.drop(); } // switched on, it should stay on; one that keeps falling over is given up
     else if (code === 255 && was === "live" && this.through === "ssh") this.drop();
     else this.ending = { why: "closed", code };
-    if (!this.visible) this.unseen = code ? "failed" : "done";
+    this.waits = false;
+    if (this.tunnel) {
+      const e = this.ending as End, again = e.why === "dropped" && e.left > 0;
+      if (!again) { this.isUp(false); if (this.authed && !this.visible) this.notifyAgent?.("Tunnel closed", this.name, "Turn it on again in the sidebar", true); }
+    } else if (!this.visible) this.unseen = code ? "failed" : "done";
     this.layoutSoon();
   }
 
@@ -904,7 +962,7 @@ export class Session {
     this.term.reset();
     this.connect();
     this.follow();
-    if (!byItself || (this.visible && !typing)) this.focus(); // a reconnect must not take the keyboard from a dialog
+    if (this.visible && (!byItself || !typing)) this.focus(); // a reconnect must not take the keyboard from a dialog
   }
 
   private everySecond() {
@@ -1207,7 +1265,8 @@ export class Session {
       if (this.by.has(r)) parts.push(`Run by ${agents[this.by.get(r)!].name}`);
       if (r.host || r.user) parts.push([r.user, r.host].filter(Boolean).join("@"));
       parts.push(r.cwd);
-      if (r.branch) parts.push(`\0${r.branch}`);
+      if (this.database && this.conn!.production) parts.push("production");
+      if (r.branch) parts.push(!this.database ? `\0${r.branch}` : r.branch === "!" ? "in a failed transaction" : "in a transaction");
       if (going && for_ >= 1000) parts.push(`running ${elapsed(for_)}`);
       else if (!going && r.kind === "command" && r.exitCode !== null) parts.push(duration(r.duration));
     }

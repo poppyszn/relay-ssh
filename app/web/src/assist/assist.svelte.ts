@@ -183,9 +183,9 @@ export class Chat {
   }
   private seen(about: Rec | undefined = this.newest, s: Session = this.tab) {
     const place = this.place && this.placeOf === s ? this.place.place : s.remote || s.where || s.dialled ? "remote" : "mac";
-    const where = { mac: "on this Mac", remote: "on another machine", unknown: "in a shell Relay can't place" }[place];
+    const where = s.database ? "at psql's prompt, where a command is an SQL statement" : { mac: "on this Mac", remote: "on another machine", unknown: "in a shell Relay can't place" }[place];
     const doing = s.phase === "ended" ? "the session has ended" : s.running ? `running ${s.command}` : "";
-    const tabs = app.tabs.map((t, i) => ({ index: i + 1, current: t === s, name: this.nameOf(t), folder: t.cwd, doing: t.phase === "ended" ? "the session has ended" : t.running ? `running ${t.command}` : "" }));
+    const tabs = app.strip.map((t, i) => ({ index: i + 1, current: t === s, name: this.nameOf(t), folder: t.cwd, doing: t.phase === "ended" ? "the session has ended" : t.running ? `running ${t.command}` : "" }));
     return { name: this.nameOf(s), place: where, folder: s.cwd, doing, last: about && this.look(about, s), earlier: this.commandsIn(s).filter((r) => r !== about).slice(-8).map((r) => this.look(r, s)), tabs };
   }
   /** Where a command would run, and what Go makes of it. */
@@ -213,18 +213,18 @@ export class Chat {
     if (!raw || /^(current|this|here|active)$/i.test(raw)) return cur;
     const numbered = /^tab\s*(\d+)$/i.exec(raw) ?? /^(\d+)$/.exec(raw);
     if (numbered) {
-      const hit = app.tabs[+numbered[1] - 1];
+      const hit = app.strip[+numbered[1] - 1];
       if (hit) return hit;
-      throw new Error(`There is no tab ${numbered[1]}; ${app.tabs.length} ${app.tabs.length === 1 ? "tab is" : "tabs are"} open.`);
+      throw new Error(`There is no tab ${numbered[1]}; ${app.strip.length} ${app.strip.length === 1 ? "tab is" : "tabs are"} open.`);
     }
     const q = raw.toLowerCase();
-    const hits = app.tabs.filter((t) => {
+    const hits = app.strip.filter((t) => {
       const names = [t.conn?.name, t.conn?.alias, t.conn?.id, t.conn?.host, t.conn?.folder, t.conn?.folder && t.conn.name ? `${t.conn.folder}/${t.conn.name}` : "", t.name, t.where, t.away, t.target.kind === "host" ? t.target.host : "", t.tab, base(t.cwd)].filter(Boolean) as string[];
       return names.some((x) => x.toLowerCase() === q) || (q.length >= 3 && names.some((x) => x.toLowerCase().includes(q)));
     });
     if (hits.length === 1) return hits[0];
-    if (!hits.length) throw new Error(`No open tab matches “${raw}”. Open tabs: ${app.tabs.map((t, i) => (this.shares.host ? `${i + 1}. ${this.nameOf(t)}` : i + 1)).join(", ")}.`);
-    throw new Error(`“${raw}” matches more than one tab: ${hits.map((t) => `tab ${app.tabs.indexOf(t) + 1}${this.shares.host ? ` (${this.nameOf(t)})` : ""}`).join(", ")}. Use its number.`);
+    if (!hits.length) throw new Error(`No open tab matches “${raw}”. Open tabs: ${app.strip.map((t, i) => (this.shares.host ? `${i + 1}. ${this.nameOf(t)}` : i + 1)).join(", ")}.`);
+    throw new Error(`“${raw}” matches more than one tab: ${hits.map((t) => `tab ${app.strip.indexOf(t) + 1}${this.shares.host ? ` (${this.nameOf(t)})` : ""}`).join(", ")}. Use its number.`);
   }
 
   // --- what it may do --------------------------------------------------------------------------------------
@@ -241,7 +241,7 @@ export class Chat {
     switch (tool) {
       case "run_command": return this.run(String(input.command ?? "").trim(), String(input.reason ?? ""), still, input.tab);
       case "read_session": return this.read(Math.min(20, Math.max(1, +input.commands || 1)), input.tab);
-      case "list_tabs": return { text: JSON.stringify(app.tabs.map((t, i) => ({ tab: i + 1, current: t === this.tab, ...(this.shares.host ? { name: this.nameOf(t), folder: t.cwd, doing: t.phase === "ended" ? "the session has ended" : t.running ? `running ${t.command}` : "" } : {}) }))) };
+      case "list_tabs": return { text: JSON.stringify(app.strip.map((t, i) => ({ tab: i + 1, current: t === this.tab, ...(this.shares.host ? { name: this.nameOf(t), folder: t.cwd, doing: t.phase === "ended" ? "the session has ended" : t.running ? `running ${t.command}` : "" } : {}) }))) };
       case "list_connections": return { text: JSON.stringify(app.connections.map(shownConnection)) };
       case "open_connection": return this.open(String(input.name ?? ""), still);
       case "save_connection": return this.save(input);
@@ -290,7 +290,7 @@ export class Chat {
         if (p.place === asked.place && p.doing === asked.doing && p.production === asked.production) break;
       }
       how = `approved by you at ${clock()}`;
-      line = command;
+      line = s.database && !/^\s*\\|;\s*$/.test(command) ? `${command};` : command; // psql would wait for the rest
     }
     if (!still()) return no("The user stopped this.");
     if (s.occupied) return no(s.occupied);
@@ -325,14 +325,16 @@ export class Chat {
     if (c.protocol === "rdp") return no("Remote Desktop isn't available in this version.");
     const a = await this.approve({ why: "Opens a connection", where: c.folder ? `${c.folder} · ${kinds[c.protocol]}` : kinds[c.protocol], about: c.production ? "This is production." : "", changes: [["Runs", "", c.run]], action: "Open", strict: false, warn: c.production }, this.tab);
     if (!a.yes) return no(REJECTED);
-    if (c.restored) { app.connect(c); return no("It came from a backup, so the user checks its command first. They have the question on screen."); }
-    const s = app.open({ kind: "saved", conn: c });
+    if (c.restored) { void app.connect(c); return no("It came from a backup, so the user checks its command first. They have the question on screen."); }
+    const s = await app.connect(c);
+    if (c.protocol === "tunnel") { const up = app.tunnel(c)?.phase === "live"; if (up) this.did(`Turned on ${c.name}`, `approved by you at ${clock()}`); return up ? { text: `The tunnel is on, at port ${c.port} of this Mac.` } : no("The tunnel didn't come up. The user can see why in its session, from the sidebar."); }
+    if (!s) return no("The tunnel it goes through didn't come up, so it wasn't opened.");
     this.place = undefined;
     this.did(`Opened ${c.name}`, `approved by you at ${clock()}`);
     for (let i = 0; i < 450 && still(); i++) {
       await new Promise((r) => setTimeout(r, 200));
       if (s.phase === "ended") { const last = this.newestOf(s); return no(`It didn't connect. ${last ? clip(this.look(last, s).text, 3000) : ""}`); }
-      if (s.phase === "live" && (s.integrated || s.plain || s.offer)) return { text: `${c.name} is open in a new tab (tab ${app.tabs.indexOf(s) + 1}), and the user is looking at it. ${s.integrated ? "It is at its prompt." : "Its shell has no blocks, so wait for each command's output."} Other tabs are still open; pass tab to run_command or read_session to work in one of them.` };
+      if (s.phase === "live" && (s.integrated || s.plain || s.offer)) return { text: `${c.name} is open in a new tab (tab ${app.strip.indexOf(s) + 1}), and the user is looking at it. ${s.integrated ? "It is at its prompt." : "Its shell has no blocks, so wait for each command's output."} Other tabs are still open; pass tab to run_command or read_session to work in one of them.` };
     }
     return { text: "The tab is open, but it isn't at a prompt yet. The user may have to type a password there." };
   }
@@ -340,7 +342,7 @@ export class Chat {
   private async save(input: Record<string, any>): Promise<Result> {
     const old = input.change ? this.find(String(input.change)) : undefined, c: Connection = { ...(old ?? blank(input.protocol ?? "ssh")) };
     if (old?.production && input.production === false) return no("Only the user can take the production mark off, in the connection's own form.");
-    for (const f of ["name", "folder", "protocol", "host", "user", "port", "auth", "key", "forwardAgent", "instance", "region", "awsProfile", "command", "blocks", "production"] as const) if (f in input) (c as any)[f] = input[f];
+    for (const f of ["name", "folder", "protocol", "host", "user", "port", "auth", "key", "forwardAgent", "instance", "region", "awsProfile", "command", "target", "database", "writes", "blocks", "production"] as const) if (f in input) (c as any)[f] = input[f];
     if (input.blocks === "ask") c.blocks = ""; // an empty choice isn't one every model takes
     if ("jump" in input) c.jump = input.jump ? this.find(String(input.jump)).id : "";
     if ("tunnels" in input) c.tunnels = (input.tunnels as any[]).map((t) => ({ type: t.type, listen: String(t.listen), target: t.target ?? "" }));
@@ -391,8 +393,8 @@ export class Chat {
   }
 }
 
-const FIELDS: [keyof Connection, string][] = [["name", "Name"], ["folder", "Folder"], ["protocol", "Type"], ["host", "Host"], ["user", "User"], ["port", "Port"], ["auth", "Signs in with"], ["key", "Key"], ["jump", "Jump host"], ["forwardAgent", "Server may use your ssh agent"],
-  ["tunnels", "Port forwards"], ["instance", "Instance"], ["region", "Region"], ["awsProfile", "AWS profile"], ["command", "Command"], ["blocks", "Blocks"], ["production", "Production"]];
+const FIELDS: [keyof Connection, string][] = [["name", "Name"], ["folder", "Folder"], ["protocol", "Type"], ["host", "Host"], ["user", "User"], ["port", "Port"], ["auth", "Signs in with"], ["key", "Key"], ["jump", "Goes through"], ["forwardAgent", "Server may use your ssh agent"],
+  ["tunnels", "Port forwards"], ["instance", "Instance"], ["region", "Region"], ["awsProfile", "AWS profile"], ["command", "Command"], ["target", "Leads to"], ["database", "Database"], ["writes", "Can change data"], ["blocks", "Blocks"], ["production", "Production"]];
 function differences(old: Connection | undefined, c: Connection): [string, string, string][] {
   const say = (x: Connection, f: keyof Connection) => {
     const v = x[f];

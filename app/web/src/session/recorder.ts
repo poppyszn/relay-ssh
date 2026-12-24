@@ -64,6 +64,9 @@ export class Recorder {
   private input?: IMarker; // where typing began
   private inputCol = 0;
   private cut?: IMarker;
+  private sent?: IMarker; // the last row of a statement, once it was sent
+  private more?: IMarker; // the last row psql asked for more of it on
+  private out?: IMarker; // where the output of one that was found running begins
 
   constructor(private term: Terminal, private on: Hooks) {
     this.rows.onTrim?.((n: number) => { this.trimmed += n; });
@@ -73,9 +76,10 @@ export class Recorder {
       if (kind === "A") this.prompt(f[0] ?? "", f[1] ?? "", f[2] ?? "");
       else if (kind === "B") this.ready();
       else if (kind === "C") this.start(f.join(";"));
+      else if (kind === "K" && !this.running) { this.more = this.term.registerMarker(0); this.sent = undefined; }
       else if (kind === "D") {
         // While this promise is open the terminal's parser waits, so the next prompt can't mix in.
-        const wait = this.finish(f[0] ? Number(f[0]) || 0 : null, f[1]);
+        const wait = this.finish(f[0] === "true" ? 1 : f[0] ? Number(f[0]) || 0 : null, f[1]);
         if (wait) return wait.then(() => true);
       }
       return true;
@@ -169,6 +173,7 @@ export class Recorder {
     this.input?.dispose();
     this.input = this.term.registerMarker(0);
     this.inputCol = this.buf.cursorX;
+    this.sent = this.more = undefined;
     this.on.ready();
   }
 
@@ -224,6 +229,33 @@ export class Recorder {
     this.on.started(r);
   }
 
+  /** Enter was pressed at psql's prompt, which has no mark of its own for a statement that begins. */
+  enter() {
+    if (this.running || !this.input || this.blank) return;
+    this.sent = this.term.registerMarker(Math.max(0, this.used(true) - 1 - this.cursor));
+  }
+  /** More was printed since than a prompt would be. */
+  get pouring() { return !this.running && !!this.sent && this.sent.line >= 0 && this.cursor - this.sent.line > this.term.rows; }
+  /** What was sent brought no prompt, neither for more nor for the next statement: it runs. */
+  run() {
+    const r = this.cur, last = this.sent?.line ?? -1;
+    if (!r || this.running || this.reading || last < 0 || this.cursor <= last) return;
+    const { command, from } = this.statement(this.input?.line ?? -1);
+    if (!command.trim()) return;
+    Object.assign(r, { command, startedAt: this.now(), rewrites: 0 });
+    this.running = true;
+    this.prompting = false;
+    if (from >= this.cursor && !this.row(this.cursor)) this.reset();
+    else this.out = this.term.registerMarker(from - this.cursor);
+    this.on.started(r);
+  }
+  /** What was typed from a row on, and the row its output begins on. */
+  private statement(at: number) {
+    const all = this.logical(Math.max(0, at), this.cursor), last = Math.max(at, this.sent?.line ?? this.more?.line ?? at);
+    const n = Math.max(1, all.filter((l) => l.y <= last).length);
+    return { command: all.slice(0, n).map((l, i) => (i ? l.text.replace(/^> /, "") : l.text)).join("\n").trimEnd(), from: all[n]?.y ?? this.cursor };
+  }
+
   /** Moves rows that belong to no command onto the page. */
   private keep(end: number, kind: Rec["kind"] = "background") {
     let any = false;
@@ -255,13 +287,16 @@ export class Recorder {
       // No C marker, as when bash runs a ( group ): the typed line is the command, the rest is output.
       const at = this.input?.line ?? -1;
       if (!this.cur || at < 0 || this.cursor <= at) return;
-      const [line, next] = this.logical(at, this.cursor);
-      if (!line.text.trim()) return;
-      this.cur.command = line.text.trimEnd();
-      from = next ? next.y : this.cursor;
+      const typed = this.statement(at);
+      if (!typed.command.trim() || who === "psql" && !this.sent && /\^C$/.test(typed.command)) return;
+      this.cur.command = typed.command;
+      from = typed.from;
       this.on.started(this.cur);
     }
+    else if (this.out) from = Math.max(0, this.out.line);
+    this.out = undefined;
     const r = this.cur!;
+    if (who === "psql" && /^\s*\\/.test(r.command)) exit = null; // psql remembers a failed statement past its own commands
     if (exit !== null && this.cut) exit = null; // the first marker from the server, not ssh's end
     r.exitCode = exit;
     r.duration = this.now() - r.startedAt;

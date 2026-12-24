@@ -8,7 +8,7 @@ import { change, isLight, save, settings } from "./settings.svelte";
 import { reid } from "./reid/reid.svelte";
 import { vault } from "./vault.svelte";
 import type { Rec } from "./session/recorder";
-import type { Session } from "./session/session.svelte";
+import type { Connection, Session } from "./session/session.svelte";
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const report = (s: string) => ask("report", s);
@@ -27,7 +27,7 @@ function exec(s: Session, cmd: string): Promise<Rec> {
     let rec: Rec | undefined;
     s.onFinish = (r) => { if (r.kind === "command") rec = r; };
     s.onReady = () => { if (rec) { s.onFinish = s.onReady = undefined; res(rec); } };
-    s.send(cmd + "\r");
+    if (s.database) { s.send(cmd); setTimeout(() => s.typeThrough("\r"), 80); } else s.send(cmd + "\r");
     doing = cmd; at = s;
   });
 }
@@ -441,6 +441,106 @@ const all: Record<string, () => Promise<unknown>> = {
     must(!document.querySelector(".side:not([data-leaving])"), "the sidebar is still there");
     app.select(first);
     same(first.recs.filter((r) => r.command).length, 1, "typing in the sidebar reached the shell");
+  },
+
+  async tunnels() {
+    const until = async (what: string, ok: () => unknown, ms = 8000) => { for (const end = Date.now() + ms; !ok(); await sleep(20)) must(Date.now() < end, `never: ${what}`); };
+    await app.load();
+    const web = app.connections.find((c) => c.name === "web")!;
+    const save = async (c: Partial<Connection>) => { await ask("save", { ...blank(c.protocol), ...c }); await app.load(); return app.connections.find((x) => x.name === c.name)!; };
+    const over = await save({ protocol: "tunnel", name: "orders-tunnel", jump: web.id, port: 45433, target: "db.internal:5432" });
+    const first = app.current!, strip = () => document.querySelectorAll('[role="tab"]').length, tabs = strip();
+    app.do("connections"); await sleep(300);
+    const sw = (c: Connection) => document.querySelector<HTMLElement>(`.side [data-key="${c.id}"] [role="switch"]`)!;
+    same([sw(over).getAttribute("aria-checked"), sw(over).textContent!.trim()], ["false", "Off"], "the switch at first");
+    sw(over).click();
+    await until("the tunnel on", () => sw(over).textContent!.trim() === "On");
+    same([strip(), app.current === first, sw(over).getAttribute("aria-checked")], [tabs, true, "true"], "a tunnel took a tab");
+    must(first.visible && !app.tunnel(over)!.visible, "the hidden session is drawn");
+
+    // The far end goes away: it comes back by itself.
+    await exec(first, "touch $RELAY_SSH_HOME/tunnel-down");
+    await until("reconnecting", () => sw(over).textContent!.trim() === "Reconnecting");
+    await exec(first, "rm $RELAY_SSH_HOME/tunnel-down");
+    await until("it back on", () => sw(over).textContent!.trim() === "On", 12000);
+    sw(over).click();
+    await until("it off", () => !app.tunnel(over) && sw(over).textContent!.trim() === "Off");
+
+    // One that asks for something comes forward, and steps back once it is on.
+    const asking = await save({ protocol: "tunnel", name: "asking-tunnel", jump: web.id, port: 45436, target: "db.internal:5432" });
+    sw(asking).click();
+    await until("it in front", () => app.current?.name === "asking-tunnel" && /password/.test(app.current.liveText(5)));
+    same(strip(), tabs + 1, "tabs while it asks");
+    app.current!.send("open-sesame\r");
+    await until("the first tab again", () => app.current === first && sw(asking).textContent!.trim() === "On");
+    app.switch(asking);
+
+    const aws = await save({ protocol: "tunnel", name: "aws-tunnel", instance: "i-0a1b2c3d", port: 45434, target: "localhost:5432" });
+    must(await app.turnOn(aws), "the aws tunnel isn't on"); app.switch(aws);
+    const own = await save({ protocol: "tunnel", name: "own-tunnel", command: "sleep 1; exec nc -lk 127.0.0.1 45435", port: 45435 });
+    must(await app.turnOn(own), "the command's tunnel isn't on");
+    const twice = await save({ protocol: "tunnel", name: "twice-tunnel", jump: web.id, port: 45435, target: "x:1" });
+    must(!await app.turnOn(twice), "two tunnels on one port");
+    const e = app.tunnel(twice)!.ending;
+    must(e?.why === "failed" && /already uses port 45435/.test(e.message), `it says ${JSON.stringify(e)}`);
+    app.close(app.tunnel(twice), true); app.switch(own);
+    for (const c of [over, asking, aws, own, twice]) await ask("remove", c.id);
+    await app.load();
+  },
+
+  async postgres() {
+    const until = async (what: string, ok: () => unknown, ms = 8000) => { for (const end = Date.now() + ms; !ok(); await sleep(20)) must(Date.now() < end, `never: ${what}`); };
+    await app.load();
+    const web = app.connections.find((c) => c.name === "web")!;
+    const save = async (c: Partial<Connection>) => { await ask("save", { ...blank(c.protocol), ...c }); await app.load(); return app.connections.find((x) => x.name === c.name)!; };
+    const over = await save({ protocol: "tunnel", name: "shop-tunnel", jump: web.id, port: 45437, target: "db.internal:5432" });
+    const db = await save({ protocol: "postgres", name: "shop", jump: over.id, user: "app", database: "shop", production: true });
+    const s = (await app.connect(db))!;
+    same(app.tunnel(over)?.phase, "live", "its tunnel");
+    await until("psql's prompt", () => s.integrated && s.recorder.blank);
+    must(/read_only=on -h 127.0.0.1 -p 45437 -U app -d shop/.test(text(await exec(app.tabs[0], "cat $RELAY_SSH_HOME/psql-args"))), "psql wasn't started read-only through the tunnel");
+    const r = await exec(s, "select * from orders limit 2;");
+    same([r.command, r.exitCode, r.cwd, s.shown.get(r)?.kind], ["select * from orders limit 2;", 0, "shop", "table"], "a query");
+    must(/production/.test(el(s, r).el.textContent!), "production isn't marked");
+    const no = await exec(s, "DELETE FROM orders;");
+    same([no.exitCode, /read-only/.test(text(no))], [1, true], "a change where only reading is allowed");
+    const many = await exec(s, "BEGIN;"); same(text(many), "BEGIN", "a transaction");
+    const slow = exec(s, "select pg_sleep(2);");
+    await until("a running statement", () => s.running && s.command === "select pg_sleep(2);");
+    same((await slow).branch, "*", "inside a transaction");
+    await exec(s, "ROLLBACK;");
+
+    // The assistant asks here in SQL's own terms, and the rows are counted only after a key press.
+    const card = () => document.querySelector<HTMLElement>(".assist .card"), side = () => document.querySelector<HTMLElement>(".assist")?.innerText ?? "";
+    const press = (key: string) => document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+    const say = async (command: string) => {
+      await until("the assistant ready", () => document.querySelector(".assist .foot textarea") && !app.sideChat!.working);
+      const f = document.querySelector<HTMLTextAreaElement>(".assist .foot textarea")!; f.focus(); f.value = `run_command ${JSON.stringify({ command, reason: "to see" })}`; f.dispatchEvent(new Event("input", { bubbles: true })); press("Enter");
+    };
+    standIn((await ask<Record<string, { path: string }>>("assist-found", true)).claude.path);
+    settings.connected = { claude: true }; settings.agent = "claude"; app.sideChat?.close(); app.sideChat = undefined; app.do("assistant");
+    await say("delete from orders where state = 'cancelled'");
+    await until("the question", () => /Deletes rows from orders where state/.test(card()?.innerText ?? ""));
+    must(/The database refuses changes/.test(card()!.innerText), "it doesn't say that the database refuses");
+    const had = s.recs.length;
+    card()!.focus(); press("c");
+    await until("the count", () => /Deletes 1,240 rows from orders where state/.test(card()?.innerText ?? ""));
+    same([s.recs.length, /^BEGIN READ ONLY;/.test(s.recs.at(-1)!.command)], [had + 1, true], "how it was counted");
+    await sleep(700); card()!.focus(); press("Escape");
+    await until("the no", () => /rejected by you/.test(side()));
+    same(await ask("assist-count", `psql -h db1 -U me -d shop -c "delete from orders"`), "1240", "a count for a command");
+
+    // Where the user allowed it and the database only reads, reading doesn't ask.
+    const test = await save({ protocol: "postgres", name: "shop-test", host: "localhost", port: 5432, user: "app", database: "shop", approvals: "reads" });
+    const t = (await app.connect(test))!;
+    await until("the second prompt", () => t.integrated && t.recorder.blank);
+    await say("select * from orders limit 2");
+    await until("it run by itself", () => /read-only, ran without asking/.test(side()));
+    same(t.recs.at(-1)!.command, "select * from orders limit 2;", "what ran");
+    (app.sideChat as { close(): void } | undefined)?.close(); app.sideChat = undefined; settings.connected = {};
+    app.close(t, true); app.close(s, true); app.switch(over);
+    for (const c of [db, test, over]) await ask("remove", c.id);
+    await app.load();
   },
 
   async vault() {

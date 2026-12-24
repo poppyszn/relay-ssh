@@ -31,7 +31,7 @@ func Alias(s config.Store, p config.Profile) string {
 		return p.Name
 	}
 	for _, o := range s.Profiles {
-		if o.ID != p.ID && o.Name == p.Name && o.IsSSH() {
+		if o.ID != p.ID && o.Name == p.Name && o.InSSHConfig() {
 			alias := strings.Map(func(r rune) rune {
 				if unicode.IsLetter(r) || unicode.IsMark(r) || unicode.IsDigit(r) || strings.ContainsRune("._-/", r) {
 					return r

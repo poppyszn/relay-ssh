@@ -5,14 +5,17 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"net"
 	"net/url"
 	"os"
 	"os/user"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 	"unicode"
 
 	"github.com/poppyszn/relay-ssh/internal/assist"
@@ -88,7 +91,7 @@ func (c *core) handle(kind string, body json.RawMessage) (any, error) {
 		return c.prompts(kind, body)
 	case "backup", "backup-choose", "backup-make", "restore-choose", "restore-open", "restore-do", "restore-close", "trust":
 		return c.backups(kind, body)
-	case "assist-send", "assist-stop", "assist-answer", "assist-check", "assist-effect", "assist-found", "assist-models":
+	case "assist-send", "assist-stop", "assist-answer", "assist-check", "assist-effect", "assist-count", "assist-found", "assist-models":
 		return c.assist(kind, body)
 	case "extensions":
 		return ext.Builtins()
@@ -147,6 +150,12 @@ func (c *core) handle(kind string, body json.RawMessage) (any, error) {
 			return nil, err
 		}
 		return c.missing(programs), nil
+	case "answers": // is something listening on this port of the Mac
+		var port int
+		if err := json.Unmarshal(body, &port); err != nil {
+			return nil, err
+		}
+		return answers(port), nil
 	case "pick-key":
 		path, err := c.pickKey(filepath.Join(c.user, ".ssh"))
 		return c.short(path), err
@@ -197,6 +206,15 @@ func (c *core) handle(kind string, body json.RawMessage) (any, error) {
 	return nil, nil
 }
 
+// answers reports whether a program listens on this port of the Mac.
+var answers = func(port int) bool {
+	conn, err := net.DialTimeout("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)), time.Second)
+	if err == nil {
+		conn.Close()
+	}
+	return err == nil
+}
+
 // resolve turns the page's request for a terminal into the program to run. Programs get an argument
 // list, never a line a shell would split, and ssh gets "--" before the name so it can't be an option.
 func (c *core) resolve(q url.Values) (term.Command, error) {
@@ -231,12 +249,21 @@ func (c *core) resolve(q url.Values) (term.Command, error) {
 			}
 			return c.inShell(signin(p)), nil
 		}
-		switch p.Protocol {
-		case config.ProtocolRDP:
+		if p.Protocol == config.ProtocolTunnel && answers(p.Port) {
+			return term.Command{}, fmt.Errorf("another program on this Mac already uses port %d. Stop it, or give the tunnel another port", p.Port)
+		}
+		switch {
+		case p.IsRDP():
 			return term.Command{}, errors.New("Remote Desktop isn't available in this version")
-		case config.ProtocolSSM:
+		case p.Instance != "":
 			return c.inShell(startSession(p)), nil
-		case config.ProtocolCommand:
+		case p.Protocol == config.ProtocolPostgres:
+			argv := psql(store, p)
+			if p.Blocks != "off" {
+				argv = append(argv, "-v", "PROMPT1="+marked, "-v", "PROMPT2=%[%033]133;K%007%]> ", "-P", "pager=off")
+			}
+			return c.inShell(argv), nil
+		case p.Command != "":
 			if p.Restored != "" {
 				return term.Command{}, errors.New("this command came from a backup. Open it from the sidebar to check it first")
 			}

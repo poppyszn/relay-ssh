@@ -5,12 +5,14 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -39,6 +41,9 @@ type connection struct {
 	Region       string   `json:"region"`
 	AWSProfile   string   `json:"awsProfile"`
 	Command      string   `json:"command"`
+	Target       string   `json:"target"`
+	Database     string   `json:"database"`
+	Writes       bool     `json:"writes"`
 	Blocks       string   `json:"blocks"`
 	Production   bool     `json:"production"`
 	Approvals    string   `json:"approvals"`
@@ -54,7 +59,7 @@ type tunnel struct {
 func toPage(s config.Store, p config.Profile) connection {
 	c := connection{ID: p.ID, Name: p.Name, Alias: sshconfig.Alias(s, p), Run: runLine(s, p), Folder: p.Folder, Protocol: p.Protocol,
 		Host: p.Host, User: p.User, Port: p.Port, Auth: string(p.Auth), Key: p.Key, Jump: p.Jump, ForwardAgent: p.ForwardAgent, Tunnels: []tunnel{},
-		Instance: p.Instance, Region: p.Region, AWSProfile: p.AWSProfile, Command: p.Command, Blocks: p.Blocks, Production: p.Production, Approvals: p.Approvals, Restored: p.Restored}
+		Instance: p.Instance, Region: p.Region, AWSProfile: p.AWSProfile, Command: p.Command, Target: p.Target, Database: p.Database, Writes: p.Writes, Blocks: p.Blocks, Production: p.Production, Approvals: p.Approvals, Restored: p.Restored}
 	if c.Protocol == "" {
 		c.Protocol = config.ProtocolSSH
 	}
@@ -76,6 +81,20 @@ func fromPage(c connection) config.Profile {
 		p.Protocol, p.Instance, p.Region, p.AWSProfile = c.Protocol, strings.TrimSpace(c.Instance), strings.TrimSpace(c.Region), strings.TrimSpace(c.AWSProfile)
 	case config.ProtocolCommand:
 		p.Protocol, p.Command = c.Protocol, strings.TrimSpace(c.Command)
+	case config.ProtocolTunnel:
+		p.Protocol, p.Port, p.Blocks, p.Approvals = c.Protocol, c.Port, "", ""
+		p.Jump, p.Instance, p.Command = c.Jump, strings.TrimSpace(c.Instance), strings.TrimSpace(c.Command)
+		if p.Command == "" {
+			p.Target = strings.TrimSpace(c.Target)
+		}
+		if p.Instance != "" {
+			p.Region, p.AWSProfile = strings.TrimSpace(c.Region), strings.TrimSpace(c.AWSProfile)
+		}
+	case config.ProtocolPostgres:
+		p.Protocol, p.Jump, p.User, p.Database, p.Writes = c.Protocol, c.Jump, strings.TrimSpace(c.User), strings.TrimSpace(c.Database), c.Writes
+		if p.Jump == "" {
+			p.Host, p.Port = strings.TrimSpace(c.Host), c.Port
+		}
 	default:
 		if c.Protocol != config.ProtocolSSH {
 			p.Protocol = c.Protocol
@@ -93,11 +112,38 @@ func fromPage(c connection) config.Profile {
 
 func startSession(p config.Profile) []string {
 	argv := []string{"aws", "ssm", "start-session", "--target", p.Instance}
+	if p.Protocol == config.ProtocolTunnel {
+		at := strings.LastIndex(p.Target, ":")
+		host, port := p.Target[:at], p.Target[at+1:]
+		if host == "localhost" || host == "127.0.0.1" {
+			argv = append(argv, "--document-name", "AWS-StartPortForwardingSession", "--parameters", fmt.Sprintf("portNumber=%s,localPortNumber=%d", port, p.Port))
+		} else {
+			argv = append(argv, "--document-name", "AWS-StartPortForwardingSessionToRemoteHost", "--parameters", fmt.Sprintf("host=%s,portNumber=%s,localPortNumber=%d", host, port, p.Port))
+		}
+	}
 	if p.Region != "" {
 		argv = append(argv, "--region", p.Region)
 	}
 	if p.AWSProfile != "" {
 		argv = append(argv, "--profile", p.AWSProfile)
+	}
+	return argv
+}
+
+// marked is psql's prompt with Relay's marks in it, so each statement is a block. It carries whether the last one
+// failed, whether a transaction is open, and the database.
+const marked = `%[%033]133;D;%:ERROR:;psql%007%033]133;A;%x;%/;psql%007%]%/%x=> %[%033]133;B%007%]`
+const readOnly = "PGOPTIONS=-c default_transaction_read_only=on"
+
+// psql opens a database. Unless the connection may write, the database itself refuses every change.
+func psql(s config.Store, p config.Profile) []string {
+	host, port := p.Host, p.Port
+	if t, ok := s.Find(p.Jump); ok {
+		host, port = "127.0.0.1", t.Port
+	}
+	argv := []string{"psql", "-h", host, "-p", strconv.Itoa(port), "-U", p.User, "-d", p.Database}
+	if !p.Writes {
+		argv = append([]string{"env", readOnly}, argv...)
 	}
 	return argv
 }
@@ -111,17 +157,22 @@ func signin(p config.Profile) []string {
 }
 
 func runLine(s config.Store, p config.Profile) string {
-	switch p.Protocol {
-	case config.ProtocolSSM:
-		argv := startSession(p)
+	var argv []string
+	switch {
+	case p.Command != "":
+		return p.Command
+	case p.Instance != "":
+		argv = startSession(p)
+	case p.Protocol == config.ProtocolPostgres:
+		argv = psql(s, p)
+	}
+	if argv != nil {
 		for i, a := range argv {
 			if strings.ContainsAny(a, " '\"\\$`") {
 				argv[i] = "'" + strings.ReplaceAll(a, "'", `'\''`) + "'"
 			}
 		}
 		return strings.Join(argv, " ")
-	case config.ProtocolCommand:
-		return p.Command
 	}
 	return "ssh " + sshconfig.Alias(s, p)
 }
@@ -244,7 +295,7 @@ func (c *core) preview(id string, p config.Profile) (any, error) {
 	}{Run: runLine(s, p)}
 	if err := s.Validate(); err != nil {
 		out.Problem = plain(err).Error()
-	} else if out.Problem = c.keyProblem(s, id, p); out.Problem == "" && p.IsSSH() {
+	} else if out.Problem = c.keyProblem(s, id, p); out.Problem == "" && p.InSSHConfig() {
 		_, rest, _ := strings.Cut(sshconfig.Generate(s), "\nHost "+sshconfig.Alias(s, p)+"\n")
 		settings, _, _ := strings.Cut(rest, "\nHost ")
 		out.Settings = strings.TrimSpace(strings.ReplaceAll(settings, "    ", ""))

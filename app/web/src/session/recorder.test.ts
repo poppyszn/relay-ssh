@@ -230,3 +230,43 @@ test("a login that fails keeps ssh's own words", async () => {
 test("rowsAt counts wrapped and empty lines", () => {
   expect(rowsAt({ text: "abcdef\n\nab", runs: [], lines: 3 }, 4)).toBe(4);
 });
+
+describe("psql, which marks its prompt and nothing else", () => {
+  const D = (failed = false) => `\x1b]133;D;${failed};psql\x07`, P = (tx = "") => `\x1b]133;A;${tx};shop;psql\x07shop=> \x1b]133;B\x07`, more = "\x1b]133;K\x07> ";
+  const start = async () => { const t = setup(); t.rec.host = "orders"; t.rec.begin("psql"); await t.write("psql (17.2)\r\n" + D() + P()); return t; };
+
+  test("a statement over several lines is one command, and its error is a failure", async () => {
+    const t = await start();
+    await t.write("select 1,"); t.rec.enter();
+    await t.write("\r\n" + more + "2;"); t.rec.enter();
+    await t.write("\r\n a | b\r\n---+---\r\n 1 | 2\r\n(1 row)\r\n\r\n" + D() + P("*"));
+    await t.write("oops;"); t.rec.enter();
+    await t.write("\r\nERROR:  syntax error\r\n" + D(true) + P("!"));
+    await t.write("\\dt"); t.rec.enter();
+    await t.write("\r\nnone\r\n" + D(true) + P());
+    expect(t.recs.slice(1).map((r) => [r.command, r.exitCode, r.branch, r.cwd, r.host])).toEqual([["select 1,\n2;", 0, "", "shop", "orders"], ["oops;", 1, "*", "shop", "orders"], ["\\dt", null, "!", "shop", "orders"]]);
+    expect(text(t.recs[1])).toBe(" a | b\n---+---\n 1 | 2\n(1 row)\n");
+  });
+
+  test("one that takes a while is running, and keeps output longer than the screen", async () => {
+    const t = await start();
+    await t.write("select slow();"); t.rec.enter();
+    await t.write("\r\n"); t.rec.run();
+    expect([t.rec.running, t.rec.cur?.command]).toEqual([true, "select slow();"]);
+    await t.write("done\r\n" + D() + P());
+    await t.write("select many;"); t.rec.enter();
+    await t.write("\r\n" + Array.from({ length: 30 }, (_, i) => `${i}\r\n`).join(""));
+    expect(t.rec.pouring).toBe(true); t.rec.run();
+    await t.write("end\r\n" + D() + P());
+    expect(t.recs.slice(1).map((r) => [r.command, r.lines, text(r).split("\n")[0]])).toEqual([["select slow();", 1, "done"], ["select many;", 31, "0"]]);
+  });
+
+  test("an empty line, one given up with ^C, and one drawn again from the past", async () => {
+    const t = await start();
+    t.rec.enter(); await t.write("\r\n" + D() + P());
+    await t.write("select 1^C\r\n" + D() + P());
+    expect(t.recs).toHaveLength(1);
+    await t.write("select 1,\r\n" + more + "2;\r\nout\r\n" + D() + P());
+    expect([t.recs[1].command, text(t.recs[1])]).toEqual(["select 1,\n2;", "out"]);
+  });
+});

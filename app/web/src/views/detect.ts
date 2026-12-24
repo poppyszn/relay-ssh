@@ -68,6 +68,8 @@ export function detect(command: string, lines: string[], dropped = 0, exitCode =
   if (extensionTable(command, sample)) return { kind: "table", sure: true };
 
   const t = finish(table(sample));
+  // The line psql draws under its headings says so by itself, whatever the statement was.
+  if (t && t.columns.length > 1 && text.slice(1, 3).some((l) => /^-+(\+-+)+$/.test(l.trim()))) return { kind: "table", sure: true };
   if (t) {
     const known = TABLES.has(name), filled = t.rows.filter((r) => r.cells.filter(([a, b]) => b > a).length >= Math.min(2, t.columns.length)).length;
     if (filled >= t.rows.length * 0.8) {

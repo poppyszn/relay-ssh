@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"strconv"
 	"strings"
 	"unicode"
 )
@@ -99,6 +100,9 @@ func (p Profile) Validate() error {
 	if err := ValidateName(p.Name); err != nil {
 		return err
 	}
+	if p.Protocol != ProtocolTunnel && p.Target != "" || p.Protocol != ProtocolPostgres && (p.Database != "" || p.Writes) {
+		return fmt.Errorf("profile %q: target belongs to tunnels, and database and writes to postgres connections", p.Name)
+	}
 	switch p.Protocol {
 	case "", ProtocolSSH, ProtocolRDP:
 		if p.Instance != "" || p.Region != "" || p.AWSProfile != "" || p.Command != "" {
@@ -106,8 +110,12 @@ func (p Profile) Validate() error {
 		}
 	case ProtocolSSM, ProtocolCommand:
 		return p.validateTool()
+	case ProtocolTunnel:
+		return p.validateTunnel()
+	case ProtocolPostgres:
+		return p.validatePostgres()
 	default:
-		return fmt.Errorf("profile %q: unknown protocol %q (want \"ssh\", \"ssm\", \"command\" or \"rdp\")", p.Name, p.Protocol)
+		return fmt.Errorf("profile %q: unknown protocol %q (want \"ssh\", \"ssm\", \"command\", \"tunnel\", \"postgres\" or \"rdp\")", p.Name, p.Protocol)
 	}
 	if p.Host == "" {
 		return fmt.Errorf("profile %q: host is required", p.Name)
@@ -209,9 +217,17 @@ func (p Profile) validateTool() error {
 		}
 		return nil
 	}
-	switch {
-	case p.Command != "":
+	if p.Command != "" {
 		return fail("command belongs to command connections")
+	}
+	return p.validateInstance()
+}
+
+func (p Profile) validateInstance() error {
+	fail := func(format string, args ...any) error {
+		return fmt.Errorf("profile %q: %s", p.Name, fmt.Sprintf(format, args...))
+	}
+	switch {
 	case p.Instance == "":
 		return fail("instance is required")
 	case !instanceID.MatchString(p.Instance):
@@ -222,6 +238,92 @@ func (p Profile) validateTool() error {
 		return fail("%q can't be the name of an AWS profile", p.AWSProfile)
 	}
 	return nil
+}
+
+var hostPort = regexp.MustCompile(`^(?:[A-Za-z0-9_][A-Za-z0-9._-]*|\[[0-9A-Fa-f:]+\]):([0-9]{1,5})$`)
+
+// validateTunnel checks a port of this Mac that leads somewhere, through exactly one of three things.
+func (p Profile) validateTunnel() error {
+	fail := func(format string, args ...any) error {
+		return fmt.Errorf("profile %q: %s", p.Name, fmt.Sprintf(format, args...))
+	}
+	if p.Host != "" || p.User != "" || p.Domain != "" || p.Auth != "" || p.Key != "" || p.ForwardAgent || len(p.Tunnels) > 0 || p.Approvals != "" || p.Blocks != "" {
+		return fail("a tunnel has only a port, a target, and what it goes through")
+	}
+	ways := 0
+	for _, v := range []string{p.Jump, p.Instance, p.Command} {
+		if v != "" {
+			ways++
+		}
+	}
+	if ways != 1 {
+		return fail("choose what the tunnel goes through: a saved ssh connection, an AWS instance or a command")
+	}
+	if p.Port == 0 {
+		return fail("a port on this Mac is required")
+	}
+	if err := errors.Join(ValidatePort(p.Port), ValidateFolder(p.Folder)); err != nil {
+		return fmt.Errorf("profile %q: %w", p.Name, err)
+	}
+	if p.Command != "" {
+		if p.Target != "" || p.Region != "" || p.AWSProfile != "" {
+			return fail("a command decides itself where the tunnel leads")
+		}
+		if strings.TrimSpace(p.Command) == "" || strings.ContainsFunc(p.Command, func(r rune) bool { return unicode.IsControl(r) && r != '\n' && r != '\t' }) {
+			return fail("command must be a line without control characters")
+		}
+		return nil
+	}
+	m := hostPort.FindStringSubmatch(p.Target)
+	if m == nil {
+		return fail("give the target as host:port, such as db.internal:5432")
+	}
+	if port, _ := strconv.Atoi(m[1]); ValidatePort(port) != nil {
+		return fail("the target's port must be between 1 and 65535")
+	}
+	if p.Instance != "" {
+		return p.validateInstance()
+	}
+	if p.Region != "" || p.AWSProfile != "" {
+		return fail("region and aws_profile belong to a tunnel through an AWS instance")
+	}
+	return nil
+}
+
+func (p Profile) validatePostgres() error {
+	fail := func(format string, args ...any) error {
+		return fmt.Errorf("profile %q: %s", p.Name, fmt.Sprintf(format, args...))
+	}
+	if p.Domain != "" || p.Auth != "" || p.Key != "" || p.ForwardAgent || len(p.Tunnels) > 0 || p.Instance != "" || p.Region != "" || p.AWSProfile != "" || p.Command != "" {
+		return fail("a database has a host and port or a tunnel, a user and a database")
+	}
+	if p.Jump != "" && (p.Host != "" || p.Port != 0) {
+		return fail("the tunnel decides the host and port")
+	}
+	if p.Jump == "" {
+		if p.Host == "" {
+			return fail("host is required")
+		}
+		if err := ValidatePort(p.Port); err != nil {
+			return fmt.Errorf("profile %q: %w", p.Name, err)
+		}
+	}
+	for _, v := range []struct{ name, text string }{{"host", p.Host}, {"user", p.User}, {"database", p.Database}} {
+		// psql reads settings and addresses where a name is meant.
+		if strings.HasPrefix(v.text, "-") || strings.ContainsAny(v.text, "=/") || checkValue(v.name, v.text, v.name != "host") != nil {
+			return fail("%q can't be used as the %s", v.text, v.name)
+		}
+	}
+	if p.User == "" || p.Database == "" {
+		return fail("a user and a database are required")
+	}
+	if p.Approvals != "" && p.Approvals != "reads" {
+		return fail("approvals must be \"reads\" or empty, not %q", p.Approvals)
+	}
+	if p.Blocks != "" && p.Blocks != "on" && p.Blocks != "off" {
+		return fail("blocks must be \"on\", \"off\" or empty, not %q", p.Blocks)
+	}
+	return ValidateFolder(p.Folder)
 }
 
 // Validate checks one forwarding rule.
@@ -290,7 +392,11 @@ func (s Store) Validate() error {
 	for _, p := range s.Profiles {
 		if p.Jump != "" {
 			target, ok := s.Find(p.Jump)
-			if !ok || !target.IsSSH() {
+			if p.Protocol == ProtocolPostgres {
+				if !ok || target.Protocol != ProtocolTunnel {
+					return fmt.Errorf("profile %q: %q must be a saved tunnel", p.Name, p.Jump)
+				}
+			} else if !ok || !target.IsSSH() {
 				return fmt.Errorf("profile %q: jump target %q must be a saved ssh profile", p.Name, p.Jump)
 			}
 		}

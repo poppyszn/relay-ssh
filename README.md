@@ -129,6 +129,23 @@ protocol = "ssm"
 instance = "i-0123456789abcdef0"
 region = "eu-west-1"
 aws_profile = "staging"
+
+[[profile]]
+id = "@223344556677"
+name = "orders-tunnel"
+protocol = "tunnel"              # through jump, instance or command
+jump = "@a1b2c3d4e5f6"
+port = 5433                      # on this Mac
+target = "db.internal:5432"      # as seen from there
+
+[[profile]]
+id = "@334455667788"
+name = "orders"
+protocol = "postgres"
+jump = "@223344556677"           # a tunnel, or give host and port
+user = "app"
+database = "orders"
+writes = false                   # true lets it change data
 ```
 
 Remote Desktop connections saved by the earlier Relay stay in the file and are listed, but this version can't open them.

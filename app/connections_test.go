@@ -149,3 +149,55 @@ source_profile = circle
 		t.Errorf("got  %v\nwant %v", got, want)
 	}
 }
+
+func TestTunnelsAndDatabasesRunTheOfficialTools(t *testing.T) {
+	was, taken := answers, 0
+	answers = func(port int) bool { return port == taken }
+	defer func() { answers = was }()
+	c := testCore(t)
+	save := func(p connection) string {
+		body, _ := json.Marshal(p)
+		id, err := c.handle("save", body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return id.(string)
+	}
+	runs := func(id string) string {
+		got, err := c.resolve(url.Values{"kind": {"saved"}, "id": {id}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strings.Join(got.Argv, " ")
+	}
+	ssh := save(connection{Name: "bastion", Protocol: "ssh", Host: "b.example.com", User: "me", Port: 2222, Auth: "agent", Tunnels: []tunnel{{"local", "9999", "x:1"}}, ForwardAgent: true})
+	over := save(connection{Name: "orders-tunnel", Protocol: "tunnel", Jump: ssh, Port: 5433, Target: "db.internal:5432"})
+	if got := runs(over); !strings.HasSuffix(got, "-- orders-tunnel") || !strings.HasPrefix(got, "ssh ") {
+		t.Errorf("runs %s", got)
+	}
+	data, _ := os.ReadFile(c.book.Paths.GenConfig)
+	_, own, _ := strings.Cut(string(data), "\nHost orders-tunnel\n")
+	want := "LocalForward 127.0.0.1:5433 db.internal:5432 ExitOnForwardFailure yes SessionType none ControlMaster no ControlPath none HostName b.example.com User me Port 2222 ServerAliveInterval 30 ServerAliveCountMax 4"
+	if got := strings.Join(strings.Fields(own), " "); got != want {
+		t.Errorf("settings are\n%s\nwant\n%s", got, want)
+	}
+	aws := save(connection{Name: "aws-tunnel", Protocol: "tunnel", Instance: "i-0a1b2c3d", Port: 5434, Target: "db.x.rds.amazonaws.com:5432"})
+	if got := runs(aws); !strings.HasSuffix(got, "aws ssm start-session --target i-0a1b2c3d --document-name AWS-StartPortForwardingSessionToRemoteHost --parameters host=db.x.rds.amazonaws.com,portNumber=5432,localPortNumber=5434") {
+		t.Errorf("runs %s", got)
+	}
+	db := save(connection{Name: "orders", Protocol: "postgres", Jump: over, Host: "left over", User: "app", Database: "shop"})
+	if got := runs(db); !strings.Contains(got, "env PGOPTIONS=-c default_transaction_read_only=on psql -h 127.0.0.1 -p 5433 -U app -d shop -v PROMPT1=") {
+		t.Errorf("runs %s", got)
+	}
+	open := save(connection{Name: "scratch", Protocol: "postgres", Host: "localhost", Port: 5432, User: "me", Database: "x", Writes: true, Blocks: "off"})
+	if got := runs(open); !strings.HasSuffix(got, "relay psql -h localhost -p 5432 -U me -d x") {
+		t.Errorf("runs %s", got)
+	}
+	taken = 5434
+	if _, err := c.resolve(url.Values{"kind": {"saved"}, "id": {aws}}); err == nil {
+		t.Error("a tunnel was started on a port that is in use")
+	}
+	if err := c.book.Remove(over); err == nil {
+		t.Error("a tunnel that a database needs was deleted")
+	}
+}

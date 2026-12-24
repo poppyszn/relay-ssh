@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from "svelte";
   import { app, label } from "../app.svelte";
   import { checks } from "../control";
   import { follow } from "../reid/menubar";
@@ -38,6 +39,7 @@
   if (checks) app.open(); else void app.back();
   void app.load();
   $effect(follow);
+  $effect(() => { for (const t of app.tabs) if (t.tunnel && t.asks) untrack(() => app.forward(t)); });
   $effect(() => { if (app.settled) app.write(app.layout); });
   void vault.load();
   app.tellGo();
@@ -115,8 +117,8 @@
   <Dialog title="Quit Relay?" action="Quit and stop all" keys="⌘Q" confirm={() => app.quit(true)}>
     {#snippet more()}{#if app.canStay}<button class="b" onclick={() => app.stay()}>Quit and keep running</button>{/if}{/snippet}
     <p>
-      {#if app.busy.length}{plural(app.busy.length, "tab is", "tabs are")} still running something. Quitting stops {app.busy.length === 1 ? "it" : "them"}{app.remote.length ? ` and closes ${plural(app.remote.length, "SSH session")}` : ""}.
-      {:else}Quitting closes {plural(app.remote.length, "SSH session")}.{/if}
+      {#if app.busy.length}{plural(app.busy.length, "tab is", "tabs are")} still running something. Quitting stops {app.busy.length === 1 ? "it" : "them"}{app.remote.length ? ` and closes ${plural(app.remote.length, "connection")}` : ""}.
+      {:else}Quitting closes {plural(app.remote.length, "connection")}.{/if}
       {#if app.canStay}Relay can also leave {app.busy.length + app.remote.length === 1 ? "it" : "them"} running, and show {app.busy.length + app.remote.length === 1 ? "it" : "them"} again when you open it.{/if}
     </p>
     {#each app.busy as s (s.id)}

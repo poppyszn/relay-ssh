@@ -68,7 +68,7 @@
   {/if}
 
   <div class="page" class:under={s.talking} inert={s.talking} bind:this={page}>
-    {#if !settings.welcomed && s === app.tabs[0] && !s.remote && s.untouched}
+    {#if !settings.welcomed && s === app.strip[0] && !s.remote && s.untouched}
       <div class="welcome" role="note">
         <div class="ui"><span>Welcome to Relay</span><button onclick={() => { settings.welcomed = true; save(); s.focus(); }}>Don't show again</button></div>
         <p>This is your normal shell. Each command and its output form a block, and tables, logs, JSON and Markdown get a readable view. The original text is always one key away: {keysOf("view")}.</p>
@@ -153,10 +153,10 @@
             <p>Someone may be intercepting this connection. It can also happen when the server was rebuilt. Don't connect until someone who manages it confirms the new key.</p>
             {#if e.refused.print}<p>Key offered now: <code>{e.refused.print}</code></p>{/if}
             {#if e.refused.host}<p class="ui">Once it is confirmed, this makes ssh forget the old key: <code>{forget(e.refused.host)}</code></p>{/if}
-          {:else}<p>{e.message || `The message above is from ${s.through}.`}</p>{/if}
+          {:else}<p>{e.message || `The message above is from ${s.through || "its command"}.`}</p>{/if}
           {#if e.refused?.why === "keys" && s.conn}<div class="vault"><AwsVault profile={s.conn.awsProfile} open /></div>{/if}
         {:else if e.why === "closed"}
-          <h2>The session on {s.name} ended{e.code ? ` (code ${e.code})` : ""}</h2>
+          <h2>{s.tunnel ? `The tunnel ${s.name} closed` : `The session on ${s.name} ended`}{e.code ? ` (code ${e.code})` : ""}</h2>
           <p>Everything above is kept until you close the tab.</p>
         {:else if e.why === "rest"}
           <h2>{s.name} was open here last time</h2>

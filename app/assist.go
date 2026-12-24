@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/poppyszn/relay-ssh/internal/config"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -156,15 +157,34 @@ func (c *core) assist(kind string, body json.RawMessage) (any, error) {
 		}
 		return out, nil
 	}
+	if kind == "assist-count" {
+		var command string
+		if err := json.Unmarshal(body, &command); err != nil {
+			return nil, err
+		}
+		return c.count(command)
+	}
 	if kind == "assist-effect" { // what a command will do, in words, for someone who decides about it
 		var in struct {
 			Command string `json:"command"`
 			Folder  string `json:"folder"` // where an agent works; empty: where the tab is
 			Tab     string `json:"tab"`
 			Remote  bool   `json:"remote"`
+			Conn    string `json:"conn"`
 		}
 		if err := json.Unmarshal(body, &in); err != nil {
 			return nil, err
+		}
+		if in.Conn != "" && in.Folder == "" {
+			if front, err := c.terms.Front(in.Tab); err == nil {
+				if p, ok := c.inDatabase(in.Conn, front); ok {
+					out := approve.SQLEffects(in.Command)
+					if !p.Writes && !approve.SQL(in.Command).Reads {
+						out = append(out, approve.Effect{Text: "The database refuses changes from this connection"})
+					}
+					return out, nil
+				}
+			}
 		}
 		at := approve.Where{Home: c.home, Local: !in.Remote, Dir: in.Folder}
 		if at.Local && at.Dir == "" {
@@ -213,5 +233,41 @@ func (c *core) assist(kind string, body json.RawMessage) (any, error) {
 		out.Loose, at.Local, at.Dir = true, true, term.Folder(front.Group)
 	}
 	out.Verdict = approve.Check(in.Command, at)
+	if p, ok := c.inDatabase(in.Conn, front); ok {
+		out.Verdict = approve.SQL(in.Command)
+		out.Loose = out.Loose && !p.Writes // then the database itself stands behind the reading of it
+	}
 	return out, nil
+}
+
+// inDatabase says whether psql itself takes what is typed in a tab, and for which connection.
+func (c *core) inDatabase(conn string, f term.Front) (config.Profile, bool) {
+	if conn == "" || len(f.Procs) == 0 || slices.ContainsFunc(c.known(f.Procs), func(p term.Proc) bool { return nameOf(p) != "psql" }) {
+		return config.Profile{}, false
+	}
+	_, p, err := c.find(conn)
+	return p, err == nil && p.Protocol == config.ProtocolPostgres
+}
+
+// count asks the database how many rows a psql command is about. The user pressed a key for it, and psql may only read.
+func (c *core) count(command string) (string, error) {
+	args, query, ok := approve.Counter(command)
+	if !ok {
+		return "", errors.New("Relay can't count these rows")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
+	defer cancel()
+	argv := append([]string{"env", readOnly + " -c statement_timeout=5000", "PGCONNECT_TIMEOUT=5", "psql", "-X", "-w", "-A", "-t"}, args...)
+	run := c.inShell(append(argv, "-c", query))
+	cmd := exec.CommandContext(ctx, run.Argv[0], run.Argv[1:]...)
+	cmd.Dir = run.Dir
+	var said strings.Builder
+	cmd.Stderr = &said
+	out, err := cmd.Output()
+	rows := strings.Fields(string(out))
+	if err != nil || len(rows) == 0 {
+		lines := strings.Split(strings.TrimSpace(said.String()), "\n")
+		return "", errors.New(strings.TrimSpace(strings.TrimPrefix(lines[len(lines)-1], "psql: ")))
+	}
+	return rows[len(rows)-1], nil
 }

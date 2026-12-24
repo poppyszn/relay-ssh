@@ -52,10 +52,19 @@ func Generate(s config.Store) string {
 	var b strings.Builder
 	b.WriteString(header)
 	for _, p := range profiles {
-		if !p.IsSSH() {
+		if !p.InSSHConfig() {
 			continue
 		}
 		fmt.Fprintf(&b, "\nHost %s\n", Alias(s, p))
+		if p.Protocol == config.ProtocolTunnel {
+			// The server's own settings, with this one forward and no shell. Without its port it is no use, so
+			// ssh gives up then. A shared connection of the user's would take the forward over and outlive it.
+			through, _ := s.Find(p.Jump)
+			fmt.Fprintf(&b, "    LocalForward 127.0.0.1:%d %s\n", p.Port, p.Target)
+			b.WriteString("    ExitOnForwardFailure yes\n    SessionType none\n    ControlMaster no\n    ControlPath none\n")
+			p = through
+			p.Tunnels, p.ForwardAgent = nil, false
+		}
 		fmt.Fprintf(&b, "    HostName %s\n", p.Host)
 		fmt.Fprintf(&b, "    User %s\n", p.User)
 		fmt.Fprintf(&b, "    Port %d\n", p.Port)

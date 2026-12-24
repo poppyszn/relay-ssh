@@ -1,0 +1,34 @@
+#!/bin/bash
+# Stands in for psql in `make checks`: it connects to nothing and knows a few statements.
+db=; first='%/=> '; more='> '; err=false; tx=
+printf '%s\n' "$PGOPTIONS $*" > "$RELAY_SSH_HOME/psql-args"
+[[ "$*" == *"-c SELECT count(*)"* ]] && { echo 1240; exit; }
+while [ $# -gt 0 ]; do
+  case $1 in
+    -d) db=$2; shift ;;
+    -v) case $2 in PROMPT1=*) first=${2#PROMPT1=} ;; PROMPT2=*) more=${2#PROMPT2=} ;; esac; shift ;;
+  esac
+  shift
+done
+ask() { # draws a prompt as psql does
+  local p=${1//%[/}; p=${p//%]/}; p=${p//%:ERROR:/$err}; p=${p//%x/$tx}; p=${p//%\//$db}; p=${p//%033/$'\033'}; p=${p//%007/$'\007'}
+  printf '%s' "$p"
+}
+echo "psql (17.2)"; echo 'Type "help" for help.'; echo
+text=
+while { [ "$text" ] && ask "$more" || ask "$first"; } && IFS= read -r line; do
+  text="$text${text:+ }$line"
+  case $text in '') continue ;; \\*) ;; *\;) ;; *) continue ;; esac
+  err=false
+  case $text in
+    \\q) exit ;;
+    BEGIN*ROLLBACK\;) sleep 0.1; printf 'BEGIN\nSET\n count \n-------\n  1240\n(1 row)\n\nROLLBACK\n' ;;
+    BEGIN\;) tx='*'; echo BEGIN ;;
+    ROLLBACK\;) tx=; echo ROLLBACK ;;
+    *pg_sleep*) sleep 1.5; printf ' pg_sleep \n----------\n \n(1 row)\n\n' ;;
+    *orders*limit*) printf ' id | state   | total \n----+---------+-------\n  1 | paid    | 12.50\n  2 | waiting |  8.00\n(2 rows)\n\n' ;;
+    DELETE*|UPDATE*|delete*|update*) if [[ $PGOPTIONS == *read_only=on* ]]; then err=true; echo "ERROR:  cannot execute DELETE in a read-only transaction"; else echo "DELETE 1240"; fi ;;
+    *) err=true; echo 'ERROR:  syntax error at or near "'"${text%% *}"'"' ;;
+  esac
+  text=
+done

@@ -93,7 +93,7 @@ func (b Book) Remove(id string) error {
 			continue
 		}
 		if p.Jump == id {
-			return fmt.Errorf("%s connects through it. Change its jump host first", p.Name)
+			return fmt.Errorf("%s connects through it. Change that one first", p.Name)
 		}
 		kept = append(kept, p)
 	}

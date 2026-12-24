@@ -146,6 +146,8 @@ A connection is a saved command with named fields. An adapter turns it into an a
 |---|---|---|
 | `ssh` | `ssh` through the generated config | host, user, port, auth, key, jump host, forwards |
 | `ssm` | `aws ssm start-session` | instance, region, AWS profile |
+| `postgres` | `psql` | host and port or a saved tunnel, user, database, whether it may change data |
+| `tunnel` | `ssh`, `aws ssm start-session` or a command of your own | port on this Mac, where it leads, what it goes through |
 | `command` | the saved command line, in your login shell | command |
 
 - `ssh` and `ssm` are built as argument lists, which no shell ever splits. `aws` is started by the login shell
@@ -163,6 +165,32 @@ A connection is a saved command with named fields. An adapter turns it into an a
 - Optional fields: `production` (true or false) and `approvals` (`ask`, `read-only`, `all`).
   `all` is refused when `production` is true.
 - AWS credentials are never read or copied. "Sign in again" runs `aws sso login` in a tab.
+
+### Tunnels
+
+A tunnel is a saved connection with a switch. It keeps a port of this Mac, only on 127.0.0.1, open to something behind a saved ssh
+connection, an AWS instance or a command of your own.
+
+- It is a session like any other, kept out of the tabs. It comes to the front only when it has something to ask, such as a password
+  or a new host key, and steps back once it is up. "Show its output" brings it forward.
+- It is on when `ssh` has logged in with the forward open, when `aws` prints that it waits for connections, or when a command's port
+  answers. The sidebar says Starting, On, Reconnecting or why it is off.
+- One that ends by itself is started again, as often as a dropped ssh connection. It keeps running with Relay's other terminals
+  when the window closes. After a restart of the Mac it is off.
+- Through ssh it has a `Host` block of its own, with the settings of the connection it goes through but not its forwards. It
+  isn't started on a port that another program uses.
+
+### Postgres
+
+`psql` runs in a tab of its own. Through a saved tunnel, that is turned on first.
+
+- **It only reads unless the connection allows changes.** Relay starts it with `default_transaction_read_only=on`, so the database
+  refuses changes, not Relay. It guards against accidents: someone who types `SET` can lift it, and the assistant has to ask for
+  that. PgBouncer may refuse the setting, and then the connection doesn't open.
+- **Blocks come from psql's own prompt,** which Relay gives its markers with `-v PROMPT1`. psql has no marker for a statement that
+  begins, so one that brings no prompt within 0.15 seconds counts as running. A `~/.psqlrc` that sets a prompt wins, and the tab is
+  then a plain terminal.
+- The caption names the database, says "production", and says when a transaction is open.
 
 ### Backup and restore
 
@@ -345,6 +373,9 @@ Anything not on the list asks.
 - A tab counts as remote when its foreground process is `ssh` or `aws`, or it is a saved connection. It counts as this
   machine only while the tab's own shell waits for a command. Anything else, such as a shell in a container, is
   "unclear" and also needs ⌘⇧↵.
+- In a `psql` tab the command is read as SQL. It runs without asking only if every statement reads, the connection allows it, isn't
+  production, and is read-only, so that the database stands behind Relay's reading. psql's variables and its `\` commands ask,
+  except the ones that describe (`\d`, `\l`).
 - If the tab has gone somewhere else while a question was open, it is asked again.
 
 ### What it will do
@@ -359,7 +390,10 @@ agents' own questions share it (`internal/approve/effect.go`, `Effect.svelte`). 
 - It decides nothing. Which commands run without asking is still the approval rules' decision.
 - What Relay can't read ahead (a substitution, a script, a tool it doesn't know) it says it can't. A wrong sentence is worse
   than none: when in doubt, a rule here says "unknown".
-- How many rows a statement changes isn't known yet: that takes a question to the database, and comes with Postgres.
+- **How many rows** a `DELETE` or `UPDATE` is about takes a question to the database, so it waits for a key press (C). In a
+  `psql` tab it is asked there, in a transaction that can only read and is thrown away. For an agent's own `psql` command, Relay
+  runs `psql` with the same host, user and database, reading only. It is offered only for simple statements, and where the command
+  names all three, since a count from another database would be worse than none. Rows removed by cascades aren't in it.
 
 ## 7. Testing
 

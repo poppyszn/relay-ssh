@@ -2,7 +2,7 @@
   import { onMount, untrack } from "svelte";
   import { app } from "../app.svelte";
   import AwsVault from "./AwsVault.svelte";
-  import { kinds, needs, type AwsProfile } from "../connections";
+  import { kinds, needs, ports, type AwsProfile } from "../connections";
   import { ask } from "../control";
   import type { Connection } from "../session/session.svelte";
   let { start }: { start: Connection } = $props();
@@ -16,6 +16,21 @@
 
   const folders = $derived([...new Set(app.connections.map((x) => x.folder).filter(Boolean))].sort());
   const jumps = $derived(app.connections.filter((x) => x.protocol === "ssh" && x.id !== c.id));
+  const tunnels = $derived(app.connections.filter((x) => x.protocol === "tunnel"));
+  function turnInto(kind: string) {
+    if (c.port === (ports[c.protocol] ?? 0) || !c.port) c.port = ports[kind] ?? 0;
+    if (c.jump && (kind === "postgres") !== (c.protocol === "postgres")) c.jump = "";
+    if (kind === "tunnel") through = c.jump || (c.instance ? "aws" : c.command ? "own" : "");
+    c.protocol = kind;
+  }
+  // What a tunnel goes through: a saved connection's id, an AWS instance, or a command.
+  let through = $state(untrack(() => start.jump || (start.instance ? "aws" : start.command ? "own" : "")));
+  function goThrough(v: string) {
+    through = v;
+    c.jump = v === "aws" || v === "own" ? "" : v;
+    if (v !== "aws") c.instance = "";
+    if (v !== "own") c.command = "";
+  }
   const lacks = $derived(needs(c).filter((p) => app.missing.includes(p)));
   // One choice for how ssh signs in: the agent, a password, a key from the list, or another file.
   let other = $state(false);
@@ -60,13 +75,13 @@
   <div class="fields">
     <h2>{fresh ? "New connection" : "Edit connection"}</h2>
     <div class="kinds" role="radiogroup" aria-label="Type">
-      {#each ["ssh", "ssm", "command"] as k (k)}<button type="button" role="radio" aria-checked={c.protocol === k} onclick={() => (c.protocol = k)}>{kinds[k]}</button>{/each}
+      {#each ["ssh", "ssm", "postgres", "tunnel", "command"] as k (k)}<button type="button" role="radio" aria-checked={c.protocol === k} onclick={() => turnInto(k)}>{kinds[k]}</button>{/each}
     </div>
 
     <label>Name<input bind:value={c.name} spellcheck="false" placeholder="db-prod-02" /></label>
     {#if c.protocol === "ssh"}
       <div class="two"><label>Host<input bind:value={c.host} spellcheck="false" placeholder="10.0.0.4 or db.example.com" /></label>
-        <label class="small">Port<input type="text" inputmode="numeric" value={c.port || ""} oninput={(e) => (c.port = +e.currentTarget.value.replace(/\D/g, "").slice(0, 5))} /></label></div>
+        {@render port("Port")}</div>
       <label>User<input bind:value={c.user} spellcheck="false" /></label>
       <label>Sign in with
         <select value={way} onchange={(e) => choose(e.currentTarget.value)}>
@@ -90,26 +105,44 @@
         <button type="button" class="link" onclick={() => c.tunnels.push({ type: "local", listen: "", target: "" })}>Add forward</button>
       </div>
       <label class="check"><input type="checkbox" bind:checked={c.forwardAgent} /> Let the server use your ssh agent</label>
+    {:else if c.protocol === "postgres"}
+      <label>Goes through
+        <select bind:value={c.jump}><option value="">Nothing, straight to the server</option>{#each tunnels as t (t.id)}<option value={t.id}>{t.name}, port {t.port}</option>{/each}</select></label>
+      {#if c.jump}<p class="ui">Relay turns this tunnel on first when it is off.</p>
+      {:else}<div class="two"><label>Host<input bind:value={c.host} spellcheck="false" placeholder="localhost or db.example.com" /></label>
+        {@render port("Port")}</div>{/if}
+      <label>User<input bind:value={c.user} spellcheck="false" /></label>
+      <label>Database<input bind:value={c.database} spellcheck="false" placeholder="orders" /></label>
+      <label class="check"><input type="checkbox" bind:checked={c.writes} /> Allow changes here</label>
+      <p class="ui">{c.writes ? "Statements that change data run." : "psql asks the database to refuse every change."}</p>
+    {:else if c.protocol === "tunnel"}
+      <label>Goes through
+        <select value={through} onchange={(e) => goThrough(e.currentTarget.value)}><option value="" disabled>Choose…</option>{#each jumps as j (j.id)}<option value={j.id}>{j.alias}</option>{/each}<option value="aws">An AWS instance</option><option value="own">A command of your own</option></select></label>
+      {#if through === "aws"}{@render aws()}
+      {:else if through === "own"}
+        <label>Command<textarea bind:value={c.command} rows="3" spellcheck="false" placeholder="./tunnel.sh staging"></textarea></label>
+        <p class="ui">Runs in your login shell. It has to keep running, and to open the port below.</p>
+      {/if}
+      {#if through !== "own"}<label>Leads to<input bind:value={c.target} spellcheck="false" placeholder="db.internal:5432, as seen from there" /></label>{/if}
+      {@render port("Port on this Mac")}
     {:else if c.protocol === "ssm"}
-      <label>Instance<input bind:value={c.instance} spellcheck="false" placeholder="i-0a1b2c3d4e5f67890" /></label>
-      <label>AWS profile<input bind:value={c.awsProfile} list="aws-profiles" spellcheck="false" placeholder="default" /></label>
-      <datalist id="aws-profiles">{#each choices.profiles as p (p.name)}<option value={p.name}></option>{/each}</datalist>
-      <AwsVault profile={c.awsProfile} />
-      <label>Region<input bind:value={c.region} spellcheck="false" placeholder="the profile's own" /></label>
+      {@render aws()}
     {:else}
       <label>Command<textarea bind:value={c.command} rows="3" spellcheck="false" placeholder="tsh ssh ops@stg-control-1"></textarea></label>
       <p class="ui">Runs in your login shell on this Mac, as if you had typed it.</p>
     {/if}
     <label>Folder<input bind:value={c.folder} list="folders" spellcheck="false" placeholder="None" /></label>
     <datalist id="folders">{#each folders as f (f)}<option value={f}></option>{/each}</datalist>
+    {#if c.protocol !== "tunnel"}
     <label>Blocks and views
-      <select bind:value={c.blocks}><option value="">Ask when it opens</option><option value="on">Always on</option><option value="off">Off, a plain terminal</option></select></label>
+      <select bind:value={c.blocks}><option value="">{c.protocol === "postgres" ? "On" : "Ask when it opens"}</option>{#if c.protocol !== "postgres" || c.blocks === "on"}<option value="on">Always on</option>{/if}<option value="off">Off, a plain terminal</option></select></label>
     <label class="check"><input type="checkbox" bind:checked={c.production} /> Production: the assistant always asks, and needs ⌘⇧↵</label>
-    {#if !c.production}<label>Assistant's commands here
+    {#if !c.production && !(c.protocol === "postgres" && c.writes)}<label>Assistant's commands here
       <select bind:value={c.approvals}><option value="">Always ask first</option><option value="reads">Run without asking if they only read</option></select></label>{/if}
+    {/if}
 
     <div class="label">Relay will run<pre>{says.run || " "}</pre></div>
-    {#if c.protocol === "ssh" && says.settings}
+    {#if says.settings}
       <button type="button" class="link" aria-expanded={open} onclick={() => (open = !open)}>{open ? "Hide settings" : "Show settings"}</button>
       {#if open}<pre>{says.settings}</pre>{/if}
     {/if}
@@ -127,11 +160,20 @@
   </div>
 </form>
 
+{#snippet port(label: string)}<label class="small">{label}<input type="text" inputmode="numeric" value={c.port || ""} oninput={(e) => (c.port = +e.currentTarget.value.replace(/\D/g, "").slice(0, 5))} /></label>{/snippet}
+{#snippet aws()}
+      <label>Instance<input bind:value={c.instance} spellcheck="false" placeholder="i-0a1b2c3d4e5f67890" /></label>
+      <label>AWS profile<input bind:value={c.awsProfile} list="aws-profiles" spellcheck="false" placeholder="default" /></label>
+      <datalist id="aws-profiles">{#each choices.profiles as p (p.name)}<option value={p.name}></option>{/each}</datalist>
+      <AwsVault profile={c.awsProfile} />
+      <label>Region<input bind:value={c.region} spellcheck="false" placeholder="the profile's own" /></label>
+{/snippet}
+
 <style>
   form { flex: 1; min-height: 0; display: flex; flex-direction: column; }
   .fields { flex: 1; min-height: 0; overflow-y: auto; padding: 8px 16px 16px; display: flex; flex-direction: column; gap: 12px; }
   h2 { margin: 4px 0 0; font: 500 calc(13px * var(--k)) / calc(20px * var(--k)) var(--ui); color: var(--text); }
-  .kinds { display: flex; gap: 20px; }
+  .kinds { display: flex; flex-wrap: wrap; gap: 8px 16px; }
   .kinds button { color: var(--muted); position: relative; }
   .kinds button:hover, .kinds [aria-checked="true"] { color: var(--text); }
   .kinds [aria-checked="true"] { text-decoration: underline; text-decoration-color: var(--accent); text-decoration-thickness: 2px; text-underline-offset: 6px; }

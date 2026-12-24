@@ -8,15 +8,15 @@
   const room = $derived(Math.max(1, Math.floor((width - 260) / 150)));
   // The first tabs stay put; the one in front takes the last place when it would be hidden.
   const shown = $derived.by(() => {
-    if (app.tabs.length <= room) return app.tabs;
-    const first = app.tabs.slice(0, room), now = app.current;
+    if (app.strip.length <= room) return app.strip;
+    const first = app.strip.slice(0, room), now = app.current;
     return now && !first.includes(now) ? [...first.slice(0, -1), now] : first;
   });
   let bar: HTMLElement | undefined, before = new Map<Element, number>();
   $effect.pre(() => { void shown; before = places(bar?.querySelectorAll(".tab, .add") ?? []); });
   $effect(() => { void shown; glide(before); before = new Map(); /* or it keeps a closed tab, and all its output */ });
-  const rest = $derived(app.tabs.filter((t) => !shown.includes(t)));
-  const keys = (i: number) => (i < 8 ? `⌘${i + 1}` : i === app.tabs.length - 1 ? "⌘9" : "");
+  const rest = $derived(app.strip.filter((t) => !shown.includes(t)));
+  const keys = (i: number) => (i < 8 ? `⌘${i + 1}` : i === app.strip.length - 1 ? "⌘9" : "");
 </script>
 
 <svelte:window onpointerdown={(e) => { if (!(e.target as Element).closest(".more")) more = false; }} />
@@ -40,7 +40,7 @@
             {#each rest as t (t.id)}
               {@const l = label(t, false)}
               <button role="menuitem" onclick={() => { more = false; app.select(t); }}>
-                <span>{@render who(t)}{l.name}</span><span class="ui">{[l.state, keys(app.tabs.indexOf(t))].filter(Boolean).join(" · ")}</span>
+                <span>{@render who(t)}{l.name}</span><span class="ui">{[l.state, keys(app.strip.indexOf(t))].filter(Boolean).join(" · ")}</span>
               </button>
             {/each}
           </div>

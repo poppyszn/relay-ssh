@@ -1,6 +1,6 @@
 <script lang="ts">
   import { list as arrive } from "../motion";
-  import { actions, app, label } from "../app.svelte";
+  import { actions, app, label, tunnelState } from "../app.svelte";
   import { keysOf } from "../shortcuts.svelte";
   import { kinds } from "../connections";
   import { plural } from "../format";
@@ -20,12 +20,12 @@
     ? actions.map((a) => ({ group: a.group, title: a.title, note: a.note?.(), end: keysOf(a.id), run: () => app.do(a.id) }))
     : [
         ...app.connections.map((c): Item => {
-          const open = app.tabs.findIndex((t) => t.conn?.id === c.id), rdp = c.protocol === "rdp";
+          const tunnel = c.protocol === "tunnel", open = tunnel ? -1 : app.strip.findIndex((t) => t.conn?.id === c.id), rdp = c.protocol === "rdp";
           return { group: "Connections", title: c.name, note: rdp ? kinds.rdp : [kinds[c.protocol], c.folder].filter(Boolean).join(" · "), off: rdp,
-            end: rdp ? "Not available in this version" : open >= 0 ? `Open in tab ${open + 1}` : c.protocol === "ssh" ? `${c.user}@${c.host}` : c.instance || c.command,
-            run: (fresh) => (open >= 0 && !fresh ? app.select(app.tabs[open]) : app.connect(c)) };
+            end: rdp ? "Not available in this version" : open >= 0 ? `Open in tab ${open + 1}` : tunnel ? tunnelState(app.tunnel(c)).word : c.protocol === "ssh" ? `${c.user}@${c.host}` : c.database || c.instance || c.command,
+            run: (fresh) => (open >= 0 && !fresh ? app.select(app.strip[open]) : tunnel ? app.switch(c) : void app.connect(c)) };
         }),
-        ...app.tabs.map((t, i): Item => ({ group: "Open tabs", title: label(t, true).name, note: t.remote ? t.heading : t.away ? `ssh ${t.away}` : t.cwd, end: `Tab ${i + 1}`, run: () => app.select(t) })),
+        ...app.strip.map((t, i): Item => ({ group: "Open tabs", title: label(t, true).name, note: t.remote ? t.heading : t.away ? `ssh ${t.away}` : t.cwd, end: `Tab ${i + 1}`, run: () => app.select(t) })),
         ...recent.map((r): Item => ({ group: "Recent commands", title: r.command.replace(/\n/g, " ⏎ "), mono: true, end: r.host || r.cwd,
           run: () => app.current?.insert(r.command) })),
       ]);

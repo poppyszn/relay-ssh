@@ -17,8 +17,9 @@ import (
 // doubt, and what isn't known is said to be unknown.
 type Effect struct {
 	Text    string `json:"text"`
-	Danger  bool   `json:"danger"`  // something is lost, stopped or replaced
-	Unknown bool   `json:"unknown"` // Relay can't tell
+	Danger  bool   `json:"danger"`          // something is lost, stopped or replaced
+	Unknown bool   `json:"unknown"`         // Relay can't tell
+	Count   string `json:"count,omitempty"` // a query for how many rows it is about
 }
 
 const reads = "Only reads"
@@ -30,7 +31,13 @@ var (
 
 // Effects reads a whole command line. What only reads is left out if anything else is there.
 func Effects(command string, at Where) []Effect {
-	return effects(command, at, 0)
+	out := effects(command, at, 0)
+	if _, _, ok := Counter(command); !ok || !at.Local {
+		for i := range out {
+			out[i].Count = ""
+		}
+	}
+	return out
 }
 
 func effects(command string, at Where, deep int) []Effect {
@@ -450,7 +457,7 @@ func (at Where) does(words []string, deep int) []Effect {
 	case "aws":
 		return awses(args)
 	case "psql", "mysql", "mariadb", "sqlite3":
-		return sqls(name, args)
+		return sqls(name, args, database(name, args))
 	case "npm", "pnpm", "yarn", "brew", "pip", "pip3", "apt", "apt-get", "dnf", "yum", "apk", "cargo", "gem":
 		if len(rest) > 0 {
 			what := strings.Join(rest[1:], ", ")
@@ -924,7 +931,8 @@ func database(name string, args []string) string {
 	return out
 }
 
-func sqls(name string, args []string) []Effect {
+// sqls reads the SQL in a command's options. where is said after each effect.
+func sqls(name string, args []string, where string) []Effect {
 	var said []string
 	for i := 0; i < len(args); i++ {
 		a := args[i]
@@ -951,8 +959,11 @@ func sqls(name string, args []string) []Effect {
 		}
 		for _, q := range statements {
 			e := sqlDoes(q)
+			if e.Danger && name == "psql" && len(said) == 1 && len(statements) == 1 {
+				e.Count = counting(q)
+			}
 			if e.Text != reads {
-				e.Text += database(name, args)
+				e.Text += where
 			}
 			out = append(out, e)
 		}
@@ -999,9 +1010,10 @@ func sqlDoes(q string) Effect {
 		}
 	}
 	if m := updates.FindStringSubmatch(q); m != nil {
-		if at := regexp.MustCompile(`(?i)\swhere\s`).FindAllStringIndex(q, -1); len(at) == 1 {
-			return Effect{Text: "Changes rows in " + m[1] + " where " + q[at[0][1]:], Danger: true}
-		} else if len(at) == 0 {
+		if at := outer(q, "where"); at >= 0 {
+			return Effect{Text: "Changes rows in " + m[1] + " where " + strings.TrimSpace(q[at+len("where"):]), Danger: true}
+		}
+		if outer(q, "from") < 0 {
 			return Effect{Text: "Changes every row in " + m[1], Danger: true}
 		}
 	}

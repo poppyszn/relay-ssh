@@ -28,6 +28,10 @@ const (
 	ProtocolSSM = "ssm"
 	// ProtocolCommand runs a command line of the user's own in their login shell.
 	ProtocolCommand = "command"
+	// ProtocolTunnel keeps a port on this Mac open to something behind a server, an AWS instance or a command.
+	ProtocolTunnel = "tunnel"
+	// ProtocolPostgres opens a database with psql.
+	ProtocolPostgres = "postgres"
 )
 
 // TunnelType selects which port-forwarding directive gets generated.
@@ -57,7 +61,8 @@ type Tunnel struct {
 // in place and therefore not covered by backups.
 //
 // Jump names another profile, never a free-text host, so a jump host gets the
-// same key and port handling as any other connection.
+// same key and port handling as any other connection. For a tunnel it is the ssh
+// connection it goes through, and for a database the tunnel.
 type Profile struct {
 	// ID is permanent and unique across the store ("@" plus 12 hex digits; '@' cannot
 	// appear in a name). Names only need to be unique within a folder; the id is what
@@ -81,6 +86,11 @@ type Profile struct {
 	AWSProfile string `toml:"aws_profile,omitempty"`
 	// Command is a line for the login shell, exactly as it would be typed.
 	Command string `toml:"command,omitempty"`
+	// Target is what a tunnel leads to, as host:port seen from its far end. Port is where it listens here.
+	Target string `toml:"target,omitempty"`
+	// Database is the name of one on a Postgres server. It is only read, unless Writes is set.
+	Database string `toml:"database,omitempty"`
+	Writes   bool   `toml:"writes,omitempty"`
 	// Restored names the backup a command came from, until the user has looked at it: it doesn't run before.
 	Restored string `toml:"restored,omitempty"`
 	// Blocks is the Relay desktop app's command-block mode for this host: "on",
@@ -101,6 +111,11 @@ func (p Profile) IsRDP() bool {
 // IsSSH reports whether ssh itself opens the profile, so it has a place in the ssh config.
 func (p Profile) IsSSH() bool {
 	return p.Protocol == "" || p.Protocol == ProtocolSSH
+}
+
+// InSSHConfig reports whether the profile has a Host block of its own in the generated config.
+func (p Profile) InSSHConfig() bool {
+	return p.IsSSH() || p.Protocol == ProtocolTunnel && p.Jump != ""
 }
 
 // Store is the whole of connections.toml.
