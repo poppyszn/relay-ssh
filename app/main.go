@@ -103,13 +103,12 @@ func main() {
 			return app.Dialog.OpenFile().SetTitle("Choose a backup").SetDirectory(dir).CanChooseFiles(true).PromptForSingleSelection()
 		}
 	}
-	for _, away := range []events.ApplicationEventType{events.Common.SystemWillSleep, events.Common.ScreenLocked} {
-		app.Event.OnApplicationEvent(away, func(*application.ApplicationEvent) {
-			if !c.stayOpen.Load() {
-				go c.vault.Lock()
-			}
-		})
+	away := func() {
+		if !c.stayOpen.Load() {
+			go c.vault.Lock()
+		}
 	}
+	app.Event.OnApplicationEvent(events.Common.SystemWillSleep, func(*application.ApplicationEvent) { away() })
 	var w *application.WebviewWindow
 	front := func() { w.Show(); w.Focus() }
 	c.hide = func(away bool) {
@@ -140,7 +139,7 @@ func main() {
 		}
 	})
 	app.Event.OnApplicationEvent(events.Mac.ApplicationShouldHandleReopen, func(*application.ApplicationEvent) { front() })
-	app.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(*application.ApplicationEvent) { stayAwake(w.NativeWindow()) })
+	app.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(*application.ApplicationEvent) { stayAwake(w.NativeWindow()); onLock(away) })
 	if err := app.Run(); err != nil {
 		log.Fatal(err)
 	}
