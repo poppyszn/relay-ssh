@@ -2,13 +2,14 @@
   import { onMount, untrack } from "svelte";
   import { app } from "../app.svelte";
   import AwsVault from "./AwsVault.svelte";
-  import { kinds, needs, ports, type AwsProfile } from "../connections";
+  import { kinds, needs, ports, type AwsProfile, type KeptKey } from "../connections";
   import { ask } from "../control";
   import type { Connection } from "../session/session.svelte";
   let { start }: { start: Connection } = $props();
 
   const copyOf = (x: Connection): Connection => ({ ...x, tunnels: x.tunnels.map((t) => ({ ...t })) });
   const c = $state(copyOf(untrack(() => start)));
+  const was = copyOf(untrack(() => start)); // what is saved
   const fresh = $derived(!start.id);
   let choices = $state({ keys: [] as string[], profiles: [] as AwsProfile[] });
   let says = $state({ run: "", settings: "", problem: "" }), refused = $state(""), tried = $state(false), open = $state(false), busy = $state(false);
@@ -42,6 +43,21 @@
     if (other) void ask<string>("pick-key").then((p) => { if (p) c.key = p; });
   }
 
+  // A key in a file of its own isn't in a backup. Relay's copy is.
+  let kept = $state("");
+  async function keepCopy() {
+    const key = c.key;
+    try {
+      const k = await ask<KeptKey>("keep-key", { key });
+      if (!choices.keys.includes(k.key)) choices.keys.unshift(k.key);
+      if (was.key === key && was.id) was.key = k.key;
+      other = false; c.key = k.key;
+      const more = k.used.filter((n) => n !== start.name);
+      kept = `Copied. Backups include it, and the original file stays.${more.length ? ` Also used now by ${more.join(", ")}.` : ""}`;
+      await app.load();
+    } catch (e) { refused = (e as Error).message; }
+  }
+
   onMount(() => { void ask<typeof choices>("choices").then((x) => { choices = x; }); form.querySelector<HTMLInputElement>("input")!.focus(); });
   let asked = 0;
   $effect(() => {
@@ -59,7 +75,7 @@
     catch (e) { refused = (e as Error).message; }
     busy = false;
   }
-  const changed = () => JSON.stringify($state.snapshot(c)) !== JSON.stringify(copyOf(start));
+  const changed = () => JSON.stringify($state.snapshot(c)) !== JSON.stringify(was);
   let leaving = $state(false);
   function cancel() { if (changed() && !leaving) leaving = true; else app.editing = undefined; }
   function onkeydown(e: KeyboardEvent) {
@@ -91,6 +107,8 @@
           <option value="other">Another key file…</option>
         </select></label>
       {#if way === "other"}<label>Key file<input bind:value={c.key} spellcheck="false" placeholder="~/.ssh/id_ed25519" /></label>{/if}
+      {#if c.auth === "key" && /^[~/]./.test(c.key)}<p class="ui">Backups don't include this file. <button type="button" class="link" onclick={keepCopy}>Keep a copy in Relay</button></p>
+      {:else if kept && c.auth === "key"}<p class="ui" role="status">{kept}</p>{/if}
       <label>Jump host
         <select bind:value={c.jump}><option value="">None</option>{#each jumps as j (j.id)}<option value={j.id}>{j.alias}</option>{/each}</select></label>
       <div class="label">Port forwards

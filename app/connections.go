@@ -218,6 +218,15 @@ func (c *core) saved(kind string, body json.RawMessage) (any, error) {
 			return nil, err
 		}
 		return nil, c.book.Remove(id)
+	case "keep-key":
+		var in struct {
+			Key  string `json:"key"`
+			Look bool   `json:"look"` // only say what would happen
+		}
+		if err := json.Unmarshal(body, &in); err != nil {
+			return nil, err
+		}
+		return c.keepKey(in.Key, in.Look)
 	case "choices":
 		return map[string]any{"keys": c.keys(), "profiles": c.awsProfiles()}, nil
 	}
@@ -353,12 +362,8 @@ func (c *core) keyProblem(s config.Store, id string, p config.Profile) string {
 			}
 		}
 	}
-	path := filepath.Join(c.managed(), filepath.Base(p.Key))
-	if rest, ok := strings.CutPrefix(p.Key, "~/"); ok {
-		path = filepath.Join(c.user, rest)
-	} else if filepath.IsAbs(p.Key) {
-		path = p.Key
-	} else if strings.Contains(p.Key, "/") {
+	path := c.keyPath(p.Key)
+	if path == "" {
 		return "Give the key's whole path, starting with / or ~/"
 	}
 	if info, err := os.Stat(path); err != nil || info.IsDir() {

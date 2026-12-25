@@ -88,7 +88,7 @@ var bareLocal = regexp.MustCompile(`^(localhost|127\.0\.0\.1|0\.0\.0\.0):\d+(/|$
 
 func (c *core) handle(kind string, body json.RawMessage) (any, error) {
 	switch kind {
-	case "connections", "save", "remove", "preview", "choices", "import-list", "import":
+	case "connections", "save", "remove", "preview", "choices", "import-list", "import", "keep-key":
 		return c.saved(kind, body)
 	case "vault", "vault-create", "vault-unlock", "vault-lock", "vault-change", "vault-reset", "vault-save", "vault-delete", "vault-reveal":
 		return c.secrets(kind, body)

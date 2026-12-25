@@ -2,7 +2,7 @@
 // in the terminal the user sees or in Relay itself, and asks the user where that is due. The rules are here
 // and in Go (internal/approve), never in what the assistant is told.
 import { actions, app } from "../app.svelte";
-import { blank, kinds } from "../connections";
+import { blank, kinds, type KeptKey } from "../connections";
 import { ask } from "../control";
 import { base } from "../format";
 import type { Rec } from "../session/recorder";
@@ -251,6 +251,7 @@ export class Chat {
       case "list_connections": return { text: JSON.stringify(app.connections.map(shownConnection)) };
       case "open_connection": return this.open(String(input.name ?? ""), still);
       case "save_connection": return this.save(input);
+      case "keep_key": return this.keepKey(String(input.path ?? ""));
       case "delete_connection": return this.remove(String(input.name ?? ""));
       case "get_settings": return { text: JSON.stringify(controls(actions).map((c) => ({ name: c.name, about: c.title, value: c.get(), possible: c.values }))) };
       case "change_setting": return this.change(String(input.name ?? ""), input.value);
@@ -368,6 +369,18 @@ export class Chat {
     await app.load();
     this.did(old ? `Changed ${c.name}` : `Added ${c.name}`, `approved by you at ${clock()}`);
     return { text: "Saved." };
+  }
+
+  private async keepKey(path: string): Promise<Result> {
+    const would = await ask<KeptKey>("keep-key", { key: path, look: true });
+    if (!/[/]/.test(path)) return { text: `Relay keeps ${would.key} already, and backups include it.` };
+    const a = await this.approve({ why: "Copies an SSH key", where: "The keys Relay keeps", about: `${this.who} doesn't see what is in it. The file itself stays where it is.`,
+      changes: [["Copies", "", path], ["Kept as", "", would.key], ...(would.used.length ? [["Used by", "", would.used.join(", ")] as [string, string, string]] : [])], action: "Copy", strict: false, warn: false });
+    if (!a.yes) return no(REJECTED);
+    const kept = await ask<KeptKey>("keep-key", { key: path });
+    await app.load();
+    this.did(`Kept a copy of ${path}`, `approved by you at ${clock()}`);
+    return { text: `Relay keeps a copy as ${kept.key}. ${kept.used.length ? `These connections sign in with it now: ${kept.used.join(", ")}.` : "No saved connection uses it yet."} The next backup includes it; one made before doesn't.` };
   }
 
   private async remove(name: string): Promise<Result> {

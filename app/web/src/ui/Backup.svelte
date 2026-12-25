@@ -1,6 +1,7 @@
 <script lang="ts">
   import { app } from "../app.svelte";
   import { day, howMany, vaultName, type Contents } from "../backup";
+  import type { KeptKey } from "../connections";
   import { ask } from "../control";
   import { plural } from "../format";
   import { save, settings } from "../settings.svelte";
@@ -15,6 +16,13 @@
 
   async function choose() {
     try { path = await ask<string>("backup-choose", {}); problem = ""; } catch (e) { problem = words(e); }
+  }
+  async function keep(key: string) {
+    try {
+      const k = await ask<KeptKey>("keep-key", { key });
+      if (has) has = { ...has, keys: [...new Set([...has.keys, k.key])].sort(), linked: has.linked.filter((l) => l.key !== key) };
+      problem = ""; void app.load();
+    } catch (e) { problem = words(e); }
   }
   async function go() {
     if (busy || !has) return;
@@ -45,8 +53,8 @@
       {#if has.settings}<label class="it">{@render tick("settings")}<div><b>Settings and shortcuts</b><small>What protects this Mac, such as when the vault locks, is chosen again on another one.</small></div></label>{/if}
       {#if has.linked.length}
         <div class="ui">Not included: linked SSH keys</div>
-        <p>These keys stay in their own files. Copy them yourself if you need them on another Mac.</p>
-        {#each has.linked as l (l.key)}<div class="it"><span>–</span><div><code>{l.key}</code><small>Used by {l.used.join(", ")}{l.missing ? ". This key file is missing" : ""}</small></div></div>{/each}
+        <p>These keys stay in their own files. Have Relay keep a copy to include one.</p>
+        {#each has.linked as l (l.key)}<div class="it"><span>–</span><div><code>{l.key}</code><small>Used by {l.used.join(", ")}{l.missing ? ". This key file is missing" : ""}</small></div>{#if !l.missing}<button class="b keep" onclick={() => keep(l.key)} aria-label={`Keep a copy of ${l.key}`}>Keep a copy</button>{/if}</div>{/each}
       {/if}
       <div class="two">
         <label class="field">Backup passphrase<input type="password" bind:value={pass} autocomplete="off" {@attach (i) => { setTimeout(() => i.focus()); }} oninput={() => (problem = "")} /></label>
@@ -59,3 +67,7 @@
     {#if problem}<p class="bad" role="alert">{problem}</p>{/if}
   </div>
 </Dialog>
+
+<style>
+  .keep { margin-left: auto; align-self: flex-start; flex: none; }
+</style>

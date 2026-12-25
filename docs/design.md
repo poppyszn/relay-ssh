@@ -244,7 +244,9 @@ connection, an AWS instance or a command of your own.
 One file encrypted with a **backup passphrase**: connections, SSH keys Relay manages, the vault
 and settings, each of which can be left out. Settings that protect a Mac or say yes to something aren't in it. The vault inside stays encrypted with the master password as well.
 
-- Keys that are only linked are not included. The screen lists them by name.
+- Keys that are only linked are not included. The screen lists them by name, each with **Keep a copy**. So does the connection's
+  form, and the assistant can do it once the user approves (`keep_key`). Relay then has a copy among its own keys, every saved
+  connection that used the file uses the copy, and the file stays (`app/keys.go`). The assistant never sees what is in a key.
 - Restore shows the contents first, then offers Keep both, Replace mine, or Skip for name clashes.
   It validates everything before it writes anything.
 - A vault that is already here stays as it is, and the one in the backup is left out. Two are never mixed.

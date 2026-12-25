@@ -37,3 +37,6 @@ export const blank = (protocol = "ssh"): Connection => ({
   id: "", name: "", alias: "", run: "", folder: "", protocol, host: "", user: "", port: ports[protocol] ?? 0, auth: "agent", key: "", jump: "", forwardAgent: false, tunnels: [],
   instance: "", region: "", awsProfile: "", command: "", target: "", database: "", writes: false, blocks: "", production: false, approvals: "", restored: "",
 });
+
+/** A key Relay has a copy of, and the names of the connections that sign in with it. */
+export interface KeptKey { key: string; used: string[] }

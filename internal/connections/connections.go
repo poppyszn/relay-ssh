@@ -79,6 +79,24 @@ func (b Book) Save(id string, p config.Profile) (config.Profile, error) {
 	return p, b.write(s)
 }
 
+// UseKey has the connections whose key is meant sign in with another one.
+func (b Book) UseKey(meant func(key string) bool, key string) error {
+	s, err := b.Load()
+	if err != nil {
+		return err
+	}
+	changed := false
+	for i, p := range s.Profiles {
+		if meant(p.Key) && p.Key != key {
+			s.Profiles[i].Key, changed = key, true
+		}
+	}
+	if !changed {
+		return nil
+	}
+	return b.write(s)
+}
+
 // Remove deletes a connection, unless another one needs it as its jump host.
 func (b Book) Remove(id string) error {
 	s, err := b.Load()

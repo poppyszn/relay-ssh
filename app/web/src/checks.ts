@@ -435,6 +435,17 @@ const all: Record<string, () => Promise<unknown>> = {
     await until("what is missing", () => app.missing.includes("relay-no-such-program"));
     must(/Not installed: relay-no-such-program/.test(side(".list").textContent!), "it doesn't say what is missing");
 
+    // A key in a file of its own becomes one of Relay's, from the form.
+    await exec(first, "mkdir -p $RELAY_SSH_HOME/.ssh; echo 'PRIVATE KEY 5' > $RELAY_SSH_HOME/.ssh/form-key");
+    app.edit(app.connections.find((c) => c.name === "unknown")); await sleep(100);
+    const signs = [...document.querySelectorAll<HTMLSelectElement>(".side select")].find((x) => [...x.options].some((o) => o.value === "agent"))!;
+    await until("the key to choose", () => [...signs.options].some((o) => o.value === "~/.ssh/form-key"));
+    signs.value = "~/.ssh/form-key"; signs.dispatchEvent(new Event("change", { bubbles: true }));
+    await until("the offer", () => button("Keep a copy in Relay")); button("Keep a copy in Relay").click();
+    await until("the copy", () => /Copied\. Backups include it/.test(side("form").textContent!)); same(signs.value, "form-key", "the choice");
+    signs.value = "agent"; signs.dispatchEvent(new Event("change", { bubbles: true })); await sleep(60);
+    press("Enter", true, side("form")); await until("saved", () => !app.editing);
+
     // Find it, change it, open it, all from the keyboard.
     const search = side<HTMLInputElement>("input");
     search.focus(); search.value = "lab unk"; search.dispatchEvent(new Event("input", { bubbles: true })); await sleep(50);
@@ -510,7 +521,7 @@ const all: Record<string, () => Promise<unknown>> = {
     app.do("sidebar"); await sleep(50);
     must(!document.querySelector(".side:not([data-leaving])"), "the sidebar is still there");
     app.select(first);
-    same(first.recs.filter((r) => r.command).length, 1, "typing in the sidebar reached the shell");
+    same(first.recs.filter((r) => r.command).length, 2, "typing in the sidebar reached the shell");
   },
 
   async tunnels() {
@@ -802,6 +813,8 @@ const all: Record<string, () => Promise<unknown>> = {
     const keep = (name: string, more: object) => ask<string>("save", { ...blank(), name, ...more });
     const web = await keep("b-web", { host: "b1", user: "me", auth: "key", key: "deploy" });
     const gate = await keep("b-gate", { host: "b2", user: "me" });
+    await exec(s, "echo 'PRIVATE KEY 2' > $RELAY_SSH_HOME/.ssh/own");
+    await keep("b-own", { host: "b3", user: "me", auth: "key", key: "~/.ssh/own" });
     const tool = await keep("b-tool", { ...blank("command"), name: "b-tool", command: "PS1='tool$ ' bash --norc -i" });
     await vault.load();
     if (vault.state.exists) await vault.run("vault-reset", { text: "reset vault" });
@@ -811,7 +824,10 @@ const all: Record<string, () => Promise<unknown>> = {
     // A backup needs a passphrase typed twice, and says where it went.
     const look = settings.line; change("line", 1.7); await sleep(500);
     app.do("backup");
-    await until("the contents", () => /SSH key Relay manages/.test(says()));
+    await until("the contents", () => /SSH keys? Relay manages/.test(says()));
+    button("Keep a copy").click();
+    await until("the linked key kept", () => /deploy.*own/.test(says()) && !/Not included/.test(says()));
+    await app.load(); same(app.connections.find((c) => c.name === "b-own")!.key, "own", "the connection uses the copy");
     must(/deploy/.test(says()) && /Vault, 1 entry/.test(says()) && /Settings and shortcuts/.test(says()), says());
     await until("the keyboard in the passphrase", () => document.activeElement?.matches(".dialog input[type=password]"));
     passwords("short", "short"); press("Enter", { metaKey: true }); await sleep(50);
@@ -1562,6 +1578,9 @@ EOF`);
     must(has("192.0.2.9")() && has("Adds a connection")(), "the card doesn't say what"); await yes(); await until(() => app.connections.some((c) => c.name === "made"), "not saved");
     await say(call("save_connection", { change: "new/made", production: true, port: 2222 })); await yes(); await until(() => app.connections.some((c) => c.name === "made" && c.production && c.port === 2222), "not changed");
     await say(call("save_connection", { change: "made", production: false })); await until(has("Only the user can take the production mark off"), "took the mark off");
+    await exec(s, "echo 'PRIVATE KEY 7' > $RELAY_SSH_HOME/.ssh/side-key");
+    await say(call("keep_key", { path: "~/.ssh/side-key" })); await asks(); must(has("Copies an SSH key")() && has("side-key")(), "the card doesn't say which key"); await yes();
+    await until(has("Relay keeps a copy as side-key"), "the key wasn't kept"); must(!has("PRIVATE KEY 7")(), "it saw the key");
     await say(call("delete_connection", { name: "made" })); await asks(); await sleep(650); press("Enter", { metaKey: true }); await sleep(50); must(card() && has("needs ⌘⇧↵")(), "production went with a short press");
     press("Enter", { metaKey: true, shiftKey: true }); await until(() => !app.connections.some((c) => c.name === "made"), "not deleted");
 
